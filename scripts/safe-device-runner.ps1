@@ -183,6 +183,7 @@ try {
         }
         $classes = @('IsolatedStorageDeviceTest','DocumentTransferDeviceTest','ImportLifecycleDeviceTest','MidiImportDeviceTest','WorkspaceProtectionDeviceTest','StageOneDeviceTest#rtlCanvasKeepsPhysicalScreenCoordinates','StageOneDeviceTest#dragSaveRecreateAndReload','ProductUiDeviceTest','StudioUiDeviceTest','OnlineLibraryUiDeviceTest')
         $expectedCount = 32
+        $rootTestCount = 5
         $liveArguments = @()
         if ($LiveOnlineLibrary) {
             $classes += 'OnlineLibraryLiveDeviceSmokeTest'
@@ -195,11 +196,11 @@ try {
             $liveArguments = @('-e','rootContinuous','true')
         } elseif ($RootContinuousOnly) {
             $classes = @('RootContinuousDeviceTest')
-            $expectedCount = 3
+            $expectedCount = $rootTestCount
             $liveArguments = @('-e','rootContinuous','true')
         } elseif ($RootContinuous) {
             $classes += 'RootContinuousDeviceTest'
-            $expectedCount += 3
+            $expectedCount += $rootTestCount
             $liveArguments += @('-e','rootContinuous','true')
         }
         $selection = ($classes | ForEach-Object { "com.huanhren.deltaharmonica.$_" }) -join ','

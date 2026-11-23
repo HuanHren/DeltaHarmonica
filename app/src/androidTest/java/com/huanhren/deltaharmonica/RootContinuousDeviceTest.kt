@@ -10,6 +10,7 @@ import android.view.ViewGroup.LayoutParams
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.huanhren.deltaharmonica.input.RootCleanup
+import com.huanhren.deltaharmonica.input.RootDispatcherStatus
 import com.huanhren.deltaharmonica.input.RootGestureConnection
 import com.huanhren.deltaharmonica.input.RootSequencePlanner
 import com.huanhren.deltaharmonica.input.RootTouchMain
@@ -28,12 +29,14 @@ import com.huanhren.deltaharmonica.playback.PlaybackPlan
 import com.huanhren.deltaharmonica.playback.PlaybackPlanner
 import com.huanhren.deltaharmonica.playback.RootPlaybackMetrics
 import com.huanhren.deltaharmonica.playback.RootPlaybackTiming
+import com.huanhren.deltaharmonica.playback.RootSequenceTermination
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -123,6 +126,53 @@ class RootContinuousDeviceTest {
             assertContacts(receiver.awaitCount(4), listOf(points.getValue("NOTE_1"), points.getValue("NOTE_2")))
             delay(1_500)
             assertEquals(4, receiver.snapshot().size)
+        }
+    }
+
+    @Test fun tenShortSessionsOpenAndCloseTheirOwnDispatcher() = withIsolatedReceiver { receiver, layout, points ->
+        val events = listOf(
+            event(layout, 0L, 80L, 1, Region.NATURAL, false),
+            event(layout, 150L, 90L, 2, Region.NATURAL, false),
+        )
+        val dispatchers = mutableSetOf<String>()
+        repeat(10) {
+            withHelper(receiver) { touch, _ ->
+                assertTrue(dispatchers.add(checkNotNull(touch.dispatcherId)))
+                assertEquals(RootDispatcherStatus.READY, touch.dispatcherStatus)
+                verifyScore(receiver, layout, points, touch, events, 1.0)
+                assertEquals(RootDispatcherStatus.READY, touch.dispatcherStatus)
+            }
+        }
+        assertEquals(10, dispatchers.size)
+    }
+
+    @Test fun closesTheInterruptedHelperAndPlaysWithANewHelper() = withIsolatedReceiver { receiver, layout, points ->
+        val first = event(layout, 0L, 180L, 1, Region.NATURAL, false)
+        val second = event(layout, 4_000L, 120L, 2, Region.NATURAL, false)
+        val sequence = RootSequencePlanner.build(plan(layout, listOf(first, second), 1.0), points)
+        val firstReceipt = CompletableDeferred<Unit>()
+        val oldIdentity = withHelper(receiver) { touch, process ->
+            val identity = checkNotNull(touch.helperIdentity)
+            withTimeout(6_000) {
+                val playback = async {
+                    touch.playSequence(sequence, { !receiver.focused }, { false },
+                        { index, _, _ -> if (index == 0) firstReceipt.complete(Unit) }, {}, {})
+                }
+                firstReceipt.await()
+                assertContacts(receiver.awaitCount(2), listOf(points.getValue("NOTE_1")))
+                // EOF is limited to this test's helper and is sent while its touch is released.
+                process.outputStream.close()
+                val result = playback.await()
+                assertEquals(RootSequenceTermination.TRANSPORT_LOST, result.rootTermination)
+                assertEquals(1, result.completed)
+                assertEquals(2, receiver.snapshot().size)
+            }
+            identity
+        }
+        receiver.clear()
+        withHelper(receiver) { replacement, _ ->
+            assertNotEquals(oldIdentity, checkNotNull(replacement.helperIdentity))
+            verifyScore(receiver, layout, points, replacement, listOf(second.copy(startTimeMs = 0L)), 1.0)
         }
     }
 
@@ -232,6 +282,12 @@ class RootContinuousDeviceTest {
 
     private fun withReceiver(
         test: suspend (RecordingView, InstrumentLayout, Map<String, ScreenPoint>, RootGestureConnection) -> Unit,
+    ) = withIsolatedReceiver { receiver, layout, points ->
+        withHelper(receiver) { touch, _ -> test(receiver, layout, points, touch) }
+    }
+
+    private fun withIsolatedReceiver(
+        test: suspend (RecordingView, InstrumentLayout, Map<String, ScreenPoint>) -> Unit,
     ) {
         requireIsolatedTestHost()
         check(InstrumentationRegistry.getArguments().getString("rootContinuous") == "true") {
@@ -239,11 +295,6 @@ class RootContinuousDeviceTest {
         }
         val app = instrumentation.targetContext.applicationContext as IsolatedTestApplication
         check(!app.rootUiAllowed)
-        val uid = android.os.Process.myUid()
-        val info = app.applicationInfo
-        check(info.uid == uid && uid in 10_000..19_999)
-        val apk = info.sourceDir
-        check(info.splitSourceDirs.isNullOrEmpty() && isolatedApk.matches(apk)) { "Unexpected isolated base APK route" }
 
         withIsolatedActivity {
             val receiver = AtomicReference<RecordingView>()
@@ -279,34 +330,46 @@ class RootContinuousDeviceTest {
                     }
                     ready
                 }
-                check(view.focused)
-                // The shell grant drives a helper limited to the isolated UID. The host keeps its disabled Root runner.
-                val sessionId = UUID.randomUUID().toString()
-                val command = "exec su -c 'CLASSPATH=$apk exec /system/bin/app_process /system/bin " +
-                    "${RootTouchMain::class.java.name} $uid $sessionId' 2>&1"
-                // UiAutomation tokenizes its command using Runtime.exec. Send the quoted launch
-                // line to the shell first, then use the same pipe for the helper's protocol.
-                ShellProcess(instrumentation.uiAutomation.executeShellCommandRw("/system/bin/sh -es")).use { process ->
-                    process.outputStream.write("$command\n".toByteArray(Charsets.US_ASCII))
-                    process.outputStream.flush()
-                    val touch = RootGestureConnection(process, null, sessionId)
-                    var failure: Throwable? = null
-                    try {
-                        check(touch.awaitReady(sessionId)) { "Isolated shell Root helper did not become ready" }
-                        check(view.focused)
-                        test(view, fixture.first, fixture.second, touch)
-                    } catch (problem: Throwable) {
-                        failure = problem
-                        throw problem
-                    } finally {
-                        try {
-                            assertEquals("Helper cleanup acknowledgement", RootCleanup.ACKNOWLEDGED, touch.close())
-                        } catch (cleanupFailure: Throwable) {
-                            val original = failure
-                            if (original == null) throw cleanupFailure
-                            original.addSuppressed(cleanupFailure)
-                        }
-                    }
+                test(view, fixture.first, fixture.second)
+            }
+        }
+    }
+
+    private suspend fun <T> withHelper(
+        receiver: RecordingView,
+        test: suspend (RootGestureConnection, ShellProcess) -> T,
+    ): T {
+        check(receiver.focused)
+        val info = instrumentation.targetContext.applicationInfo
+        val uid = android.os.Process.myUid()
+        check(info.uid == uid && uid in 10_000..19_999)
+        val apk = info.sourceDir
+        check(info.splitSourceDirs.isNullOrEmpty() && isolatedApk.matches(apk)) { "Unexpected isolated base APK route" }
+        // The shell grant drives a helper limited to the isolated UID. The host keeps its disabled Root runner.
+        val sessionId = UUID.randomUUID().toString()
+        val command = "exec su -c 'CLASSPATH=$apk exec /system/bin/app_process /system/bin " +
+            "${RootTouchMain::class.java.name} $uid $sessionId' 2>&1"
+        // UiAutomation tokenizes its command using Runtime.exec. Send the quoted launch
+        // line to the shell first, then use the same pipe for the helper's protocol.
+        return ShellProcess(instrumentation.uiAutomation.executeShellCommandRw("/system/bin/sh -es")).use { process ->
+            process.outputStream.write("$command\n".toByteArray(Charsets.US_ASCII))
+            process.outputStream.flush()
+            val touch = RootGestureConnection(process, null, sessionId)
+            var failure: Throwable? = null
+            try {
+                check(touch.awaitReady(sessionId)) { "Isolated shell Root helper did not become ready" }
+                check(receiver.focused)
+                test(touch, process)
+            } catch (problem: Throwable) {
+                failure = problem
+                throw problem
+            } finally {
+                try {
+                    assertEquals("Helper cleanup acknowledgement", RootCleanup.ACKNOWLEDGED, touch.close())
+                } catch (cleanupFailure: Throwable) {
+                    val original = failure
+                    if (original == null) throw cleanupFailure
+                    original.addSuppressed(cleanupFailure)
                 }
             }
         }

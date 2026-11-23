@@ -93,7 +93,7 @@ $testHash = (Get-FileHash .\app\build\outputs\apk\androidTest\instrumented\app-i
 .\scripts\safe-device-runner.ps1 -HostSha256 $hostHash -TestSha256 $testHash -Execute
 ```
 
-如 ADB shell 已获得 Root 授权，可在运行时追加 `-RootContinuous`。这个选项增加三项触点用例，检查隔离窗口的 8、16、360 音在 1×、2× 的触点时间、重触发及控制顺序，并验证暂停、继续、停止和释放。辅助进程使用隔离宿主的 APK 和 UID，隔离应用保持禁用 Root 授权入口。用 `-RootContinuousOnly` 可以单独执行同一套安全核验下的三项 Root 测试。
+如 ADB shell 已获得 Root 授权，可在运行时追加 `-RootContinuous`。这个选项增加五项触点用例，覆盖隔离窗口的 8、16、360 音在 1×、2× 的触点时间、重触发及控制顺序，以及暂停、继续、停止、10 次短会话清理和 helper 断线后的重新演奏。断线测试在确认首音 UP 后关闭自身 helper 的命令管道。辅助进程使用隔离宿主的 APK 和 UID，隔离应用保持禁用 Root 授权入口。用 `-RootContinuousOnly` 可以单独执行同一套安全核验下的五项 Root 测试。
 
 如只需复跑 8 和 16 音触点用例，可用 `-RootShortOnly`。各选项使用同一套设备、APK、隔离包和卸载防护检查。
 
