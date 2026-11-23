@@ -2,6 +2,8 @@
 
 后续的独立执行线程监督、协议 v4 与自动恢复上限见 [rc.5 可靠性验收](RC5_RELIABILITY_REPORT.md)。
 
+后续小米 Android 16 验收确认，rc.5 在同次开机内可通过设置入口恢复旧版释放记录，并进入下一会话。游戏内音量减键能够释放当前音、归还播放锁；隔离窗口验证了第一音释放后关闭 helper 管道并重建会话。系统 InputDispatcher 持续无响应的分支保留软件故障注入证据，真机操作记录与范围见 [rc.6 真机专项验收](RC6_REAL_DEVICE_ACCEPTANCE_REPORT.md)。
+
 ## rc.3 审计
 
 开始工作时，`feature/root-continuous-timeline` 工作树干净，本地与 `origin` 均为 `fa80864`，草稿 PR #3 打开。归档草稿可正向应用，无法反向应用，未进入 rc.3 分支。草稿的同次启动重核仅适用于已收到 helper 结束回执的情况。

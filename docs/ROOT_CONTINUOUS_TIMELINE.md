@@ -1,6 +1,6 @@
 # Root 连续触控候选验收
 
-2.4.0-rc.5 的执行器恢复、342 音边界及两档软件时序矩阵见 [rc.5 可靠性验收](RC5_RELIABILITY_REPORT.md)。真实游戏结果为 **NOT TESTED**。
+rc.5 的软件验收见 [可靠性报告](RC5_RELIABILITY_REPORT.md)。后续小米真机验收已完成两档 B-full-360 的 360 组 DOWN/UP 和发声波形核对。在 C-dense-32 上测得 2× 约 4.40 s，排程中的串行控制、松键和短音时值占主要开销。rc.6 的低音时长修订和同条件复测见 [真机专项验收](RC6_REAL_DEVICE_ACCEPTANCE_REPORT.md)。
 
 2.4.0-rc.4 的会话、应用内恢复、故障注入和整曲软件调度见 [Root 会话恢复报告](ROOT_RECOVERY_REPORT.md)。以下实奏数据来自 2.3.0 至 rc.3 的历史测试，rc.4 真实游戏发声为 **NOT TESTED**。
 
