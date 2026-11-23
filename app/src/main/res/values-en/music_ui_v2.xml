@@ -18,6 +18,9 @@
     <string name="player_more_details">Performance details</string>
     <string name="player_range_title">Performance range</string>
     <string name="player_speed_title">Performance speed</string>
+    <string name="player_skip_semitone">Skip semitones</string>
+    <string name="player_skip_semitone_summary">Leave a rest for notes that require the semitone button</string>
+    <string name="player_skip_semitone_count">Notes skipped because they require the semitone button: %1$d</string>
     <string name="player_not_calibrated">Calibrate the note positions before playing.</string>
     <string name="player_open_game_controls">In-game controls</string>
     <string name="studio_overlay_group">Floating controls</string>

@@ -11,7 +11,8 @@ data class PlaybackPlan(val events: List<PlannedEvent>, val regionSwitches: Int,
     val estimatedTotalMs: Long, val warnings: List<String>, val fatalErrors: List<String>, val controlGestureMs: Long, val settlingMs: Long, val combined: Boolean = false,
     val minimumTouchMs: Long = 1, val extendedNotes: Int = 0, val combinedLeadMs: Long = 40, val gestureOverheadMs: Long = 30,
     val rootTiming: RootPlaybackTiming? = null, val shortenedNotes: Int = 0, val rootPreRollMs: Long = 0,
-    val rootTimingConflicts: List<RootTimingConflict> = emptyList())
+    val rootTimingConflicts: List<RootTimingConflict> = emptyList(), val skipSemitone: Boolean = false,
+    val skippedSemitoneNotes: Int = 0)
 
 /** A note whose score timing had to change to fit the physical Root touch constraints. */
 data class RootTimingConflict(
@@ -41,7 +42,7 @@ object PlaybackPlanner {
     fun plan(script: PerformanceScript, layout: InstrumentLayout, initialRegion: Region?, initialSemitone: Boolean?,
              start: Int, count: Int, speed: Double, controlMs: Long = 150, settleMs: Long = 100, combined: Boolean = false,
              minimumTouchMs: Long = 1, combinedLeadMs: Long = 40, gestureOverheadMs: Long = 30,
-             rootTiming: RootPlaybackTiming? = null,
+             rootTiming: RootPlaybackTiming? = null, skipSemitone: Boolean = false,
              checkActive: () -> Unit = {}): PlaybackPlan {
         checkActive()
         require(count in 1..100_000 && start >= 0 && start.toLong() + count <= script.events.size && speed in setOf(.5,.75,1.0,2.0))
@@ -55,6 +56,7 @@ object PlaybackPlanner {
         if (script.schemaVersion !in 1..2) errors.add("不支持的脚本版本")
         if (profile == null || !ScriptConverter.matchesProfile(script,profile,layout)) errors.add("乐器配置或键位映射不匹配")
         if (initialSemitone == null) errors.add("半音状态未知，请先确认游戏中的半音开关")
+        if (skipSemitone && initialSemitone == true) errors.add("请在游戏内关闭半音并重新同步")
         if (layout.referenceDisplay == null) errors.add("布局没有已校准的参考屏幕")
         if (script.schemaVersion == 1 || script.provenance == null) { warnings.add("旧脚本的转换历史未知，需重新转换"); errors.add("无法验证旧脚本是否存在未映射音符") }
         script.provenance?.let { p ->
@@ -75,21 +77,39 @@ object PlaybackPlanner {
             (script.events.last().startTimeMs.toDouble() / speed) > timeLimit.toDouble()
         if (unsafeTime) errors.add("脚本时间超出安全计算范围，请重新转换")
         if (unsafeTime || "脚本数据无效" in errors)
-            return PlaybackPlan(emptyList(),0,0,0,warnings.distinct(),errors.distinct(),controlMs,settleMs,combined,minimumTouchMs,0,combinedLeadMs,gestureOverheadMs,rootTiming)
+            return PlaybackPlan(emptyList(),0,0,0,warnings.distinct(),errors.distinct(),controlMs,settleMs,combined,minimumTouchMs,0,combinedLeadMs,gestureOverheadMs,rootTiming,
+                skipSemitone = skipSemitone)
         val targetById = layout.targets.associateBy { it.id }
         val noteKeys = PlaybackMapping.noteKeys(layout)
         val firstInvalid = script.events.indexOfFirst { !PlaybackMapping.isMapped(it, profile, noteKeys) }
         if (firstInvalid >= 0) errors.add("脚本第 ${firstInvalid+1} 个事件的目标或音高映射无效")
-        val base = script.events[start].startTimeMs
-        var currentRegion = initialRegion; var currentSemi = initialSemitone; var cursor=0L; var nr=0; var ns=0
-        val original=script.events.subList(start,start+count)
-        val requestedStarts = LongArray(count) {
+        val selection = script.events.subList(start, start + count)
+        val keptIndices = if (skipSemitone && profile != null) {
+            val naturalPitches = profile.pitches.values.flatMap { pitches ->
+                noteKeys.values.mapNotNull(pitches::getOrNull)
+            }.toSet()
+            selection.indices.filter { index ->
+                if (index % 1024 == 0) checkActive()
+                selection[index].midiNote in naturalPitches
+            }
+        } else null
+        val original = keptIndices?.map(selection::get) ?: selection
+        val skipped = count - original.size
+        if (original.isEmpty()) {
+            errors.add("开启跳过半音后没有可演奏的音符")
+            return PlaybackPlan(emptyList(),0,0,0,warnings.distinct(),errors.distinct(),controlMs,settleMs,combined,minimumTouchMs,0,combinedLeadMs,gestureOverheadMs,rootTiming,
+                skipSemitone = skipSemitone, skippedSemitoneNotes = skipped)
+        }
+        val base = selection.first().startTimeMs
+        val planningSemitone = if (skipSemitone) false else initialSemitone
+        var currentRegion = initialRegion; var currentSemi = planningSemitone; var cursor=0L; var nr=0; var ns=0
+        val requestedStarts = LongArray(original.size) {
             val relative = original[it].startTimeMs - base
             if (rootTiming == null) (relative / speed).roundToLong() else scaleRootTimestamp(relative, speed)
         }
         // Rounding both edges on one clock preserves a shared note-off/next note-on boundary.
         val rootHolds = rootTiming?.let {
-            LongArray(count) { index ->
+            LongArray(original.size) { index ->
                 val event = original[index]
                 scaleRootTimestamp(event.startTimeMs - base + event.durationMs, speed) - requestedStarts[index]
             }
@@ -106,7 +126,7 @@ object PlaybackPlanner {
         val rootTransition: ((Int?, Int, PitchChoice?, PitchChoice) -> Long)? = rootTiming?.let { timing ->
             { previousIndex, index, previous, next ->
                 val previousRegion = previous?.region ?: initialRegion
-                val previousSemi = previous?.semitone ?: initialSemitone
+                val previousSemi = previous?.semitone ?: planningSemitone
                 val setup = (if (previousRegion != next.region) timing.controlSlotMs else 0L) +
                     (if (previousSemi != next.semitone) timing.controlSlotMs else 0L)
                 if (previousIndex == null) setup else {
@@ -122,8 +142,8 @@ object PlaybackPlanner {
             }
         }
         val choices = profile?.let {
-            PitchMapper.optimize(it, original.map { event -> event.midiNote }, initialRegion, initialSemitone,
-                keys.keys, checkActive, transitionDelayMs = rootTransition)
+            PitchMapper.optimize(it, original.map { event -> event.midiNote }, initialRegion, planningSemitone,
+                keys.keys, checkActive, allowSemitone = !skipSemitone, transitionDelayMs = rootTransition)
         }
         var delayedCount=0; var maxDelay=0L; var extendedNotes=0
         var shortenedNotes = 0
@@ -134,9 +154,10 @@ object PlaybackPlanner {
         var blockedControlChanges = 0
         val rootConflicts = mutableListOf<RootTimingConflict>()
         var largestDeficit: RootTimingConflict? = null
-        val plans = ArrayList<PlannedEvent>(count)
+        val plans = ArrayList<PlannedEvent>(original.size)
         original.forEachIndexed { index, event ->
             if (index % 1024 == 0) checkActive()
+            val sourceIndex = start + (keptIndices?.get(index) ?: index)
             val choice = choices?.get(index)
             val keyId = choice?.let { keys.getValue(it.keyIndex) }
             val e = if (choice == null || (event.noteKeyId == keyId && event.pitchRegion == choice.region &&
@@ -144,7 +165,7 @@ object PlaybackPlanner {
                 else event.copy(noteKeyId = requireNotNull(keyId), pitchRegion = choice.region, semitoneEnabled = choice.semitone)
             val target = targetById[e.noteKeyId]
             if (!PlaybackMapping.isMapped(e, profile, noteKeys))
-                errors.add("事件 ${start+index+1} 的目标或音高映射无效")
+                errors.add("事件 ${sourceIndex+1} 的目标或音高映射无效")
             val changeRegion=currentRegion != e.pitchRegion; val changeSemi=currentSemi != e.semitoneEnabled
             if (changeRegion) { nr++; if (targetById["REGION_${e.pitchRegion.name}"]?.type != TargetType.REGION) errors.add("音区目标缺失：${e.pitchRegion}") }
             if (changeSemi) { ns++; if (targetById["SEMITONE_TOGGLE"]?.type != TargetType.TOGGLE) errors.add("半音目标缺失") }
@@ -154,7 +175,7 @@ object PlaybackPlanner {
                     if (changeRegion) targetById["REGION_${e.pitchRegion.name}"]?.let { add(it.position) }
                     if (changeSemi) targetById["SEMITONE_TOGGLE"]?.let { add(it.position) }
                 }
-                if (positions.distinct().size != positions.size) errors.add("事件 ${start+index+1} 的触摸目标重合，请重新校准")
+                if (positions.distinct().size != positions.size) errors.add("事件 ${sourceIndex+1} 的触摸目标重合，请重新校准")
             }
             val requested = requestedStarts[index]
             val minHold = minimumHoldAt(index)
@@ -162,13 +183,13 @@ object PlaybackPlanner {
             if (scaledDuration < minHold) {
                 extendedNotes++
                 if (rootTiming != null) {
-                    rootConflicts.add(RootTimingConflict(start + index, scaledDuration, minHold,
+                    rootConflicts.add(RootTimingConflict(sourceIndex, scaledDuration, minHold,
                         RootTimingConflict.Constraint.NOTE_HOLD))
                 }
             }
             val duration=scaledDuration.coerceAtLeast(minHold)
             val maxDuration=MAX_GESTURE_DURATION_MS - if(combined && (changeRegion || changeSemi)) combinedLeadMs else 0
-            if (duration !in 1..maxDuration) errors.add("事件 ${start+index+1} 时长 $duration ms 超出手势范围，最大 $maxDuration ms")
+            if (duration !in 1..maxDuration) errors.add("事件 ${sourceIndex+1} 时长 $duration ms 超出手势范围，最大 $maxDuration ms")
             val before = when {
                 rootTiming != null -> (if (changeRegion) rootTiming.controlSlotMs else 0L) +
                     (if (changeSemi) rootTiming.controlSlotMs else 0L)
@@ -186,7 +207,7 @@ object PlaybackPlanner {
                 val previousMinHold = minimumHoldAt(index - 1)
                 val required = previousMinHold + before + gap
                 if (available < required) {
-                    val conflict = RootTimingConflict(start + index, available, required,
+                    val conflict = RootTimingConflict(sourceIndex, available, required,
                         RootTimingConflict.Constraint.TRANSITION, repeatedKey = sameKey, controlSetupMs = before)
                     rootConflicts.add(conflict)
                     blockedTransitions++
@@ -209,7 +230,7 @@ object PlaybackPlanner {
             cursor = if (rootTiming != null) end
                 else (if (combined && (changeRegion || changeSemi)) maxOf(end,begin+80-combinedLeadMs) else end) + gestureOverheadMs
             currentRegion=e.pitchRegion; currentSemi=e.semitoneEnabled
-            plans.add(PlannedEvent(start+index,requested,begin,end,changeRegion,changeSemi,e))
+            plans.add(PlannedEvent(sourceIndex,requested,begin,end,changeRegion,changeSemi,e))
         }
         if (delayedCount > 0) warnings.add("时间预算不足：$delayedCount 个事件需延迟，最大预计延迟 $maxDelay ms；时间轴已拉伸")
         if (rootTiming != null) {
@@ -241,7 +262,7 @@ object PlaybackPlanner {
         return PlaybackPlan(plans, nr, ns, cursor, warnings.distinct(), errors.distinct(),
             rootTiming?.controlHoldMs ?: controlMs, rootTiming?.let { it.controlSlotMs - it.controlHoldMs } ?: settleMs,
             combined, baseMinimumHold, extendedNotes, combinedLeadMs, if (rootTiming == null) gestureOverheadMs else 0,
-            rootTiming, shortenedNotes, preRoll, rootConflicts)
+            rootTiming, shortenedNotes, preRoll, rootConflicts, skipSemitone, skipped)
     }
 
     // The checked script time limit leaves room to scale a timestamp's numerator before dividing.

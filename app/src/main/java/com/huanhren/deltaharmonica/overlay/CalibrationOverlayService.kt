@@ -1197,7 +1197,7 @@ class CalibrationOverlayService : Service() {
                     prepared.start, prepared.count, prepared.speed, combined = prepared.plan.combined,
                     minimumTouchMs = prepared.plan.minimumTouchMs, combinedLeadMs = prepared.plan.combinedLeadMs,
                     gestureOverheadMs = prepared.plan.gestureOverheadMs,
-                    rootTiming = prepared.plan.rootTiming,
+                    rootTiming = prepared.plan.rootTiming, skipSemitone = prepared.plan.skipSemitone,
                     checkActive = { ensureActive() })
             }.getOrNull()
         }
@@ -1470,7 +1470,8 @@ class CalibrationOverlayService : Service() {
                     "songId=${app.model.midiWorkspace.songId ?: "unsaved"} source=${provenance?.sourceNoteCount} " +
                     "parsed=${provenance?.parsedNoteCount} retained=${provenance?.retainedSourceNoteCount} " +
                     "clipped=${provenance?.overlapClippedNoteCount} unmapped=${provenance?.unmappedCount} " +
-                    "converted=${prepared.script.events.size} planned=${fresh.events.size} speed=${prepared.speed} " +
+                    "converted=${prepared.script.events.size} selected=${prepared.count} planned=${fresh.events.size} " +
+                    "skipSemitone=${fresh.skipSemitone} skippedSemitone=${fresh.skippedSemitoneNotes} speed=${prepared.speed} " +
                     "preRollMs=${fresh.rootPreRollMs} timing=$timing")
                 outcome = runner.run(fresh,
                     hide = {

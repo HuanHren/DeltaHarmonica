@@ -98,6 +98,8 @@ internal fun musicDiagnostic(message: String): String {
         "布局没有已校准的参考屏幕" -> R.string.player_error_layout_reference
         "乐器配置或键位映射不匹配" -> R.string.player_error_profile
         "半音状态未知，请先确认游戏中的半音开关" -> R.string.player_error_semitone
+        "请在游戏内关闭半音并重新同步" -> R.string.player_error_skip_semitone_sync
+        "开启跳过半音后没有可演奏的音符" -> R.string.player_error_skip_semitone_empty
         "事件延迟超过 2000 ms，已停止后续事件" -> R.string.player_error_delay
         "显示环境或无障碍服务已变化" -> R.string.player_error_environment
         "上次 Root 触摸释放待确认，请检查游戏状态" -> R.string.player_error_release

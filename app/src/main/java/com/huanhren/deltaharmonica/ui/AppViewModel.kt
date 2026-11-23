@@ -87,6 +87,7 @@ class AppViewModel(
         preferences?.let {
             speed = it.speed.value
             range = it.range.value
+            skipSemitone = it.skipSemitone
         }
     }
     private val mutableLibraryLoading = MutableStateFlow(true)
@@ -255,6 +256,7 @@ class AppViewModel(
             val calibratedLayout = requireNotNull(layout) { "请先保存校准布局" }
             val savedLayout = state.value.saved
             val speed = workspace.speed
+            val skipSemitone = workspace.skipSemitone
             val minimumTouchMs = workspace.minimumTouchMs
             val rootTiming = if (rootBackend.preferred) {
                 val candidate = com.huanhren.deltaharmonica.playback.RootPlaybackTiming()
@@ -266,15 +268,17 @@ class AppViewModel(
             val plan = withContext(Dispatchers.Default) {
                 PlaybackPlanner.plan(script, calibratedLayout, runtime.pitchRegion, runtime.semitoneEnabled,
                     0, count, speed, combined = combined, minimumTouchMs = minimumTouchMs, combinedLeadMs = combinedLeadMs,
-                    rootTiming = rootTiming,
+                    rootTiming = rootTiming, skipSemitone = skipSemitone,
                     checkActive = { ensureActive() })
             }
             logScoreTiming("playback_plan", planStarted)
             if (PlaybackPreparation.progress.value !== checking) return false
             require(workspace.report?.script === script && state.value.saved === savedLayout &&
-                PlaybackPreparation.runtimeState.value == runtime) { "曲谱、布局或游戏状态已变化，请重新预检" }
+                PlaybackPreparation.runtimeState.value == runtime && workspace.skipSemitone == skipSemitone) {
+                "曲谱、布局或游戏状态已变化，请重新预检"
+            }
             workspace.dryRun = plan
-            require(plan.events.size == count && count > 0 && plan.fatalErrors.isEmpty()) {
+            require(plan.events.isNotEmpty() && plan.events.size + plan.skippedSemitoneNotes == count && plan.fatalErrors.isEmpty()) {
                 plan.fatalErrors.firstOrNull() ?: "选定范围没有完整的可播放事件"
             }
             PlaybackPreparation.progress.value = PlaybackProgress(count, state = "等待确认演奏", phase = PlaybackStatus.CONFIRMING)
@@ -298,7 +302,8 @@ class AppViewModel(
         val runtime = PlaybackPreparation.runtimeState.value
         val region = runtime.pitchRegion ?: return
         val semitone = runtime.semitoneEnabled ?: return
-        PlaybackPreparation.pending = PreparedPlayback(script, plan, region, semitone, 0, plan.events.size, workspace.speed, true)
+        val sourceCount = plan.events.size + plan.skippedSemitoneNotes
+        PlaybackPreparation.pending = PreparedPlayback(script, plan, region, semitone, 0, sourceCount, workspace.speed, true)
         PlaybackPreparation.controlsConfirmed = true
         PlaybackPreparation.progress.value = PlaybackProgress.waitingForGame(plan)
         try { onArmed() } catch (e: Exception) {
@@ -329,6 +334,11 @@ class AppViewModel(
     fun setDefaultSpeed(speed: Double) {
         preferences?.setSpeed(speed)
         changePlan { this.speed = speed }
+    }
+
+    fun setSkipSemitone(enabled: Boolean) = changePlan {
+        skipSemitone = enabled
+        preferences?.skipSemitone = enabled
     }
     val imports = ImportCoordinator(viewModelScope)
 

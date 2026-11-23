@@ -66,6 +66,7 @@ class MidiWorkspace {
     var speed by mutableStateOf(1.0)
     var minimumTouchMs by mutableStateOf(1L)
     var range by mutableStateOf(PlaybackRange.FIRST_8)
+    var skipSemitone by mutableStateOf(false)
     var combinedMode by mutableStateOf(false)
     var combinedLeadMs by mutableStateOf(40L)
     var confirmPlayback by mutableStateOf(false)

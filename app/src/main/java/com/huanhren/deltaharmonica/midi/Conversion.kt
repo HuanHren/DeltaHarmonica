@@ -93,13 +93,13 @@ object PitchMapper {
      */
     fun optimize(profile: InstrumentProfile, pitches: List<Int>, initialRegion: Region? = null,
                  initialSemitone: Boolean? = null, allowedKeys: Set<Int>? = null,
-                 checkActive: () -> Unit = {},
+                 checkActive: () -> Unit = {}, allowSemitone: Boolean = true,
                  transitionDelayMs: ((previousIndex: Int?, index: Int, previous: PitchChoice?, next: PitchChoice) -> Long)? = null,
     ): List<PitchChoice?> {
         require(pitches.size <= 200_000)
         val order = compareBy<PitchChoice> { it.region.ordinal }.thenBy { it.semitone }.thenBy { it.keyIndex }
         val byPitch = Array(128) { pitch ->
-            val choices = candidates(profile, pitch, allowedKeys).sortedWith(order)
+            val choices = candidates(profile, pitch, allowedKeys).filter { allowSemitone || !it.semitone }.sortedWith(order)
             if (transitionDelayMs == null) choices.distinctBy { it.region to it.semitone } else choices
         }
         val width = byPitch.maxOf { it.size }
