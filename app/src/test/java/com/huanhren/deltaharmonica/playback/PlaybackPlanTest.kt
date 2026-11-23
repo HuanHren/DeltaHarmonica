@@ -95,6 +95,39 @@ class PlaybackPlanTest {
                 it.contains("第 4 个音符") && it.contains("38 ms") && it.contains("259 ms")
         })
     }
+
+    @Test fun rootKeepsMeasuredLowNoteHoldsAfterClippingAndRecoversAtTheNextRest() {
+        val song = script().copy(events = listOf(
+            ScriptEvent(0, 100, 50, "NOTE_2", Region.LOW, false),
+            ScriptEvent(120, 20, 51, "NOTE_2", Region.LOW, true),
+            ScriptEvent(160, 20, 53, "NOTE_3", Region.LOW, true),
+            ScriptEvent(220, 20, 55, "NOTE_5", Region.LOW, false),
+            ScriptEvent(1_500, 20, 62, "NOTE_2", Region.NATURAL, false),
+        ))
+        val timing = RootPlaybackTiming()
+        for (speed in listOf(1.0, 2.0)) {
+            val plan = PlaybackPlanner.plan(song, layout, Region.LOW, false, 0, song.events.size, speed, rootTiming = timing)
+
+            assertTrue(plan.fatalErrors.toString(), plan.fatalErrors.isEmpty())
+            assertEquals(listOf(65L, 65L, 90L, 45L, 45L), plan.events.map { it.predictedEndMs - it.predictedStartMs })
+            assertEquals(song.events.map { it.midiNote }, plan.events.map { it.event.midiNote })
+            val nextAfterFirst = plan.rootTimingConflicts.singleOrNull {
+                it.sourceIndex == 1 && it.constraint == RootTimingConflict.Constraint.TRANSITION
+            }
+            assertEquals(65L + timing.controlSlotMs + timing.plannedGap(true, timing.controlSlotMs), nextAfterFirst?.requiredMs)
+            assertEquals(plan.events.last().requestedStartMs, plan.events.last().predictedStartMs)
+        }
+    }
+
+    @Test fun rootKeepsTheConfiguredHigherMinimumForTheMeasuredLowPitches() {
+        val event = ScriptEvent(0, 20, 53, "NOTE_4", Region.LOW, false)
+        val plan = PlaybackPlanner.plan(script().copy(events = listOf(event)), layout, Region.LOW, false, 0, 1, 1.0,
+            rootTiming = RootPlaybackTiming(minNoteHoldMs = 120))
+
+        assertTrue(plan.fatalErrors.toString(), plan.fatalErrors.isEmpty())
+        assertEquals(120L, plan.events.single().predictedEndMs - plan.events.single().predictedStartMs)
+        assertEquals(120L, plan.rootTimingConflicts.single().requiredMs)
+    }
     @Test fun gestureOverheadIsBudgetedOnlyWhenTheOriginalTimelineHasNoRoom() {
         val dense = script().copy(events=(0..2).map { ScriptEvent(it*100L,100,62,"NOTE_2",Region.NATURAL,false) })
         val plan=PlaybackPlanner.plan(dense,layout,Region.NATURAL,false,0,3,1.0,gestureOverheadMs=30)

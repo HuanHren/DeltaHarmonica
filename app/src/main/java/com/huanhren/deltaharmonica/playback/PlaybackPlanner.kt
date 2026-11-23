@@ -28,6 +28,9 @@ data class RootTimingConflict(
 }
 
 object PlaybackPlanner {
+    // On Android 16 the game samples for these pitches were consistently weaker at 45 ms.
+    private val measuredDeltaHoldMs = mapOf(50 to 65L, 51 to 65L, 53 to 90L)
+
     fun mappedEventCount(script: PerformanceScript, layout: InstrumentLayout): Int {
         val profile=layout.profile ?: return 0
         if (!ScriptConverter.matchesProfile(script,profile,layout)) return 0
@@ -91,6 +94,14 @@ object PlaybackPlanner {
                 scaleRootTimestamp(event.startTimeMs - base + event.durationMs, speed) - requestedStarts[index]
             }
         }
+        val baseMinimumHold = rootTiming?.minNoteHoldMs ?: minimumTouchMs
+        val useMeasuredHolds = rootTiming != null && profile != null && DefaultProfiles.delta().let {
+            it.id == profile.id && it.pitches == profile.pitches
+        }
+        fun minimumHoldAt(index: Int): Long = if (useMeasuredHolds) {
+            maxOf(baseMinimumHold, measuredDeltaHoldMs[original[index].midiNote] ?: baseMinimumHold)
+        } else baseMinimumHold
+
         val keys = noteKeys.toSortedMap().entries.distinctBy { it.value }.associate { (id, key) -> key to id }
         val rootTransition: ((Int?, Int, PitchChoice?, PitchChoice) -> Long)? = rootTiming?.let { timing ->
             { previousIndex, index, previous, next ->
@@ -101,10 +112,11 @@ object PlaybackPlanner {
                 if (previousIndex == null) setup else {
                     val available = requestedStarts[index] - requestedStarts[previousIndex]
                     val availableHold = available - setup - timing.plannedGap(previous?.keyIndex == next.keyIndex, setup)
+                    val minimumHold = minimumHoldAt(previousIndex)
                     val preferredHold = requireNotNull(rootHolds)[previousIndex]
-                        .coerceIn(timing.minNoteHoldMs, MAX_GESTURE_DURATION_MS)
-                    val delay = (timing.minNoteHoldMs - availableHold).coerceAtLeast(0L)
-                    val clipped = (preferredHold - maxOf(availableHold, timing.minNoteHoldMs)).coerceAtLeast(0L)
+                        .coerceIn(minimumHold, MAX_GESTURE_DURATION_MS)
+                    val delay = (minimumHold - availableHold).coerceAtLeast(0L)
+                    val clipped = (preferredHold - maxOf(availableHold, minimumHold)).coerceAtLeast(0L)
                     delay * 2 + clipped
                 }
             }
@@ -122,7 +134,6 @@ object PlaybackPlanner {
         var blockedControlChanges = 0
         val rootConflicts = mutableListOf<RootTimingConflict>()
         var largestDeficit: RootTimingConflict? = null
-        val minHold = rootTiming?.minNoteHoldMs ?: minimumTouchMs
         val plans = ArrayList<PlannedEvent>(count)
         original.forEachIndexed { index, event ->
             if (index % 1024 == 0) checkActive()
@@ -146,6 +157,7 @@ object PlaybackPlanner {
                 if (positions.distinct().size != positions.size) errors.add("事件 ${start+index+1} 的触摸目标重合，请重新校准")
             }
             val requested = requestedStarts[index]
+            val minHold = minimumHoldAt(index)
             val scaledDuration = rootHolds?.get(index) ?: (e.durationMs / speed).roundToLong()
             if (scaledDuration < minHold) {
                 extendedNotes++
@@ -171,7 +183,8 @@ object PlaybackPlanner {
                 val sameKey = previous.event.noteKeyId == e.noteKeyId
                 val gap = rootTiming.plannedGap(sameKey, before)
                 val available = requested - previous.requestedStartMs
-                val required = minHold + before + gap
+                val previousMinHold = minimumHoldAt(index - 1)
+                val required = previousMinHold + before + gap
                 if (available < required) {
                     val conflict = RootTimingConflict(start + index, available, required,
                         RootTimingConflict.Constraint.TRANSITION, repeatedKey = sameKey, controlSetupMs = before)
@@ -183,7 +196,7 @@ object PlaybackPlanner {
                         largestDeficit = conflict
                     }
                 }
-                val end = minOf(previous.predictedEndMs, maxOf(previous.predictedStartMs + minHold, desired - before - gap))
+                val end = minOf(previous.predictedEndMs, maxOf(previous.predictedStartMs + previousMinHold, desired - before - gap))
                 if (end < previous.predictedEndMs) {
                     shortenedNotes++
                     shortenedMs += previous.predictedEndMs - end
@@ -214,17 +227,20 @@ object PlaybackPlanner {
         }
         if (rootTiming == null && gestureOverheadMs > 0) warnings.add("每次手势额外预留 ${gestureOverheadMs} ms（估算，非设备实测）；休止时间可吸收，实际节奏可能变慢")
         if (extendedNotes > 0) {
-            val examples = rootConflicts.asSequence().filter { it.constraint == RootTimingConflict.Constraint.NOTE_HOLD }
-                .take(4).joinToString("、") { (it.sourceIndex + 1).toString() }
+            val holdConflicts = rootConflicts.asSequence().filter { it.constraint == RootTimingConflict.Constraint.NOTE_HOLD }
+            val examples = holdConflicts.take(4).joinToString("、") { (it.sourceIndex + 1).toString() }
             val indices = if (examples.isEmpty()) "" else "（音符序号示例：$examples）"
-            warnings.add("$extendedNotes 个短音按最短触摸 $minHold ms 延长$indices；后续音符可能推迟")
+            val limits = holdConflicts.map { it.requiredMs }.toSortedSet().ifEmpty { sortedSetOf(baseMinimumHold) }
+                .joinToString("/")
+            val floor = if (limits == "$baseMinimumHold") "最短触摸" else "最低按住时长"
+            warnings.add("$extendedNotes 个短音按$floor $limits ms 延长$indices；后续音符可能推迟")
         }
         if (shortenedNotes > 0) warnings.add("$shortenedNotes 个音符为后续控制或重触发缩短，共 $shortenedMs ms")
         val unverifiedShort = plans.count { it.predictedEndMs - it.predictedStartMs < 150L }
         if (unverifiedShort > 0) warnings.add("$unverifiedShort 个音符短于此前已验证的 150 ms，真实响应尚未验证")
         return PlaybackPlan(plans, nr, ns, cursor, warnings.distinct(), errors.distinct(),
             rootTiming?.controlHoldMs ?: controlMs, rootTiming?.let { it.controlSlotMs - it.controlHoldMs } ?: settleMs,
-            combined, minHold, extendedNotes, combinedLeadMs, if (rootTiming == null) gestureOverheadMs else 0,
+            combined, baseMinimumHold, extendedNotes, combinedLeadMs, if (rootTiming == null) gestureOverheadMs else 0,
             rootTiming, shortenedNotes, preRoll, rootConflicts)
     }
 
