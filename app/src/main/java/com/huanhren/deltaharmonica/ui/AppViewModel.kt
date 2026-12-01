@@ -278,7 +278,7 @@ class AppViewModel(
                 "曲谱、布局或游戏状态已变化，请重新预检"
             }
             workspace.dryRun = plan
-            require(plan.events.isNotEmpty() && plan.events.size + plan.skippedSemitoneNotes == count && plan.fatalErrors.isEmpty()) {
+            require(plan.isPlayableSelection(count)) {
                 plan.fatalErrors.firstOrNull() ?: "选定范围没有完整的可播放事件"
             }
             PlaybackPreparation.progress.value = PlaybackProgress(count, state = "等待确认演奏", phase = PlaybackStatus.CONFIRMING)

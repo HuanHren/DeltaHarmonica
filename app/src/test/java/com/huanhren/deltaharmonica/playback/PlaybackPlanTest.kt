@@ -168,6 +168,23 @@ class PlaybackPlanTest {
         assertTrue(toggleOn.fatalErrors.any { it.contains("关闭半音") })
         assertEquals(0, toggleOn.semitoneSwitches)
     }
+
+    @Test fun skipSemitonePlanCanArmWithItsOriginalSourceCount() {
+        val song = script().copy(events = listOf(
+            ScriptEvent(0, 60, 62, "NOTE_2", Region.NATURAL, false),
+            ScriptEvent(300, 60, 63, "NOTE_2", Region.NATURAL, true),
+            ScriptEvent(600, 60, 65, "NOTE_4", Region.NATURAL, false),
+        ))
+        val filtered = PlaybackPlanner.plan(song, layout, Region.NATURAL, false, 0, 3, 1.0,
+            rootTiming = RootPlaybackTiming(), skipSemitone = true)
+
+        assertEquals(2, filtered.events.size)
+        assertEquals(1, filtered.skippedSemitoneNotes)
+        assertTrue(filtered.isPlayableSelection(song.events.size))
+        assertFalse(filtered.isPlayableSelection(filtered.events.size))
+        assertFalse(filtered.copy(skipSemitone = false).isPlayableSelection(song.events.size))
+        assertFalse(filtered.copy(fatalErrors = listOf("Invalid plan")).isPlayableSelection(song.events.size))
+    }
     @Test fun gestureOverheadIsBudgetedOnlyWhenTheOriginalTimelineHasNoRoom() {
         val dense = script().copy(events=(0..2).map { ScriptEvent(it*100L,100,62,"NOTE_2",Region.NATURAL,false) })
         val plan=PlaybackPlanner.plan(dense,layout,Region.NATURAL,false,0,3,1.0,gestureOverheadMs=30)

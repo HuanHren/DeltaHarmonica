@@ -12,7 +12,11 @@ data class PlaybackPlan(val events: List<PlannedEvent>, val regionSwitches: Int,
     val minimumTouchMs: Long = 1, val extendedNotes: Int = 0, val combinedLeadMs: Long = 40, val gestureOverheadMs: Long = 30,
     val rootTiming: RootPlaybackTiming? = null, val shortenedNotes: Int = 0, val rootPreRollMs: Long = 0,
     val rootTimingConflicts: List<RootTimingConflict> = emptyList(), val skipSemitone: Boolean = false,
-    val skippedSemitoneNotes: Int = 0)
+    val skippedSemitoneNotes: Int = 0) {
+    internal fun isPlayableSelection(sourceCount: Int): Boolean =
+        events.isNotEmpty() && fatalErrors.isEmpty() && skippedSemitoneNotes in 0..sourceCount &&
+            events.size == sourceCount - skippedSemitoneNotes && (skipSemitone || skippedSemitoneNotes == 0)
+}
 
 /** A note whose score timing had to change to fit the physical Root touch constraints. */
 data class RootTimingConflict(

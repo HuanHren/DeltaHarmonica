@@ -470,10 +470,10 @@ class CalibrationOverlayService : Service() {
         gamePanel?.prepareForPlayback()
         val prepared=PlaybackPreparation.pending
         if (prepared == null && PlaybackPreparation.progress.value.stopped) return
-        if (prepared == null || prepared.plan.events.isEmpty() || prepared.plan.events.size != prepared.count || prepared.plan.fatalErrors.isNotEmpty()) {
+        if (prepared == null || !prepared.plan.isPlayableSelection(prepared.count)) {
             PlaybackPreparation.progress.value=PlaybackProgress(state="脚本或播放范围无效，请重新检查",phase=PlaybackStatus.FAILED); return
         }
-        if (!PlaybackPreparation.controlsConfirmed) { PlaybackPreparation.progress.value=PlaybackProgress(prepared.count,state="请先确认控制点已校准",phase=PlaybackStatus.FAILED); return }
+        if (!PlaybackPreparation.controlsConfirmed) { PlaybackPreparation.progress.value=PlaybackProgress(prepared.plan.events.size,state="请先确认控制点已校准",phase=PlaybackStatus.FAILED); return }
         val owner = PlaybackPreparation.beginSession { armJob?.cancel() } ?: return
         playbackSession = owner
         controlsCalibrated=true
@@ -1206,7 +1206,9 @@ class CalibrationOverlayService : Service() {
             (input == PlaybackInput.ROOT && (gameWindow == null || focusObservation.window != gameWindow))) {
             return reject("屏幕或游戏状态已变化，请重新预检")
         }
-        if (fresh == null || fresh.fatalErrors.isNotEmpty() || (fresh.warnings.isNotEmpty() && !prepared.warningsConfirmed) || fresh.warnings.any { it !in prepared.plan.warnings }) {
+        if (fresh == null || !fresh.isPlayableSelection(prepared.count) ||
+            fresh.skippedSemitoneNotes != prepared.plan.skippedSemitoneNotes ||
+            (fresh.warnings.isNotEmpty() && !prepared.warningsConfirmed) || fresh.warnings.any { it !in prepared.plan.warnings }) {
             return reject("预检未通过，请检查目标、布局和警告")
         }
         val panelView = panel ?: return reject(overlayText(R.string.overlay_interrupted))
