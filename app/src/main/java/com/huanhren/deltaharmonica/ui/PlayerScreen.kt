@@ -37,6 +37,7 @@ import com.huanhren.deltaharmonica.ui.theme.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.*
+import top.yukonga.miuix.kmp.preference.SwitchPreference
 
 @Composable
 fun PlayerScreen(activity: Activity, state: AppUiState, model: AppViewModel, onLibrary: () -> Unit,
@@ -85,10 +86,13 @@ fun PlayerScreen(activity: Activity, state: AppUiState, model: AppViewModel, onL
             activity.openOverlayPermission()
             return
         }
-        if (model.startPreflight(layout, true)) {
-            calibrated = PlaybackPreparation.controlsConfirmed
-            confirmOpen = true
-        } else advanced = true
+        scope.launch {
+            if (!currentPlaybackControls().canStart) return@launch
+            if (model.startPreflight(layout, true)) {
+                calibrated = PlaybackPreparation.controlsConfirmed
+                confirmOpen = true
+            } else advanced = true
+        }
     }
     fun openSync(start: Boolean) {
         region = runtime.pitchRegion
@@ -183,6 +187,9 @@ fun PlayerScreen(activity: Activity, state: AppUiState, model: AppViewModel, onL
                                 { value -> model.changePlan { speed = value } }, enabled = editable)
                         }
                     }
+                    SwitchPreference(workspace.skipSemitone, model::setSkipSemitone,
+                        stringResource(R.string.player_skip_semitone), summary = stringResource(R.string.player_skip_semitone_summary),
+                        enabled = editable, modifier = Modifier.testTag("player/skip-semitone"))
                     if (model.rootUiAllowed) TextAction(onClick = onOverlay) { Text(stringResource(R.string.player_open_game_controls)) }
                 }
                 Column(Modifier.widthIn(max = 900.dp).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = Spacing.page)
@@ -262,6 +269,9 @@ fun PlayerScreen(activity: Activity, state: AppUiState, model: AppViewModel, onL
             Column(verticalArrangement = Arrangement.spacedBy(Spacing.small)) {
                 val eventCount = pluralStringResource(R.plurals.music_event_count, plan.events.size, plan.events.size)
                 SupportingText(stringResource(R.string.player_confirm_meta, eventCount, musicDuration(plan.estimatedTotalMs)))
+                if (plan.skippedSemitoneNotes > 0) {
+                    SupportingText(stringResource(R.string.player_skip_semitone_count, plan.skippedSemitoneNotes))
+                }
                 if (plan.warnings.isNotEmpty()) LazyColumn(Modifier.heightIn(max = 145.dp)) {
                     items(plan.warnings) { SupportingText(musicDiagnostic(it), error = true) }
                 }
@@ -347,6 +357,11 @@ private fun PlaybackDiagnostics(model: AppViewModel, progress: PlaybackProgress,
         val count = provenance?.sourceNoteCount?.let { musicNumber(it) } ?: unknown
         val unmapped = provenance?.unmappedCount?.let { musicNumber(it) } ?: unknown
         SupportingText(stringResource(R.string.player_script_metadata, report.script.schemaVersion, count, unmapped))
+        val compatibility = report.compatibility
+        SupportingText(stringResource(compatibility.status.label()), error = compatibility.errors.isNotEmpty())
+        compatibility.errors.forEach { SupportingText(musicDiagnostic(it), error = true) }
+        if (compatibility.unmappedCount > 0)
+            SupportingText(stringResource(R.string.score_unmapped, compatibility.unmappedCount), error = true)
         (report.warnings + workspace.dryRun?.warnings.orEmpty()).distinct().take(100).forEach { SupportingText(musicDiagnostic(it), error = true) }
         workspace.dryRun?.let { plan ->
             plan.fatalErrors.forEach { SupportingText(musicDiagnostic(it), error = true) }

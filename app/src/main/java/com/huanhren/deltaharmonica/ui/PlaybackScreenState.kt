@@ -6,6 +6,14 @@ import androidx.compose.runtime.setValue
 import com.huanhren.deltaharmonica.midi.*
 import com.huanhren.deltaharmonica.playback.*
 import com.huanhren.deltaharmonica.data.SongLibraryRepository
+import com.huanhren.deltaharmonica.data.SongSourceType
+import com.huanhren.deltaharmonica.model.DefaultLayouts
+import com.huanhren.deltaharmonica.model.DefaultProfiles
+import com.huanhren.deltaharmonica.model.InstrumentLayout
+import com.huanhren.deltaharmonica.online.OnlineSongConverter
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 
 enum class PlaybackRange { FIRST_8, FIRST_16, ALL;
     fun count(total: Int): Int = when(this) { FIRST_8 -> minOf(8,total); FIRST_16 -> minOf(16,total); ALL -> total }
@@ -41,6 +49,8 @@ class MidiWorkspace {
     var songId by mutableStateOf<String?>(null)
     var candidateName by mutableStateOf("")
     var candidateToken by mutableStateOf<String?>(null)
+    var candidateHash by mutableStateOf<String?>(null)
+    var candidateFormat by mutableStateOf(ScoreFormat.MIDI)
     var candidateTrack by mutableStateOf(0)
     var candidatePolicy by mutableStateOf(MonophonyPolicy.HIGHEST_NOTE)
     var candidateTranspose by mutableStateOf(0)
@@ -56,6 +66,7 @@ class MidiWorkspace {
     var speed by mutableStateOf(1.0)
     var minimumTouchMs by mutableStateOf(1L)
     var range by mutableStateOf(PlaybackRange.FIRST_8)
+    var skipSemitone by mutableStateOf(false)
     var combinedMode by mutableStateOf(false)
     var combinedLeadMs by mutableStateOf(40L)
     var confirmPlayback by mutableStateOf(false)
@@ -69,21 +80,70 @@ private fun ensureLibraryIdle(workspace: MidiWorkspace) {
         PlaybackPreparation.cancelPendingStart != null).canStart && !workspace.stateDialog && !workspace.confirmPlayback) { "播放会话尚未结束" }
 }
 
-suspend fun loadLibrarySong(repository: SongLibraryRepository, id: String, workspace: MidiWorkspace) {
+internal suspend fun loadLibrarySong(
+    repository: SongLibraryRepository,
+    id: String,
+    workspace: MidiWorkspace,
+    layout: InstrumentLayout? = null,
+    options: OnlineConversionOptions? = null,
+) {
     val request = workspace.beginActivation()
     ensureLibraryIdle(workspace)
     val item = requireNotNull(repository.get(id)) { "曲目不存在" }
-    repository.readOriginal(id)
-    val script = repository.readScript(id)
-    val changes = script.events.zipWithNext().sumOf { (a,b) -> (if (a.pitchRegion != b.pitchRegion) 1 else 0) + (if (a.semitoneEnabled != b.semitoneEnabled) 1 else 0) }
+    val stored = repository.readScript(id)
+    val origin = item.online
+    val conversionLayout = layout ?: if (options != null) DefaultLayouts.create() else null
+    val profile = conversionLayout?.profile ?: DefaultProfiles.delta()
+    val format = when (item.sourceType) {
+        SongSourceType.MIDI -> SongCompatibilityAnalyzer.midiFormat(item.originalFileName)
+        SongSourceType.JSON -> ScoreFormat.JSON
+        SongSourceType.ONLINE_DFHS, SongSourceType.LOCAL_DFHS -> ScoreFormat.DFHS1
+    }
+    val mappingChanged = conversionLayout != null && (!ScriptConverter.matchesProfile(stored, profile, conversionLayout) ||
+        stored.mappingVerified != profile.verified || stored.provenance == null)
+    val optionsChanged = origin != null && options != null &&
+        (options.policy != stored.monophonyPolicy || options.transpose != origin.userTranspose)
+    val report = if (format == ScoreFormat.DFHS1 && (mappingChanged || optionsChanged)) {
+        val original = repository.readOriginal(id)
+        withContext(Dispatchers.Default) {
+            OnlineSongConverter.convertCompressed(original, item.originalFileName, options?.policy ?: stored.monophonyPolicy,
+                options?.transpose ?: origin?.userTranspose ?: 0, profile, conversionLayout) { ensureActive() }
+        }
+    } else if (item.sourceType == SongSourceType.MIDI && mappingChanged) {
+        val original = repository.readOriginal(id)
+        withContext(Dispatchers.Default) {
+            val key = ScoreConversionCache.key(item.contentHash, format, stored.sourceTrack,
+                stored.monophonyPolicy, stored.transpose, profile, conversionLayout)
+            ScoreConversionCache.getOrConvert(key, item.originalFileName) {
+                val source = SongCompatibilityAnalyzer.readMidi(original) { ensureActive() }
+                ScriptConverter.convertMidi(source.midi, item.originalFileName, stored.sourceTrack,
+                    stored.monophonyPolicy, stored.transpose, profile, conversionLayout, source.format) { ensureActive() }
+            }
+        }
+    } else withContext(Dispatchers.Default) {
+        var changes = 0
+        for (index in 1 until stored.events.size) {
+            if (index % 1024 == 0) ensureActive()
+            val previous = stored.events[index - 1]
+            val next = stored.events[index]
+            if (previous.pitchRegion != next.pitchRegion) changes++
+            if (previous.semitoneEnabled != next.semitoneEnabled) changes++
+        }
+        val report = SongCompatibilityAnalyzer.analyze(stored, format, conversionLayout)
+        ConversionReport(stored, item.warnings, changes, report)
+    }
+    val script = report.script
     workspace.commitActivation(request) {
         ensureLibraryIdle(workspace)
         PlaybackPreparation.clearCompletedHistory()
         PlaybackPreparation.pending = null
         workspace.songId = id
         workspace.name = item.displayName
-        workspace.sourceFormat = item.sourceType.name
-        workspace.report = ConversionReport(script, item.warnings, changes)
+        workspace.sourceFormat = when (report.compatibility.format) {
+            ScoreFormat.ZIP_MIDI -> "ZIP MIDI"
+            else -> report.compatibility.format.name
+        }
+        workspace.report = report
         workspace.dryRun = null
         workspace.parsed = null
         workspace.selectedTrack = script.sourceTrack

@@ -98,7 +98,8 @@ class ProductUiDeviceTest {
                     @Suppress("UNCHECKED_CAST")
                     override fun <T : ViewModel> create(modelClass: Class<T>): T =
                         AppViewModel(app.layouts, app.rootBackend, app.accessibilityBackend, app.backends,
-                            songs, app.contentResolver, preferences = app.preferences, rootUiAllowed = false) as T
+                            songs, app.contentResolver, preferences = app.preferences, rootUiAllowed = false,
+                            onlineLibrary = app.onlineLibrary) as T
                 }
                 model = ViewModelProvider(store, factory)[AppViewModel::class.java]
                 activity.setContent {
@@ -203,10 +204,15 @@ class ProductUiDeviceTest {
         val actions = "library/actions/$id"
         compose.onNodeWithTag("library/list").performScrollToNode(hasTestTag(actions))
         compose.waitForTag(actions, displayed = true).performClick()
+        compose.onNodeWithText(app.getString(R.string.game_music_favorite)).performClick()
+        compose.waitUntil(5000) { songs.items.value.any { it.id == id && it.favorite } }
+        compose.waitForTag(actions, displayed = true).performClick()
+        compose.onNodeWithText(app.getString(R.string.game_music_unfavorite)).assertExists()
         compose.onNodeWithText(app.getString(R.string.library_rename)).performClick()
         compose.onNodeWithTag("library/rename-input").performTextReplacement("雨后的站台（改名）")
         compose.onNodeWithText(app.getString(R.string.action_save)).performClick()
         compose.waitUntil(5000) { songs.items.value.any { it.id == id && it.displayName == "雨后的站台（改名）" } }
+        assertEquals(true, songs.items.value.find { it.id == id }?.favorite)
         compose.onNodeWithTag("library/list").performScrollToNode(hasTestTag(actions))
         compose.waitForTag(actions, displayed = true).performClick()
         compose.onNodeWithText(app.getString(R.string.library_delete_track)).performClick()

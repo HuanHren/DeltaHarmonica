@@ -1,10 +1,10 @@
 # DeltaHarmonica
 
-Android 游戏口琴演奏助手。导入 MIDI 或 JSON 演奏脚本，本地保存曲目，并使用已校准的 12 个目标通过 Root 或 Android 无障碍演奏。应用界面使用 Jetpack Compose 和 Miuix，支持游戏内浮窗选曲、试听和整曲演奏。
+Android 游戏口琴演奏助手。支持搜索和下载公开曲谱，也可以导入 MIDI 或 JSON 演奏脚本。曲目保存在本地，使用已校准的 12 个目标通过 Root 或 Android 无障碍演奏。应用界面使用 Jetpack Compose 和 Miuix，支持游戏内浮窗选曲、试听和整曲演奏。
 
 ## 使用
 
-1. 在「设置 → 演奏与输入」选择演奏后端。Root 授权可在「关于与诊断 → 输入诊断」检查。无障碍和悬浮窗权限分别从「权限与系统」和「悬浮窗与游戏内控制」进入。
+1. 在「设置 → 演奏与输入」选择演奏后端。Root 授权可在「权限与系统」中检查和重新申请。无障碍和悬浮窗权限分别从「权限与系统」和「悬浮窗与游戏内控制」进入。
 2. 从首页打开「导入 MIDI / JSON」。MIDI 可选择旋律轨道、单音化策略和移调。JSON 演奏脚本可直接加入曲库。
 3. 从「设置 → 校准与布局」打开游戏内校准，再进入横屏口琴界面。点开悬浮胶囊，把 8 个音键、3 个音区控制点及半音控制点对准游戏界面，保存后确认坐标。
 4. 从曲库进入「演奏」，或打开游戏悬浮窗后直接选曲。选择 8 音、16 音或整曲，以及 1× 或 2×。确认游戏音区、半音和校准后开始演奏。
@@ -12,9 +12,25 @@ Android 游戏口琴演奏助手。导入 MIDI 或 JSON 演奏脚本，本地保
 
 [设置与游戏内校准指南](docs/settings-and-calibration.md)
 
+## 在线曲库
+
+从「曲库 → 在线曲库」进入，可以按曲名、作者、上传者或标签搜索。打开详情后，可以调整单音化策略和附加移调，选择「下载」保存曲谱，或选择「下载并演奏」保存并进入现有播放器。演奏沿用游戏校准、音区与半音同步和开始确认流程。详情页收藏的曲谱会在应用和游戏内音乐中心同步。
+
+在线曲谱使用 DFHS1，下载后即加入本地曲库，可在断网时从本地列表或游戏悬浮窗选曲。清除在线缓存只清理目录和详情缓存。遇到音域或布局不适配的曲谱，播放器仍会显示转换警告，并按原有规则阻止存在未映射音符的演奏。
+
+曲库来自 Dr-hydra 的公开 CloudBase 目录。可用曲目以该目录为准。接口、格式和验收范围见 [在线曲库技术文档](docs/ONLINE_LIBRARY.md)。
+
+## 游戏内音乐中心与正式版更新
+
+打开游戏悬浮窗后，进入「音乐中心」即可搜索公开曲谱、查看详情、下载、收藏和打开最近播放。演奏时，在校准布局留出空间的情况下可以直接浏览曲库。授权状态和版本更新分别在「权限与系统」和「版本更新」中查看。
+
+[游戏内音乐中心与验收说明](docs/IN_GAME_MUSIC_CENTER.md)
+
+本地曲目的操作菜单支持收藏与取消收藏，「筛选与排序」可以仅显示收藏。已下载在线曲目的收藏也会在在线曲库和游戏内音乐中心显示。
+
 ## 构建
 
-使用 JDK 21、Android SDK Platform 37.2 和 Build Tools 37.0.0。在 `local.properties` 配置 SDK 路径，或设置 `ANDROID_HOME`。Gradle Wrapper 固定在 9.9.1，项目使用 AGP 9.5.1、Kotlin 2.4.21、Compose 1.12.2 和 Miuix 0.9.5-beta01。隔离测试脚本还会用 Build Tools 35.0.0 核验 APK。
+使用 JDK 21、Android SDK Platform 37.2 和 Build Tools 37.0.0。在 `local.properties` 配置 SDK 路径，或设置 `ANDROID_HOME`。Gradle Wrapper 固定在 9.9.1，项目使用 AGP 9.5.1、Kotlin 2.4.21、Compose 1.13.0-rc01 和 Miuix 0.9.5-rc03。隔离测试脚本还会用 Build Tools 35.0.0 核验 APK。
 
 当前 Gradle 配置在初始化时读取 Gradle 用户目录的 `gradle.properties`。签名配置项为 `DH_RELEASE_STORE_FILE`、`DH_RELEASE_STORE_PASSWORD`、`DH_RELEASE_KEY_ALIAS` 和 `DH_RELEASE_KEY_PASSWORD`。配置和值应保存在仓库外。正式应用的覆盖更新需要沿用原签名证书。
 
@@ -32,3 +48,5 @@ Debug APK 位于 `app/build/outputs/apk/debug/app-debug.apk`。
 校准坐标以当前方向完整默认显示屏为参考系，坐标范围为 `[0,1]`。草稿必须显式保存才会写入校准布局。演奏使用现有导入事务、曲库、规划器与执行器。应用内进度来自输入派发和回调。
 
 历史验收记录见 [Miuix 界面改造](docs/miuix-ui-overhaul-final-report.md)、[F1 输入验收](docs/f1-root-acceptance.md) 和 [F2–F4 验收](docs/f2-f4-final-acceptance.md)。
+
+2.4.0 的验证和分支来源见 [验收报告](docs/RELEASE_2_4_0_REPORT.md) 和 [分支整合记录](docs/BRANCH_INTEGRATION_2_4_0.md)。

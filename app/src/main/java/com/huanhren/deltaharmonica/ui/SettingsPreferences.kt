@@ -2,6 +2,8 @@ package com.huanhren.deltaharmonica.ui
 
 import android.app.Activity
 import android.content.ActivityNotFoundException
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Intent
 import android.os.Build
 import android.provider.Settings
@@ -41,6 +43,12 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.huanhren.deltaharmonica.R
 import com.huanhren.deltaharmonica.input.BackendAvailability
 import com.huanhren.deltaharmonica.input.BackendStatus
+import com.huanhren.deltaharmonica.input.RootAuthorizationState
+import com.huanhren.deltaharmonica.input.RootCleanup
+import com.huanhren.deltaharmonica.input.RootInputReadiness
+import com.huanhren.deltaharmonica.input.RootPlaybackLockState
+import com.huanhren.deltaharmonica.input.RootRecoveryResult
+import com.huanhren.deltaharmonica.input.RootSessionPhase
 import com.huanhren.deltaharmonica.playback.PlaybackPreparation
 import com.huanhren.deltaharmonica.ui.theme.*
 import top.yukonga.miuix.kmp.basic.BasicComponent
@@ -68,7 +76,7 @@ internal fun PlaybackPreferences(state: AppUiState, model: AppViewModel) {
     }
     PreferenceGroup(R.string.backend) {
         val choices = settingsBackends(state, model.rootUiAllowed)
-        val selected = choices.indexOfFirst { it.first == state.selectedBackend }
+        val selected = choices.indexOfFirst { it.first == state.preferredBackend }
         if (selected >= 0) {
             OverlayDropdownPreference(choices.map { (name, _) -> backendLabel(name) }, selected, stringResource(R.string.backend),
                 onSelectedIndexChange = { index -> model.selectBackend(choices[index].first) }, enabled = idle)
@@ -146,6 +154,7 @@ internal fun SystemPreferences(state: AppUiState, model: AppViewModel, onAppeara
         if (accessibilityError) SupportingText(stringResource(R.string.accessibility_settings_error), Modifier.padding(horizontal = Spacing.card), error = true)
         if (state.accessibilityGrantMessage.isNotEmpty()) SupportingText(state.accessibilityGrantMessage, Modifier.padding(horizontal = Spacing.card))
     }
+    if (model.rootUiAllowed) RootAuthorizationPreferences(state, model, idle)
     PreferenceGroup {
         ArrowPreference(stringResource(R.string.appearance), summary = stringResource(appearance.theme.labelRes()),
             modifier = Modifier.testTag("studio/settings/appearance"), onClick = onAppearance)
@@ -155,6 +164,144 @@ internal fun SystemPreferences(state: AppUiState, model: AppViewModel, onAppeara
             ArrowPreference(stringResource(if (state.enablingAccessibility) R.string.enabling_accessibility_root else R.string.enable_accessibility_root),
                 enabled = idle && !state.enablingAccessibility, onClick = model::enableAccessibilityWithRoot)
         }
+    }
+}
+
+@Composable
+private fun RootAuthorizationPreferences(state: AppUiState, model: AppViewModel, idle: Boolean) {
+    val context = LocalContext.current
+    val root by model.rootAuthorization.collectAsStateWithLifecycle()
+    val session by model.rootSession.collectAsStateWithLifecycle()
+    val readyBackend = state.selectedBackend.takeIf { state.selectedBackendStatus?.available == true }
+    val canChange = idle && !state.checkingRoot
+    PreferenceGroup(R.string.root_preferences) {
+        BasicComponent(
+            title = stringResource(R.string.root_environment),
+            summary = stringResource(when (root.environment.suVisible) {
+                true -> R.string.root_environment_visible
+                false -> R.string.root_environment_not_found
+                null -> R.string.root_state_unknown
+            }),
+        )
+        BasicComponent(
+            title = stringResource(R.string.root_manager),
+            summary = root.environment.manager?.kind?.label ?: stringResource(R.string.root_manager_unknown),
+        )
+        BasicComponent(
+            title = stringResource(R.string.root_authorization),
+            summary = stringResource(if (root.checking) R.string.root_checking else when (root.authorization) {
+                RootAuthorizationState.UNKNOWN -> R.string.root_state_unknown
+                RootAuthorizationState.NOT_ROOTED -> R.string.root_environment_not_found
+                RootAuthorizationState.NOT_AUTHORIZED -> R.string.root_state_not_authorized
+                RootAuthorizationState.PREVIOUSLY_AUTHORIZED -> R.string.root_state_cached
+                RootAuthorizationState.AUTHORIZED -> R.string.root_state_authorized
+                RootAuthorizationState.DENIED -> R.string.root_state_denied
+                RootAuthorizationState.REVOKED -> R.string.root_state_revoked
+                RootAuthorizationState.MANAGER_UNAVAILABLE -> R.string.root_state_manager_unavailable
+                RootAuthorizationState.RECHECK_REQUIRED -> R.string.root_state_recheck
+                RootAuthorizationState.ERROR -> R.string.root_state_error
+            }),
+        )
+        BasicComponent(
+            title = stringResource(R.string.root_input_readiness),
+            summary = stringResource(when (root.input) {
+                RootInputReadiness.UNKNOWN -> R.string.root_input_pending
+                RootInputReadiness.READY -> R.string.root_input_ready
+                RootInputReadiness.UNAVAILABLE -> R.string.root_input_unavailable
+            }),
+        )
+        BasicComponent(
+            title = stringResource(R.string.root_session_status),
+            summary = stringResource(when (session.phase) {
+                RootSessionPhase.IDLE -> R.string.root_session_idle
+                RootSessionPhase.PREPARING -> R.string.root_session_preparing
+                RootSessionPhase.ACTIVE -> R.string.root_session_active
+                RootSessionPhase.CLEANING -> R.string.root_session_cleaning
+                RootSessionPhase.RECOVERY_REQUIRED -> R.string.root_session_recovery_required
+                RootSessionPhase.RECOVERING -> R.string.root_session_recovering
+            }),
+        )
+        val none = stringResource(R.string.root_session_none)
+        val unconfirmed = stringResource(R.string.root_session_unconfirmed)
+        BasicComponent(title = stringResource(R.string.root_session_id), summary = session.id ?: none)
+        val helperStatus = stringResource(when (session.phase) {
+            RootSessionPhase.IDLE -> R.string.root_helper_inactive
+            RootSessionPhase.PREPARING -> R.string.root_helper_starting
+            RootSessionPhase.ACTIVE -> R.string.root_helper_connected
+            RootSessionPhase.CLEANING -> R.string.root_helper_closing
+            RootSessionPhase.RECOVERING -> R.string.root_helper_verifying
+            RootSessionPhase.RECOVERY_REQUIRED -> if (session.recoveryResult == RootRecoveryResult.HELPER_ALIVE) {
+                R.string.root_helper_observed_alive
+            } else {
+                R.string.root_session_unconfirmed
+            }
+        })
+        BasicComponent(title = stringResource(R.string.root_session_helper), summary = session.helper?.let {
+            stringResource(R.string.root_helper_status_pid, helperStatus, it.pid)
+        } ?: helperStatus)
+        val dispatcherStatus = session.dispatcherStatus ?: none
+        BasicComponent(title = stringResource(R.string.root_session_dispatcher), summary = session.dispatcherId?.let {
+            stringResource(R.string.root_dispatcher_status_id, dispatcherStatus, it)
+        } ?: dispatcherStatus)
+        BasicComponent(title = stringResource(R.string.root_session_lock), summary = stringResource(when (session.lockState) {
+            RootPlaybackLockState.LOCK_FREE -> R.string.root_lock_free
+            RootPlaybackLockState.LOCK_HELD -> R.string.root_lock_held
+            RootPlaybackLockState.LOCK_STALE -> R.string.root_lock_stale
+            RootPlaybackLockState.LOCK_RECOVERY_REQUIRED -> R.string.root_session_recovery_required
+            RootPlaybackLockState.LOCK_RELEASE_UNCONFIRMED -> R.string.root_lock_release_unconfirmed
+        }))
+        BasicComponent(title = stringResource(R.string.root_session_touches),
+            summary = session.activeTouchCount?.toString() ?: unconfirmed)
+        BasicComponent(title = stringResource(R.string.root_session_cleanup), summary = stringResource(when (session.cleanup) {
+            RootCleanup.ACKNOWLEDGED -> R.string.root_cleanup_acknowledged
+            RootCleanup.OBSERVED_IDLE -> R.string.root_cleanup_observed_idle
+            RootCleanup.REJECTED -> R.string.root_cleanup_rejected
+            RootCleanup.NO_ACK -> R.string.root_cleanup_no_ack
+            RootCleanup.JOURNAL_FAILURE -> R.string.root_cleanup_journal_failure
+            null -> R.string.root_session_none
+        }))
+        session.terminationReason?.let { BasicComponent(title = stringResource(R.string.root_session_termination), summary = it) }
+        session.lastFailureReason?.let { BasicComponent(title = stringResource(R.string.root_session_last_failure), summary = it) }
+        BasicComponent(title = stringResource(R.string.root_session_recovery_result), summary = session.recoveryResult?.name ?: none)
+        session.detail?.let { BasicComponent(title = stringResource(R.string.root_session_detail), summary = it) }
+        if (session.recoveryAttempts > 0) BasicComponent(
+            title = stringResource(R.string.root_session_recovery_attempts),
+            summary = session.recoveryAttempts.toString(),
+        )
+        BasicComponent(title = stringResource(R.string.root_current_backend), summary =
+            if (readyBackend != null) backendLabel(readyBackend) else stringResource(R.string.root_no_usable_backend))
+        ArrowPreference(
+            title = stringResource(R.string.root_detect_environment),
+            enabled = canChange,
+            onClick = model::detectRootEnvironment,
+        )
+        ArrowPreference(
+            title = stringResource(R.string.root_request_authorization),
+            enabled = canChange,
+            onClick = model::checkRoot,
+        )
+        ArrowPreference(
+            title = stringResource(R.string.root_recover_input),
+            enabled = canChange && (session.phase == RootSessionPhase.IDLE || session.phase == RootSessionPhase.RECOVERY_REQUIRED),
+            onClick = model::recoverRootInput,
+        )
+        val copyDiagnosticsLabel = stringResource(R.string.root_copy_diagnostics)
+        ArrowPreference(
+            title = copyDiagnosticsLabel,
+            enabled = session.id != null || session.recoveryRequired,
+            onClick = {
+                context.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(
+                    ClipData.newPlainText(copyDiagnosticsLabel, model.rootDiagnosticReport()),
+                )
+            },
+        )
+        OverlayDropdownPreference(
+            listOf(backendLabel("Root"), backendLabel("Accessibility")),
+            if (state.preferredBackend == "Root") 0 else 1,
+            stringResource(R.string.root_preferred_backend),
+            onSelectedIndexChange = { model.selectBackend(if (it == 0) "Root" else "Accessibility") },
+            enabled = canChange,
+        )
     }
 }
 
@@ -348,7 +495,7 @@ private fun <T> StudioDropdown(items: List<T>, value: T, label: @Composable (T) 
     }
 }
 @Composable
-private fun PreferenceGroup(@StringRes title: Int? = null, body: @Composable ColumnScope.() -> Unit) {
+internal fun PreferenceGroup(@StringRes title: Int? = null, body: @Composable ColumnScope.() -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.small)) {
         if (title != null) Text(stringResource(title), Modifier.padding(horizontal = Spacing.item),
             style = StudioTypography.labelLarge, color = StudioTheme.colorScheme.onSurfaceSecondary)

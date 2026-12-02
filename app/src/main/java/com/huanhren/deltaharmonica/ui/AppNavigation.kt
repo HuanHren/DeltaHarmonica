@@ -41,11 +41,15 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.huanhren.deltaharmonica.R
+import com.huanhren.deltaharmonica.update.releaseUpdates
 import com.huanhren.deltaharmonica.overlay.CalibrationOverlayService
 import com.huanhren.deltaharmonica.ui.theme.*
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.receiveAsFlow
 import top.yukonga.miuix.kmp.basic.Scaffold
 import kotlin.math.abs
 
@@ -75,7 +79,7 @@ fun AppNavigation(model: AppViewModel, activity: Activity) {
     var quickMenu by rememberSaveable { mutableStateOf(false) }
     var coverOrigin by rememberSaveable { mutableStateOf("list") }
     var startRequested by rememberSaveable { mutableStateOf(false) }
-    var scrollGeneration by remember(route) { mutableIntStateOf(0) }
+    val capsuleScroll = remember(route) { Channel<Unit>(Channel.CONFLATED) }
     var capsuleVisible by remember(route) { mutableStateOf(true) }
     val capsuleTransition = remember(route) { MutableTransitionState(true) }
     capsuleTransition.targetState = capsuleVisible
@@ -88,21 +92,27 @@ fun AppNavigation(model: AppViewModel, activity: Activity) {
     }
     val primary = StudioTab.entries.firstOrNull { it.route == route }
     val immersive = route == "calibration" || route == "test"
-    val scroll = remember(appearance.hideOnScroll, route) {
+    val updates = remember(activity) { activity.releaseUpdates }
+    val updateOffer by updates.offer.collectAsStateWithLifecycle()
+    LaunchedEffect(route, updateOffer?.tag) {
+        if (route == SettingsPage.UPDATES.route) updates.dismissOffer()
+    }
+    val scroll = remember(appearance.hideOnScroll, capsuleScroll) {
         object : NestedScrollConnection {
             override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
                 if (appearance.hideOnScroll && abs(consumed.y) > 1f &&
                     (source == NestedScrollSource.UserInput || !capsuleVisible)) {
                     capsuleVisible = false
-                    scrollGeneration++
+                    capsuleScroll.trySend(Unit)
                 }
                 return Offset.Zero
             }
         }
     }
-    LaunchedEffect(scrollGeneration, appearance.hideOnScroll) {
-        if (!appearance.hideOnScroll || scrollGeneration == 0) capsuleVisible = true
-        else {
+    LaunchedEffect(capsuleScroll, appearance.hideOnScroll) {
+        capsuleVisible = true
+        if (appearance.hideOnScroll) capsuleScroll.receiveAsFlow().collectLatest {
+            capsuleVisible = false
             delay(130)
             capsuleVisible = true
         }
@@ -190,7 +200,9 @@ fun AppNavigation(model: AppViewModel, activity: Activity) {
                                     if (animate) CoverTransition(this@SharedTransitionLayout, this@composable, coverOrigin) else null) {
                                     WithPlayerDock(model, { openPlayer("mini", it) }) {
                                         LibraryScreen(model, onImport = { nav.navigate("import") { launchSingleTop = true } },
-                                            onPlayer = { origin -> if (nav.currentDestination?.route == StudioTab.LIBRARY.route) openPlayer(origin) }, onMenu = { quickMenu = true })
+                                            onPlayer = { origin -> if (nav.currentDestination?.route == StudioTab.LIBRARY.route) openPlayer(origin) },
+                                            onMenu = { quickMenu = true },
+                                            onOnline = { nav.navigate("online-library") { launchSingleTop = true } })
                                     }
                                 }
                             }
@@ -200,6 +212,16 @@ fun AppNavigation(model: AppViewModel, activity: Activity) {
                                     PlayerScreen(activity, state, model, onLibrary = { tab(StudioTab.LIBRARY) },
                                         onCalibrate = ::calibrate, onOverlay = { activity.openOverlay(CalibrationOverlayService.ACTION_SHOW_PLAYER) },
                                         onCollapse = ::collapsePlayer, startRequested = startRequested, consumeStartRequest = { startRequested = false })
+                                }
+                            }
+                            composable("online-library") {
+                                CompositionLocalProvider(LocalCoverTransition provides
+                                    if (animate) CoverTransition(this@SharedTransitionLayout, this@composable, coverOrigin) else null) {
+                                    WithPlayerDock(model, { openPlayer("mini", it) }) {
+                                        OnlineLibraryScreen(model, state.saved,
+                                            onBack = { if (nav.currentDestination?.route == "online-library") nav.popBackStack() },
+                                            onPlay = { if (nav.currentDestination?.route == "online-library") openPlayer("online", true) })
+                                    }
                                 }
                             }
                             composable("import") {
@@ -255,6 +277,7 @@ fun AppNavigation(model: AppViewModel, activity: Activity) {
                                             SettingsPage.SYSTEM -> SystemPreferences(state, model, onAppearance = {
                                                 if (nav.currentDestination?.route == page.route) nav.navigate(SettingsPage.APPEARANCE.route)
                                             })
+                                            SettingsPage.UPDATES -> UpdatePreferences(activity, updates)
                                             SettingsPage.ABOUT -> AboutPreferences(state, model)
                                             SettingsPage.APPEARANCE -> AppearancePreferences(model.preferences)
                                         }
@@ -285,6 +308,22 @@ fun AppNavigation(model: AppViewModel, activity: Activity) {
                 }
                 BackHandler(enabled = !appearance.predictiveBack && route != StudioTab.LIBRARY.route && route != "test" && !quickMenu) {
                     nav.popBackStack()
+                }
+                updateOffer?.let { release ->
+                    if (!immersive && !quickMenu && route != StudioTab.PLAYER.route && route != SettingsPage.UPDATES.route) {
+                        ProductDialog(
+                            title = stringResource(R.string.update_available),
+                            onClose = updates::dismissOffer,
+                            confirm = stringResource(R.string.update_show),
+                            onConfirm = {
+                                updates.dismissOffer()
+                                nav.navigate(SettingsPage.UPDATES.route) { launchSingleTop = true }
+                            },
+                        ) {
+                            SupportingText(stringResource(R.string.update_latest, release.tag))
+                            SupportingText(versionSummary())
+                        }
+                    }
                 }
                 if (quickMenu) ProductSheet(stringResource(R.string.studio_routes), { quickMenu = false }) {
                     StudioTab.entries.forEach { item ->

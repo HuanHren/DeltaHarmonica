@@ -94,6 +94,7 @@ internal class GameCalibrationPanel(
     }
 
     fun update(value: State) {
+        if (state == value) return
         state = value
         bindings.forEach { it(value) }
     }

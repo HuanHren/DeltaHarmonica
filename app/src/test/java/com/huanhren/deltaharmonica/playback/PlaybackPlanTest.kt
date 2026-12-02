@@ -6,6 +6,185 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class PlaybackPlanTest {
+    @Test fun rootRejectsExtremeStretchDuringPreflight() {
+        val song = script().copy(events = List(100) { index ->
+            ScriptEvent(index.toLong(), 1L, 62, "NOTE_2", Region.NATURAL, false)
+        })
+        val plan = PlaybackPlanner.plan(song, layout, Region.NATURAL, false, 0, 100, 2.0, rootTiming = RootPlaybackTiming())
+        assertEquals(100, plan.events.size)
+        assertTrue(plan.fatalErrors.any { it.contains("降低倍速") })
+    }
+    @Test fun rootSchedulesRegionThenSemitoneBeforeFirstNote() {
+        val timing = RootPlaybackTiming()
+        val plan = PlaybackPlanner.plan(script(), layout, Region.LOW, true, 0, 8, 1.0, rootTiming = timing)
+        assertTrue(plan.fatalErrors.isEmpty())
+        assertEquals(2 * timing.controlSlotMs, plan.events.first().predictedStartMs)
+        assertEquals(1, plan.regionSwitches)
+        assertEquals(1, plan.semitoneSwitches)
+        assertTrue(plan.events.drop(1).none { it.regionSwitch || it.semitoneSwitch })
+    }
+
+    @Test fun rootUsesInitialControlTimeAsPreRollWithoutCompressingTheFirstBeat() {
+        val timing = RootPlaybackTiming()
+        val song = script().copy(events = listOf(0L, 330L).map {
+            ScriptEvent(it, 95L, 62, "NOTE_2", Region.NATURAL, false)
+        })
+        val plan = PlaybackPlanner.plan(song, layout, Region.LOW, true, 0, 2, 1.0, rootTiming = timing)
+        val preRoll = 2 * timing.controlSlotMs
+        assertEquals(preRoll, plan.rootPreRollMs)
+        assertEquals(listOf(preRoll, preRoll + 330L), plan.events.map { it.predictedStartMs })
+        assertEquals(0, plan.shortenedNotes)
+    }
+
+    @Test fun rootScalesNoteOffOnTheSameClockAsNoteOn() {
+        val song = script().copy(events = listOf(0L to 92L, 201L to 101L, 521L to 101L).map { (start, hold) ->
+            ScriptEvent(start, hold, 62, "NOTE_2", Region.NATURAL, false)
+        })
+        val plan = PlaybackPlanner.plan(song, layout, Region.NATURAL, false, 0, 3, 2.0,
+            rootTiming = RootPlaybackTiming())
+
+        assertTrue(plan.fatalErrors.toString(), plan.fatalErrors.isEmpty())
+        assertEquals(listOf(0L, 101L, 261L), plan.events.map { it.predictedStartMs })
+        assertEquals(listOf(46L, 151L, 311L), plan.events.map { it.predictedEndMs })
+        assertEquals(311L, plan.estimatedTotalMs)
+        assertEquals(0, plan.shortenedNotes)
+    }
+
+    @Test fun rootShortensSustainsToKeepTheBeatButReportsUnavoidableDelay() {
+        val timing = RootPlaybackTiming()
+        val song = script().copy(events = listOf(0L to 100L, 100L to 50L, 150L to 100L, 500L to 100L).map { (start, hold) ->
+            ScriptEvent(start, hold, 62, "NOTE_2", Region.NATURAL, false)
+        })
+        val plan = PlaybackPlanner.plan(song, layout, Region.NATURAL, false, 0, 4, 1.0, rootTiming = timing)
+        assertTrue(plan.fatalErrors.joinToString(), plan.fatalErrors.isEmpty())
+        assertEquals(0L, plan.events[0].predictedStartMs)
+        val gap = timing.plannedGap(sameKey = true, setupMs = 0L)
+        assertEquals(100L - gap, plan.events[0].predictedEndMs)
+        assertEquals(100L, plan.events[1].predictedStartMs)
+        assertEquals(100L + timing.minNoteHoldMs + gap, plan.events[2].predictedStartMs)
+        assertEquals(500L, plan.events[3].predictedStartMs)
+        assertEquals(2, plan.shortenedNotes)
+        assertTrue(plan.warnings.any { it.contains("时间预算不足") })
+    }
+
+    @Test fun rootReportsShortnessAfterClippingAndShowsTheConstrainedTransition() {
+        val timing = RootPlaybackTiming()
+        val song = script().copy(events = listOf(
+            ScriptEvent(0, 200, 62, "NOTE_2", Region.NATURAL, false),
+            ScriptEvent(200, 20, 62, "NOTE_2", Region.NATURAL, false),
+            ScriptEvent(232, 20, 62, "NOTE_2", Region.NATURAL, false),
+            ScriptEvent(270, 200, 75, "NOTE_2", Region.HIGH, true),
+        ))
+        val plan = PlaybackPlanner.plan(song, layout, Region.NATURAL, false, 0, 4, 1.0, rootTiming = timing)
+
+        assertTrue(plan.fatalErrors.toString(), plan.fatalErrors.isEmpty())
+        assertEquals(listOf(62, 62, 62, 75), plan.events.map { it.event.midiNote })
+        assertEquals(2, plan.extendedNotes)
+        assertEquals(1, plan.shortenedNotes)
+        assertEquals(listOf(146L, 45L, 45L, 200L), plan.events.map { it.predictedEndMs - it.predictedStartMs })
+        assertEquals(listOf(
+            RootTimingConflict(1, 20, 45, RootTimingConflict.Constraint.NOTE_HOLD),
+            RootTimingConflict(2, 20, 45, RootTimingConflict.Constraint.NOTE_HOLD),
+            RootTimingConflict(2, 32, 99, RootTimingConflict.Constraint.TRANSITION, repeatedKey = true),
+            RootTimingConflict(3, 38, 259, RootTimingConflict.Constraint.TRANSITION,
+                repeatedKey = true, controlSetupMs = 184),
+        ), plan.rootTimingConflicts)
+        assertTrue(plan.warnings.toString(), plan.warnings.any { it.contains("3 个音符短于") })
+        assertTrue(plan.warnings.toString(), plan.warnings.any {
+            it.contains("同键 2") && it.contains("控制切换 1") &&
+                it.contains("第 4 个音符") && it.contains("38 ms") && it.contains("259 ms")
+        })
+    }
+
+    @Test fun rootKeepsMeasuredLowNoteHoldsAfterClippingAndRecoversAtTheNextRest() {
+        val song = script().copy(events = listOf(
+            ScriptEvent(0, 100, 50, "NOTE_2", Region.LOW, false),
+            ScriptEvent(120, 20, 51, "NOTE_2", Region.LOW, true),
+            ScriptEvent(160, 20, 53, "NOTE_3", Region.LOW, true),
+            ScriptEvent(220, 20, 55, "NOTE_5", Region.LOW, false),
+            ScriptEvent(1_500, 20, 62, "NOTE_2", Region.NATURAL, false),
+        ))
+        val timing = RootPlaybackTiming()
+        for (speed in listOf(1.0, 2.0)) {
+            val plan = PlaybackPlanner.plan(song, layout, Region.LOW, false, 0, song.events.size, speed, rootTiming = timing)
+
+            assertTrue(plan.fatalErrors.toString(), plan.fatalErrors.isEmpty())
+            assertEquals(listOf(65L, 65L, 90L, 45L, 45L), plan.events.map { it.predictedEndMs - it.predictedStartMs })
+            assertEquals(song.events.map { it.midiNote }, plan.events.map { it.event.midiNote })
+            val nextAfterFirst = plan.rootTimingConflicts.singleOrNull {
+                it.sourceIndex == 1 && it.constraint == RootTimingConflict.Constraint.TRANSITION
+            }
+            assertEquals(65L + timing.controlSlotMs + timing.plannedGap(true, timing.controlSlotMs), nextAfterFirst?.requiredMs)
+            assertEquals(plan.events.last().requestedStartMs, plan.events.last().predictedStartMs)
+        }
+    }
+
+    @Test fun rootKeepsTheConfiguredHigherMinimumForTheMeasuredLowPitches() {
+        val event = ScriptEvent(0, 20, 53, "NOTE_4", Region.LOW, false)
+        val plan = PlaybackPlanner.plan(script().copy(events = listOf(event)), layout, Region.LOW, false, 0, 1, 1.0,
+            rootTiming = RootPlaybackTiming(minNoteHoldMs = 120))
+
+        assertTrue(plan.fatalErrors.toString(), plan.fatalErrors.isEmpty())
+        assertEquals(120L, plan.events.single().predictedEndMs - plan.events.single().predictedStartMs)
+        assertEquals(120L, plan.rootTimingConflicts.single().requiredMs)
+    }
+
+    @Test fun skipSemitoneKeepsExactNaturalFingeringsAndOriginalScoreTime() {
+        val song = script().copy(events = listOf(
+            ScriptEvent(0, 70, 63, "NOTE_2", Region.NATURAL, true),
+            ScriptEvent(300, 90, 53, "NOTE_3", Region.LOW, true),
+            ScriptEvent(600, 70, 63, "NOTE_2", Region.NATURAL, true),
+            ScriptEvent(900, 90, 62, "NOTE_2", Region.NATURAL, false),
+        ))
+        for (timing in listOf(null, RootPlaybackTiming())) {
+            val filtered = PlaybackPlanner.plan(song, layout, Region.NATURAL, false, 0, 4, 2.0,
+                rootTiming = timing, skipSemitone = true)
+            val original = PlaybackPlanner.plan(song, layout, Region.NATURAL, false, 0, 4, 2.0, rootTiming = timing)
+
+            assertTrue(filtered.fatalErrors.toString(), filtered.fatalErrors.isEmpty())
+            assertEquals(listOf(1, 3), filtered.events.map { it.sourceIndex })
+            assertEquals(listOf(150L, 450L), filtered.events.map { it.requestedStartMs })
+            assertEquals(listOf(53, 62), filtered.events.map { it.event.midiNote })
+            assertEquals("NOTE_4", filtered.events.first().event.noteKeyId)
+            assertTrue(filtered.events.none { it.semitoneSwitch || it.event.semitoneEnabled })
+            assertEquals(0, filtered.semitoneSwitches)
+            assertEquals(2, filtered.skippedSemitoneNotes)
+            assertEquals(4, original.events.size)
+            assertTrue(original.semitoneSwitches > 0)
+        }
+    }
+
+    @Test fun skipSemitoneRequiresAClosedGameToggleAndHandlesAnEmptySelection() {
+        val song = script().copy(events = listOf(
+            ScriptEvent(0, 60, 63, "NOTE_2", Region.NATURAL, true),
+            ScriptEvent(300, 60, 62, "NOTE_2", Region.NATURAL, false),
+        ))
+        val empty = PlaybackPlanner.plan(song, layout, Region.NATURAL, false, 0, 1, 1.0, skipSemitone = true)
+        val toggleOn = PlaybackPlanner.plan(song, layout, Region.NATURAL, true, 1, 1, 1.0, skipSemitone = true)
+
+        assertTrue(empty.events.isEmpty())
+        assertEquals(1, empty.skippedSemitoneNotes)
+        assertTrue(empty.fatalErrors.any { it.contains("没有可演奏的音符") })
+        assertTrue(toggleOn.fatalErrors.any { it.contains("关闭半音") })
+        assertEquals(0, toggleOn.semitoneSwitches)
+    }
+
+    @Test fun skipSemitonePlanCanArmWithItsOriginalSourceCount() {
+        val song = script().copy(events = listOf(
+            ScriptEvent(0, 60, 62, "NOTE_2", Region.NATURAL, false),
+            ScriptEvent(300, 60, 63, "NOTE_2", Region.NATURAL, true),
+            ScriptEvent(600, 60, 65, "NOTE_4", Region.NATURAL, false),
+        ))
+        val filtered = PlaybackPlanner.plan(song, layout, Region.NATURAL, false, 0, 3, 1.0,
+            rootTiming = RootPlaybackTiming(), skipSemitone = true)
+
+        assertEquals(2, filtered.events.size)
+        assertEquals(1, filtered.skippedSemitoneNotes)
+        assertTrue(filtered.isPlayableSelection(song.events.size))
+        assertFalse(filtered.isPlayableSelection(filtered.events.size))
+        assertFalse(filtered.copy(skipSemitone = false).isPlayableSelection(song.events.size))
+        assertFalse(filtered.copy(fatalErrors = listOf("Invalid plan")).isPlayableSelection(song.events.size))
+    }
     @Test fun gestureOverheadIsBudgetedOnlyWhenTheOriginalTimelineHasNoRoom() {
         val dense = script().copy(events=(0..2).map { ScriptEvent(it*100L,100,62,"NOTE_2",Region.NATURAL,false) })
         val plan=PlaybackPlanner.plan(dense,layout,Region.NATURAL,false,0,3,1.0,gestureOverheadMs=30)
