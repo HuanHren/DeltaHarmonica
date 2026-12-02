@@ -14,7 +14,7 @@ Android 游戏口琴演奏助手。支持搜索和下载公开曲谱，也可以
 
 ## 在线曲库
 
-从「曲库 → 在线曲库」进入，可以按曲名、作者、上传者或标签搜索。打开详情后，可以调整单音化策略和附加移调，选择「下载」保存曲谱，或选择「下载并演奏」保存并进入现有播放器。演奏沿用游戏校准、音区与半音同步和开始确认流程。
+从「曲库 → 在线曲库」进入，可以按曲名、作者、上传者或标签搜索。打开详情后，可以调整单音化策略和附加移调，选择「下载」保存曲谱，或选择「下载并演奏」保存并进入现有播放器。演奏沿用游戏校准、音区与半音同步和开始确认流程。详情页收藏的曲谱会在应用和游戏内音乐中心同步。
 
 在线曲谱使用 DFHS1，下载后即加入本地曲库，可在断网时从本地列表或游戏悬浮窗选曲。清除在线缓存只清理目录和详情缓存。遇到音域或布局不适配的曲谱，播放器仍会显示转换警告，并按原有规则阻止存在未映射音符的演奏。
 
@@ -28,7 +28,7 @@ Android 游戏口琴演奏助手。支持搜索和下载公开曲谱，也可以
 
 ## 构建
 
-使用 JDK 21、Android SDK Platform 37.2 和 Build Tools 37.0.0。在 `local.properties` 配置 SDK 路径，或设置 `ANDROID_HOME`。Gradle Wrapper 固定在 9.9.1，项目使用 AGP 9.5.1、Kotlin 2.4.21、Compose 1.12.2 和 Miuix 0.9.5-beta01。隔离测试脚本还会用 Build Tools 35.0.0 核验 APK。
+使用 JDK 21、Android SDK Platform 37.2 和 Build Tools 37.0.0。在 `local.properties` 配置 SDK 路径，或设置 `ANDROID_HOME`。Gradle Wrapper 固定在 9.9.1，项目使用 AGP 9.5.1、Kotlin 2.4.21、Compose 1.13.0-rc01 和 Miuix 0.9.5-rc03。隔离测试脚本还会用 Build Tools 35.0.0 核验 APK。
 
 当前 Gradle 配置在初始化时读取 Gradle 用户目录的 `gradle.properties`。签名配置项为 `DH_RELEASE_STORE_FILE`、`DH_RELEASE_STORE_PASSWORD`、`DH_RELEASE_KEY_ALIAS` 和 `DH_RELEASE_KEY_PASSWORD`。配置和值应保存在仓库外。正式应用的覆盖更新需要沿用原签名证书。
 
