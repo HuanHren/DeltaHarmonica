@@ -40,7 +40,7 @@
     <string name="music_backend_root_uid">su did not return a Root UID. Check authorization</string>
     <string name="music_backend_root_timeout">Root check timed out. Check the authorization prompt</string>
     <string name="music_backend_root_cancelled">Root authorization check canceled</string>
-    <string name="music_backend_root_release">Check that the last Root touch released in the game, then restart the app</string>
+    <string name="music_backend_root_release">Root touch release is unconfirmed. Recover Root input in Settings.</string>
     <string name="music_backend_root_tap_timeout">Root tap timed out. Check authorization again</string>
     <string name="music_backend_unavailable">This backend is unavailable</string>
     <string name="music_error_library_missing">This track does not exist</string>
@@ -218,6 +218,8 @@
     <string name="player_error_layout_reference">The layout has no calibrated reference display</string>
     <string name="player_error_profile">The instrument profile or key mapping does not match</string>
     <string name="player_error_semitone">Confirm the semitone switch in the game before playback</string>
+    <string name="player_error_skip_semitone_sync">Turn off the semitone switch in the game and sync again</string>
+    <string name="player_error_skip_semitone_empty">This selection has no playable notes with Skip semitones on</string>
     <string name="player_error_unmapped">The script contains %1$d unmapped notes and cannot be played</string>
     <string name="player_error_delay">Playback stopped because an event was more than 2,000 ms late</string>
     <string name="player_error_environment">The display or accessibility service changed during playback</string>

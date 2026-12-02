@@ -30,8 +30,8 @@ android {
         applicationId = "com.huanhren.deltaharmonica"
         minSdk = 26
         targetSdk = 35
-        versionCode = 5
-        versionName = "2.3.0"
+        versionCode = 6
+        versionName = "2.4.0-rc.9"
 
         testInstrumentationRunner =
             "com.huanhren.deltaharmonica.AccessibilityTestRunner"
@@ -92,8 +92,8 @@ androidComponents {
 kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }
 
 dependencies {
-    val miuixVersion = "0.9.5-beta01"
-    val composeVersion = "1.12.2"
+    val miuixVersion = "0.9.5-rc03"
+    val composeVersion = "1.13.0-rc01"
 
     implementation("androidx.activity:activity-compose:1.13.0")
     implementation("org.jetbrains.compose.ui:ui:$composeVersion")
@@ -103,6 +103,7 @@ dependencies {
     implementation("top.yukonga.miuix.kmp:miuix-blur:$miuixVersion")
     implementation("top.yukonga.miuix.kmp:miuix-material:$miuixVersion")
     implementation("top.yukonga.miuix.kmp:miuix-glass:$miuixVersion")
+    implementation("top.yukonga.miuix.kmp:miuix-icons-symbol:$miuixVersion")
     implementation("org.jetbrains.compose.ui:ui-tooling-preview:$composeVersion")
     debugImplementation("org.jetbrains.compose.ui:ui-tooling:$composeVersion")
     implementation("androidx.navigation:navigation-compose:2.8.9")
@@ -114,8 +115,8 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.1")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.10.1")
-    // Compose Multiplatform 1.12.2 delegates Android UI tests to this AndroidX version.
-    androidTestImplementation("androidx.compose.ui:ui-test-junit4:1.12.1")
+    // Keep the Android UI test artifacts aligned with Compose Multiplatform's Android runtime.
+    androidTestImplementation("androidx.compose.ui:ui-test-junit4:$composeVersion")
     androidTestImplementation("androidx.test.ext:junit:1.2.1")
     androidTestImplementation("androidx.test:runner:1.6.2")
 }

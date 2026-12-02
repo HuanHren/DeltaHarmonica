@@ -323,6 +323,12 @@ internal class GamePlayerPanel(
                 }
             }
         }
+        addRow(body) {
+            control(label(R.string.player_skip_semitone), workspace.skipSemitone, enabled = allowed()) {
+                model.setSkipSemitone(!workspace.skipSemitone)
+                render()
+            }
+        }
         val stateLine = LinearLayout(context).apply {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(style.dp(3), style.dp(8), style.dp(3), style.dp(4))
@@ -484,6 +490,9 @@ internal class GamePlayerPanel(
         body.addView(style.text(context.resources.getQuantityString(
             R.plurals.overlay_estimate, plan.events.size, plan.events.size, songDuration(plan.estimatedTotalMs),
         )))
+        if (plan.skippedSemitoneNotes > 0) {
+            body.addView(style.text(label(R.string.player_skip_semitone_count, plan.skippedSemitoneNotes)))
+        }
         plan.warnings.forEach { body.addView(style.text(it)) }
         addRow(body) {
             control(label(if (calibrated) R.string.overlay_calibrated else R.string.overlay_confirm_calibration), calibrated) {

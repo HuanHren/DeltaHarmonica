@@ -46,7 +46,10 @@ import com.huanhren.deltaharmonica.overlay.CalibrationOverlayService
 import com.huanhren.deltaharmonica.ui.theme.*
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.receiveAsFlow
 import top.yukonga.miuix.kmp.basic.Scaffold
 import kotlin.math.abs
 
@@ -76,7 +79,7 @@ fun AppNavigation(model: AppViewModel, activity: Activity) {
     var quickMenu by rememberSaveable { mutableStateOf(false) }
     var coverOrigin by rememberSaveable { mutableStateOf("list") }
     var startRequested by rememberSaveable { mutableStateOf(false) }
-    var scrollGeneration by remember(route) { mutableIntStateOf(0) }
+    val capsuleScroll = remember(route) { Channel<Unit>(Channel.CONFLATED) }
     var capsuleVisible by remember(route) { mutableStateOf(true) }
     val capsuleTransition = remember(route) { MutableTransitionState(true) }
     capsuleTransition.targetState = capsuleVisible
@@ -94,21 +97,22 @@ fun AppNavigation(model: AppViewModel, activity: Activity) {
     LaunchedEffect(route, updateOffer?.tag) {
         if (route == SettingsPage.UPDATES.route) updates.dismissOffer()
     }
-    val scroll = remember(appearance.hideOnScroll, route) {
+    val scroll = remember(appearance.hideOnScroll, capsuleScroll) {
         object : NestedScrollConnection {
             override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
                 if (appearance.hideOnScroll && abs(consumed.y) > 1f &&
                     (source == NestedScrollSource.UserInput || !capsuleVisible)) {
                     capsuleVisible = false
-                    scrollGeneration++
+                    capsuleScroll.trySend(Unit)
                 }
                 return Offset.Zero
             }
         }
     }
-    LaunchedEffect(scrollGeneration, appearance.hideOnScroll) {
-        if (!appearance.hideOnScroll || scrollGeneration == 0) capsuleVisible = true
-        else {
+    LaunchedEffect(capsuleScroll, appearance.hideOnScroll) {
+        capsuleVisible = true
+        if (appearance.hideOnScroll) capsuleScroll.receiveAsFlow().collectLatest {
+            capsuleVisible = false
             delay(130)
             capsuleVisible = true
         }
@@ -211,9 +215,14 @@ fun AppNavigation(model: AppViewModel, activity: Activity) {
                                 }
                             }
                             composable("online-library") {
-                                OnlineLibraryScreen(model, state.saved,
-                                    onBack = { if (nav.currentDestination?.route == "online-library") nav.popBackStack() },
-                                    onPlay = { if (nav.currentDestination?.route == "online-library") openPlayer("online", true) })
+                                CompositionLocalProvider(LocalCoverTransition provides
+                                    if (animate) CoverTransition(this@SharedTransitionLayout, this@composable, coverOrigin) else null) {
+                                    WithPlayerDock(model, { openPlayer("mini", it) }) {
+                                        OnlineLibraryScreen(model, state.saved,
+                                            onBack = { if (nav.currentDestination?.route == "online-library") nav.popBackStack() },
+                                            onPlay = { if (nav.currentDestination?.route == "online-library") openPlayer("online", true) })
+                                    }
+                                }
                             }
                             composable("import") {
                                 ImportScreen(activity, state.saved, model, onBack = { nav.popBackStack() },

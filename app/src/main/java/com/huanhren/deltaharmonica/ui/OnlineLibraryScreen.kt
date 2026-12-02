@@ -23,6 +23,10 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -34,10 +38,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
@@ -56,7 +62,8 @@ import com.huanhren.deltaharmonica.online.OnlineEntry
 import com.huanhren.deltaharmonica.online.OnlineLibraryException
 import com.huanhren.deltaharmonica.online.OnlineScore
 import com.huanhren.deltaharmonica.online.OnlineSort
-import com.huanhren.deltaharmonica.playback.PlaybackPreparation
+import com.huanhren.deltaharmonica.online.searchOnlineEntries
+import com.huanhren.deltaharmonica.overlay.MusicCenterPreferences
 import com.huanhren.deltaharmonica.ui.theme.Choices
 import com.huanhren.deltaharmonica.ui.theme.LocalStudioGutters
 import com.huanhren.deltaharmonica.ui.theme.PageTitle
@@ -73,6 +80,7 @@ import com.huanhren.deltaharmonica.ui.theme.TextAction
 import com.huanhren.deltaharmonica.ui.theme.onSurfaceVariant
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
@@ -91,6 +99,12 @@ private typealias PrepareOnlineSong = suspend (
 
 internal data class OnlineDownloadStatus(val revision: Long, val options: OnlineConversionOptions)
 
+private data class OnlineSearchRequest(
+    val entries: List<OnlineEntry>, val query: String, val tag: String?, val sort: OnlineSort,
+)
+
+private data class OnlineSearchResult(val request: OnlineSearchRequest, val entries: List<OnlineEntry>)
+
 @Composable
 internal fun OnlineLibraryScreen(
     model: AppViewModel,
@@ -103,9 +117,10 @@ internal fun OnlineLibraryScreen(
     val localLoading by model.libraryLoading.collectAsStateWithLifecycle()
     val busy by model.libraryBusy.collectAsStateWithLifecycle()
     val imports by model.imports.state.collectAsStateWithLifecycle()
-    val progress by rememberControlsProgress()
-    val canStart = playbackControls(progress, PlaybackPreparation.activeRunner != null,
-        PlaybackPreparation.cancelPendingStart != null).canStart
+    val canStart = rememberLibraryPlaybackIdle()
+    val context = LocalContext.current.applicationContext
+    val musicPreferences = remember(context) { MusicCenterPreferences(context) }
+    val favorites by musicPreferences.favoriteEntries.collectAsStateWithLifecycle()
     val workspace = model.midiWorkspace
     val defaultOptions = OnlineConversionOptions(workspace.candidatePolicy, workspace.candidateTranspose)
     val downloaded = remember(songs, problems, defaultOptions) {
@@ -125,6 +140,8 @@ internal fun OnlineLibraryScreen(
     }
     OnlineLibraryContent(
         downloaded = downloaded,
+        favorites = favorites,
+        onToggleFavorite = musicPreferences::toggleFavorite,
         localLoading = localLoading,
         defaultOptions = defaultOptions,
         canPrepare = canStart && !busy && !imports.active && !workspace.confirmPlayback && !workspace.stateDialog,
@@ -153,6 +170,8 @@ internal fun OnlineLibraryContent(
     localLoading: Boolean = false,
     defaultOptions: OnlineConversionOptions = OnlineConversionOptions(MonophonyPolicy.HIGHEST_NOTE, 0),
     inspect: InspectOnlineScore? = null,
+    favorites: Map<String, OnlineEntry> = emptyMap(),
+    onToggleFavorite: ((OnlineEntry) -> Unit)? = null,
 ) {
     val scope = rememberCoroutineScope()
     var catalog by remember { mutableStateOf<OnlineCatalog?>(null) }
@@ -161,31 +180,40 @@ internal fun OnlineLibraryContent(
     var cacheCleared by remember { mutableStateOf(false) }
     var selectedId by rememberSaveable { mutableStateOf<String?>(null) }
     var selected by remember { mutableStateOf<OnlineEntry?>(null) }
-    var query by rememberSaveable { mutableStateOf("") }
+    val searchText = rememberTextFieldState()
     var tag by rememberSaveable { mutableStateOf<String?>(null) }
     var sort by rememberSaveable { mutableStateOf(OnlineSort.NEWEST) }
+    var favoritesOnly by rememberSaveable { mutableStateOf(false) }
     var limit by rememberSaveable { mutableIntStateOf(PAGE_SIZE) }
     val listState = rememberLazyListState()
-    val detail = selected ?: catalog?.entries?.firstOrNull { it.id == selectedId }
-    val results by produceState<List<OnlineEntry>?>(null, catalog, query, tag, sort) {
-        val currentCatalog = catalog
-        val currentQuery = query
-        val currentTag = tag
-        val currentSort = sort
+    val detail = selected ?: selectedId?.let { id ->
+        catalog?.entries?.firstOrNull { it.id == id } ?: favorites[id]
+    }
+    val favoriteRows = remember(favorites) { favorites.values.toList().asReversed() }
+    val entries = if (favoritesOnly) favoriteRows else catalog?.entries.orEmpty()
+    val needle = searchText.text.toString().trim()
+    val request = remember(entries, needle, tag, sort) { OnlineSearchRequest(entries, needle, tag, sort) }
+    val matches by produceState<OnlineSearchResult?>(null, request) {
+        val rows = withContext(Dispatchers.Default) {
+            searchOnlineEntries(request.entries, request.query, request.tag, request.sort)
+        }
+        value = OnlineSearchResult(request, rows)
+    }
+    val results = matches?.takeIf { it.request === request }?.entries
+    val tags by produceState(emptyList<String>(), entries) {
         value = withContext(Dispatchers.Default) {
-            currentCatalog?.search(currentQuery, currentTag, currentSort).orEmpty()
+            entries.asSequence().flatMap { it.tags }.distinct().sorted().toList()
         }
     }
-    val tags by produceState(emptyList<String>(), catalog) {
-        val currentCatalog = catalog
-        value = withContext(Dispatchers.Default) {
-            currentCatalog?.entries.orEmpty().asSequence().flatMap { it.tags }.distinct().sorted().toList()
-        }
-    }
+    LaunchedEffect(tags, tag) { if (tag != null && tag !in tags) tag = null }
 
     fun resetPage() {
         limit = PAGE_SIZE
-        scope.launch { listState.scrollToItem(0) }
+        listState.requestScrollToItem(0)
+    }
+
+    LaunchedEffect(searchText) {
+        snapshotFlow { searchText.text.toString() }.drop(1).collect { resetPage() }
     }
 
     suspend fun refresh(force: Boolean) {
@@ -195,7 +223,6 @@ internal fun OnlineLibraryContent(
         try {
             val result = loadCatalog(force)
             catalog = result
-            if (tag != null && result.entries.none { tag in it.tags }) tag = null
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: Exception) {
@@ -218,16 +245,25 @@ internal fun OnlineLibraryContent(
         if (detail != null) {
             key(detail.id) {
                 OnlineDetailScreen(detail, downloaded[detail.id], localLoading, canPrepare,
-                    defaultOptions, loadDetail, prepare, closeDetail, onPlay, inspect)
+                    defaultOptions, loadDetail, prepare, closeDetail, onPlay, inspect,
+                    detail.id in favorites, onToggleFavorite)
             }
         } else {
             val keyboard = LocalSoftwareKeyboardController.current
             val focus = LocalFocusManager.current
             OnlineCatalogScreen(
-                catalog = catalog, error = error, loading = loading, cacheCleared = cacheCleared,
+                catalog = catalog.takeUnless { favoritesOnly }, error = error.takeUnless { favoritesOnly },
+                loading = loading && !favoritesOnly, cacheCleared = cacheCleared && !favoritesOnly,
+                favoritesOnly = favoritesOnly,
+                onFavorites = onToggleFavorite?.let {
+                    { enabled ->
+                        favoritesOnly = enabled
+                        tag = null
+                        resetPage()
+                    }
+                },
                 results = results, tags = tags,
-                downloadedIds = downloaded.keys, query = query, tag = tag, sort = sort, limit = limit, listState = listState,
-                onQuery = { query = it; resetPage() },
+                downloadedIds = downloaded.keys, searchText = searchText, tag = tag, sort = sort, limit = limit, listState = listState,
                 onTag = { tag = it; resetPage() },
                 onSort = { sort = it; resetPage() },
                 onMore = { limit += PAGE_SIZE },
@@ -268,15 +304,16 @@ private fun OnlineCatalogScreen(
     error: Exception?,
     loading: Boolean,
     cacheCleared: Boolean,
+    favoritesOnly: Boolean,
+    onFavorites: ((Boolean) -> Unit)?,
     results: List<OnlineEntry>?,
     tags: List<String>,
     downloadedIds: Set<String>,
-    query: String,
+    searchText: TextFieldState,
     tag: String?,
     sort: OnlineSort,
     limit: Int,
     listState: LazyListState,
-    onQuery: (String) -> Unit,
     onTag: (String?) -> Unit,
     onSort: (OnlineSort) -> Unit,
     onMore: () -> Unit,
@@ -287,6 +324,7 @@ private fun OnlineCatalogScreen(
 ) {
     var menuOpen by remember { mutableStateOf(false) }
     val rows = results.orEmpty()
+    val query = searchText.text
     val sortLabels = mapOf(
         OnlineSort.NEWEST to stringResource(R.string.online_sort_newest),
         OnlineSort.TITLE to stringResource(R.string.online_sort_title),
@@ -299,11 +337,20 @@ private fun OnlineCatalogScreen(
                 { menuOpen = true }, Modifier.testTag("online/options"))
         }
         Row(Modifier.fillMaxWidth().padding(horizontal = Spacing.page), verticalAlignment = Alignment.CenterVertically) {
-            TextField(query, onQuery, Modifier.weight(1f).testTag("online/search"), singleLine = true,
-                label = stringResource(R.string.online_search))
+            TextField(state = searchText, modifier = Modifier.weight(1f).testTag("online/search"),
+                lineLimits = TextFieldLineLimits.SingleLine, label = stringResource(R.string.online_search))
             if (query.isNotEmpty()) {
-                MusicIconButton(ProductIcon.Close, stringResource(R.string.library_clear_query), { onQuery("") },
+                MusicIconButton(ProductIcon.Close, stringResource(R.string.library_clear_query), { searchText.setTextAndPlaceCursorAtEnd("") },
                     Modifier.testTag("online/clear-search"))
+            }
+        }
+        if (onFavorites != null) {
+            Row(Modifier.selectableGroup().padding(horizontal = Spacing.page, vertical = Spacing.small),
+                horizontalArrangement = Arrangement.spacedBy(Spacing.small)) {
+                OnlineTag(stringResource(R.string.online_catalog_tab), !favoritesOnly,
+                    modifier = Modifier.testTag("online/catalog-tab")) { onFavorites(false) }
+                OnlineTag(stringResource(R.string.game_music_favorites), favoritesOnly,
+                    modifier = Modifier.testTag("online/favorites-tab")) { onFavorites(true) }
             }
         }
         if (tags.isNotEmpty()) {
@@ -318,7 +365,7 @@ private fun OnlineCatalogScreen(
                 }
             }
         }
-        if (loading) LinearProgressIndicator(modifier = Modifier.fillMaxWidth().testTag("online/loading"))
+        if (loading || results == null) LinearProgressIndicator(modifier = Modifier.fillMaxWidth().testTag("online/loading"))
         LazyColumn(Modifier.fillMaxSize().testTag("online/catalog-list"), state = listState,
             contentPadding = PaddingValues(start = Spacing.page, end = Spacing.page, top = Spacing.small,
                 bottom = Spacing.card + gutters.calculateBottomPadding()),
@@ -341,14 +388,18 @@ private fun OnlineCatalogScreen(
                 val title = when {
                     cacheCleared -> R.string.online_cache_cleared
                     filtered -> R.string.library_no_matches
+                    favoritesOnly -> R.string.online_favorites_empty
                     else -> R.string.online_catalog_empty
                 }
                 Box(Modifier.testTag("online/empty")) {
                     SectionTitle(stringResource(title))
                 }
-                if (filtered) TextAction(onClick = { onQuery(""); onTag(null) }) {
+                if (filtered) TextAction(onClick = {
+                    searchText.setTextAndPlaceCursorAtEnd("")
+                    onTag(null)
+                }) {
                     Text(stringResource(R.string.library_clear_filters))
-                } else TextAction(onRefresh) { Text(stringResource(R.string.online_refresh)) }
+                } else if (!favoritesOnly) TextAction(onRefresh) { Text(stringResource(R.string.online_refresh)) }
             }
             items(count = minOf(rows.size, limit), key = { "song/${rows[it].id}" }) { index ->
                 val entry = rows[index]
@@ -386,9 +437,9 @@ private fun OnlineToolbar(onBack: () -> Unit, title: String? = null, actions: @C
 }
 
 @Composable
-private fun OnlineTag(label: String, selected: Boolean, onClick: () -> Unit) {
+private fun OnlineTag(label: String, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val colors = StudioTheme.colorScheme
-    Box(Modifier.clip(ShapeTokens.pill).background(if (selected) colors.primaryContainer else colors.surface)
+    Box(modifier.clip(ShapeTokens.pill).background(if (selected) colors.primaryContainer else colors.surface)
         .selectable(selected, role = Role.RadioButton, onClick = onClick)
         .heightIn(min = Spacing.touchTarget).padding(horizontal = Spacing.item),
         contentAlignment = Alignment.Center) {
@@ -431,6 +482,8 @@ private fun OnlineDetailScreen(
     onBack: () -> Unit,
     onPlay: () -> Unit,
     inspect: InspectOnlineScore?,
+    favorite: Boolean,
+    onToggleFavorite: ((OnlineEntry) -> Unit)?,
 ) {
     val scope = rememberCoroutineScope()
     val downloaded = local != null
@@ -527,6 +580,11 @@ private fun OnlineDetailScreen(
                     if (downloaded) {
                         Text(stringResource(R.string.online_available_offline), Modifier.testTag("online/downloaded"),
                             color = StudioTheme.colorScheme.primary, style = StudioTheme.typography.labelLarge)
+                    }
+                    if (onToggleFavorite != null) {
+                        TextAction(onClick = { onToggleFavorite(current) }, modifier = Modifier.testTag("online/favorite")) {
+                            Text(stringResource(if (favorite) R.string.game_music_unfavorite else R.string.game_music_favorite))
+                        }
                     }
                 }
             }

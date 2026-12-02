@@ -1,10 +1,13 @@
 package com.huanhren.deltaharmonica.overlay
 
 import android.content.Context
+import android.content.SharedPreferences
 import androidx.core.content.edit
 import com.huanhren.deltaharmonica.model.ScreenPoint
 import com.huanhren.deltaharmonica.model.ScreenSize
 import com.huanhren.deltaharmonica.online.OnlineEntry
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.json.Json
 import kotlin.math.floor
 
@@ -21,12 +24,20 @@ internal fun rememberMusicQuery(history: List<String>, query: String): List<Stri
 }
 
 internal class MusicCenterPreferences(context: Context) {
-    private val storage = context.getSharedPreferences("overlay_music", Context.MODE_PRIVATE)
+    private val storage = context.applicationContext.getSharedPreferences("overlay_music", Context.MODE_PRIVATE)
+    private val mutableFavorites = MutableStateFlow(readFavorites())
+    private val favoriteChanges = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        if (key == FAVORITES || key == null) mutableFavorites.value = readFavorites()
+    }
+    val favoriteEntries = mutableFavorites.asStateFlow()
+    val favorites get() = favoriteEntries.value
 
     var searches = read<List<String>>("searches").orEmpty()
         private set
-    var favorites = read<List<OnlineEntry>>("favorites").orEmpty().associateBy(OnlineEntry::id)
-        private set
+
+    init {
+        storage.registerOnSharedPreferenceChangeListener(favoriteChanges)
+    }
 
     fun remember(query: String) {
         val next = rememberMusicQuery(searches, query)
@@ -41,14 +52,23 @@ internal class MusicCenterPreferences(context: Context) {
         storage.edit { remove("searches") }
     }
 
-    fun toggleFavorite(entry: OnlineEntry) {
-        favorites = if (entry.id in favorites) favorites - entry.id else favorites + (entry.id to entry)
-        storage.edit { putString("favorites", Json.encodeToString(favorites.values.toList())) }
+    fun toggleFavorite(entry: OnlineEntry) = synchronized(storage) {
+        val current = readFavorites()
+        val next = if (entry.id in current) current - entry.id else current + (entry.id to entry)
+        storage.edit { putString(FAVORITES, Json.encodeToString(next.values.toList())) }
+        mutableFavorites.value = next
     }
+
+    private fun readFavorites(): Map<String, OnlineEntry> =
+        read<List<OnlineEntry>>(FAVORITES).orEmpty().associateBy(OnlineEntry::id)
 
     private inline fun <reified T> read(key: String): T? = runCatching {
         storage.getString(key, null)?.let { Json.decodeFromString<T>(it) }
     }.getOrNull()
+
+    private companion object {
+        const val FAVORITES = "favorites"
+    }
 }
 
 internal data class OverlayRect(val x: Int, val y: Int, val width: Int, val height: Int) {

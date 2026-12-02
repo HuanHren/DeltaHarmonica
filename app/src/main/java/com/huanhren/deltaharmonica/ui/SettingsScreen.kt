@@ -24,7 +24,6 @@ import com.huanhren.deltaharmonica.R
 import com.huanhren.deltaharmonica.ui.theme.*
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.IconButton
-import top.yukonga.miuix.kmp.basic.SmallTopAppBar
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import kotlin.math.roundToInt
 
@@ -97,22 +96,22 @@ internal fun SettingsScreen(
 @Composable
 internal fun SettingsDetailPage(page: SettingsPage, onBack: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val scroll = rememberScrollState()
     Box(Modifier.fillMaxSize().background(StudioTheme.colorScheme.background), contentAlignment = Alignment.TopCenter) {
-        Column(Modifier.widthIn(max = Spacing.contentWidth).fillMaxSize().testTag("studio/settings/page/${page.path}")) {
-            SmallTopAppBar(
-                title = stringResource(page.title),
-                color = StudioTheme.colorScheme.background,
-                defaultWindowInsetsPadding = false,
-                navigationIcon = {
-                    val label = stringResource(R.string.action_back)
-                    IconButton(onClick = onBack, modifier = Modifier.size(Spacing.touchTarget)
-                        .testTag("studio/settings/back").semantics { contentDescription = label }) {
-                        ProductGlyph(ProductIcon.Back, StudioTheme.colorScheme.onSurface, Modifier.size(22.dp)
-                            .scale(scaleX = if (rtl) -1f else 1f, scaleY = 1f))
-                    }
-                },
-            )
-            Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())
+        StudioDetailScaffold(
+            title = stringResource(page.title),
+            scrolled = scroll.canScrollBackward,
+            modifier = Modifier.widthIn(max = Spacing.contentWidth).fillMaxSize().testTag("studio/settings/page/${page.path}"),
+            navigationIcon = {
+                val label = stringResource(R.string.action_back)
+                IconButton(onClick = onBack, modifier = Modifier.size(Spacing.touchTarget)
+                    .testTag("studio/settings/back").semantics { contentDescription = label }) {
+                    ProductGlyph(ProductIcon.Back, StudioTheme.colorScheme.onSurface, Modifier.size(22.dp)
+                        .scale(scaleX = if (rtl) -1f else 1f, scaleY = 1f))
+                }
+            },
+        ) { padding ->
+            Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(padding)
                 .padding(horizontal = Spacing.page).padding(top = Spacing.small, bottom = Spacing.section),
                 verticalArrangement = Arrangement.spacedBy(Spacing.card), content = content)
         }

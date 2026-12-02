@@ -18,6 +18,9 @@
     <string name="player_more_details">演奏详情</string>
     <string name="player_range_title">演奏范围</string>
     <string name="player_speed_title">演奏速度</string>
+    <string name="player_skip_semitone">跳过半音</string>
+    <string name="player_skip_semitone_summary">必须使用半音键的音符留作休止</string>
+    <string name="player_skip_semitone_count">已跳过 %1$d 个需要半音键的音符</string>
     <string name="player_not_calibrated">开始演奏前请完成位置校准。</string>
     <string name="player_open_game_controls">游戏内控制</string>
     <string name="studio_overlay_group">悬浮窗</string>

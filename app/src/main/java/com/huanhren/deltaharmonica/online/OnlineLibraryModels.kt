@@ -33,22 +33,8 @@ data class OnlineCatalog(
     val index: OnlineIndex,
     val staleReason: String? = null,
 ) {
-    fun search(query: String, tag: String? = null, sort: OnlineSort = OnlineSort.NEWEST): List<OnlineEntry> {
-        val needle = query.trim()
-        val category = tag?.trim().orEmpty()
-        val matching = if (needle.isEmpty() && category.isEmpty()) entries else entries.filter { entry ->
-            (category.isEmpty() || entry.tags.any { it.equals(category, ignoreCase = true) }) &&
-                (needle.isEmpty() || entry.title.contains(needle, ignoreCase = true) ||
-                    entry.composer.contains(needle, ignoreCase = true) ||
-                    entry.uploader.contains(needle, ignoreCase = true) ||
-                    entry.tags.any { it.contains(needle, ignoreCase = true) })
-        }
-        return when (sort) {
-            OnlineSort.NEWEST -> matching
-            OnlineSort.TITLE -> matching.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER, OnlineEntry::title))
-            OnlineSort.DIFFICULTY -> matching.sortedBy(OnlineEntry::difficulty)
-        }
-    }
+    fun search(query: String, tag: String? = null, sort: OnlineSort = OnlineSort.NEWEST): List<OnlineEntry> =
+        searchOnlineEntries(entries, query, tag, sort)
 
     fun page(
         page: Int,
@@ -62,6 +48,23 @@ data class OnlineCatalog(
         val start = page.toLong() * pageSize
         if (start >= matches.size) return emptyList()
         return matches.subList(start.toInt(), (start + pageSize).coerceAtMost(matches.size.toLong()).toInt())
+    }
+}
+
+internal fun searchOnlineEntries(entries: List<OnlineEntry>, query: String, tag: String?, sort: OnlineSort): List<OnlineEntry> {
+    val needle = query.trim()
+    val category = tag?.trim().orEmpty()
+    val matching = if (needle.isEmpty() && category.isEmpty()) entries else entries.filter { entry ->
+        (category.isEmpty() || entry.tags.any { it.equals(category, ignoreCase = true) }) &&
+            (needle.isEmpty() || entry.title.contains(needle, ignoreCase = true) ||
+                entry.composer.contains(needle, ignoreCase = true) ||
+                entry.uploader.contains(needle, ignoreCase = true) ||
+                entry.tags.any { it.contains(needle, ignoreCase = true) })
+    }
+    return when (sort) {
+        OnlineSort.NEWEST -> matching
+        OnlineSort.TITLE -> matching.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER, OnlineEntry::title))
+        OnlineSort.DIFFICULTY -> matching.sortedBy(OnlineEntry::difficulty)
     }
 }
 

@@ -58,4 +58,6 @@
     <string name="online_error_timeout">The connection to the catalog timed out. Try again shortly.</string>
     <string name="online_error_protocol">The catalog sent unreadable data. Refresh and try again.</string>
     <string name="online_error_generic">Could not finish. Try again.</string>
+    <string name="online_catalog_tab">Catalog</string>
+    <string name="online_favorites_empty">No favorites yet. Open a score to add it to your favorites.</string>
 </resources>

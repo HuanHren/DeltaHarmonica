@@ -196,6 +196,9 @@ internal class GameMusicCenter(
         }
         model.preferences?.let { scope.launch { it.recent.collect { if (tab == Tab.RECENT) render() } } }
         scope.launch {
+            prefs.favoriteEntries.collect { if (shown && (tab == Tab.FAVORITES || currentEntry != null)) render() }
+        }
+        scope.launch {
             PlaybackPreparation.progress
                 .collect { if (shown && !activeSession && (currentEntry != null || currentLocal != null)) render() }
         }
@@ -505,7 +508,6 @@ internal class GameMusicCenter(
         val favorite = entry.id in prefs.favorites
         actions.action(label(if (favorite) R.string.game_music_unfavorite else R.string.game_music_favorite), selected = favorite) {
             prefs.toggleFavorite(selected)
-            render()
         }
         if (detailFailure != null) actions.action(label(R.string.retry)) { openDetail(entry, true) }
         detailBody.addView(actions)

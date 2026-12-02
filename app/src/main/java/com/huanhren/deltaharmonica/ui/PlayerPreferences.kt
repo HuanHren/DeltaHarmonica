@@ -33,6 +33,9 @@ class PlayerPreferences(context: Context) {
     val range = mutableRange.asStateFlow()
     private val mutableSpeed = MutableStateFlow(if (storage.getBoolean("fast", false)) 2.0 else 1.0)
     val speed = mutableSpeed.asStateFlow()
+    internal var skipSemitone: Boolean
+        get() = storage.getBoolean("skip_semitone", false)
+        set(enabled) { storage.edit().putBoolean("skip_semitone", enabled).apply() }
     private val mutableInputBackend = MutableStateFlow(
         storage.getString("input_backend", null)?.takeIf { it == "Root" || it == "Accessibility" },
     )

@@ -4,6 +4,10 @@ import android.app.ActivityManager
 import android.os.Build
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -13,10 +17,16 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.huanhren.deltaharmonica.ui.SurfaceEffects
+import top.yukonga.miuix.kmp.basic.Scaffold
+import top.yukonga.miuix.kmp.basic.SmallTopAppBar
 import top.yukonga.miuix.kmp.blur.Backdrop
 import top.yukonga.miuix.kmp.blur.blur
 import top.yukonga.miuix.kmp.blur.drawBackdrop
+import top.yukonga.miuix.kmp.blur.layerBackdrop
+import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
 import top.yukonga.miuix.kmp.glass.GlassFloatingToolbarDefaults
+import top.yukonga.miuix.kmp.glass.GlassTopAppBar
+import top.yukonga.miuix.kmp.glass.GlassTopAppBarDefaults
 import top.yukonga.miuix.kmp.glass.glassPanel
 import top.yukonga.miuix.kmp.material.GlassColorBlendMode
 import top.yukonga.miuix.kmp.material.GlassColorLayer
@@ -69,4 +79,45 @@ internal fun Modifier.studioSurface(shape: RoundedCornerShape, backdrop: Backdro
         effects = { blur(16.dp.toPx()) },
         onDrawSurface = { drawRect(fill.copy(alpha = .89f)) },
     ).border(1.dp, palette.onSurface.copy(alpha = .12f), shape)
+}
+
+@Composable
+internal fun StudioDetailScaffold(
+    title: String,
+    scrolled: Boolean,
+    modifier: Modifier = Modifier,
+    navigationIcon: @Composable () -> Unit,
+    content: @Composable (PaddingValues) -> Unit,
+) {
+    val effects = effectiveSurfaceEffects()
+    val canvas = StudioTheme.colorScheme.background
+    // Keep the toolbar outside the one captured scrolling layer.
+    val backdrop = if (effects.glass && effects.blur) rememberLayerBackdrop() else null
+    Scaffold(
+        modifier = modifier,
+        containerColor = canvas,
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
+        topBar = {
+            if (effects.glass) {
+                GlassTopAppBar(
+                    title = title,
+                    isContentScrolled = scrolled,
+                    expandable = false,
+                    progressiveBlur = backdrop != null,
+                    backdrop = backdrop,
+                    bandBrush = GlassTopAppBarDefaults.bandBrush(canvas),
+                    defaultWindowInsetsPadding = false,
+                    navigationIcon = navigationIcon,
+                )
+            } else {
+                SmallTopAppBar(title, color = canvas, defaultWindowInsetsPadding = false, navigationIcon = navigationIcon)
+            }
+        },
+    ) { padding ->
+        Box(Modifier.fillMaxSize()
+            .then(if (backdrop == null) Modifier else Modifier.layerBackdrop(backdrop))
+            .background(canvas)) {
+            content(padding)
+        }
+    }
 }
