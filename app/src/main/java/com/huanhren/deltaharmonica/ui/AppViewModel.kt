@@ -213,6 +213,10 @@ class AppViewModel(
         if (midiWorkspace.songId == id) midiWorkspace.name = item.displayName
     }
 
+    fun toggleLocalFavorite(id: String, onFinished: (String?) -> Unit) = libraryAction(onFinished) {
+        songs.toggleLocalFavorite(id)
+    }
+
     fun deleteSong(id: String, onFinished: (String?) -> Unit) = libraryAction(onFinished) {
         removeLibrarySong(songs, id, midiWorkspace)
         preferences?.removeHistory(id)

@@ -5,6 +5,7 @@
     <string name="library_search_results">搜索结果</string>
     <string name="library_all_tracks">全部曲目</string>
     <string name="library_filters">筛选与排序</string>
+    <string name="library_favorites_only">仅显示收藏</string>
     <string name="library_renamed">已重命名曲目</string>
     <string name="library_deleted">已删除曲目</string>
     <string name="library_track_meta">%1$s · %2$s</string>

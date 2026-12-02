@@ -19,6 +19,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
@@ -30,6 +31,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.huanhren.deltaharmonica.R
 import com.huanhren.deltaharmonica.data.SongLibraryItem
 import com.huanhren.deltaharmonica.data.SongSourceType
+import com.huanhren.deltaharmonica.online.OnlineEntry
+import com.huanhren.deltaharmonica.overlay.MusicCenterPreferences
 import com.huanhren.deltaharmonica.playback.PlaybackPreparation
 import com.huanhren.deltaharmonica.ui.theme.*
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -38,6 +41,7 @@ import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.preference.ArrowPreference
+import top.yukonga.miuix.kmp.preference.SwitchPreference
 
 @Composable
 internal fun LibraryScreen(model: AppViewModel, onImport: () -> Unit, onPlayer: (String) -> Unit, onMenu: () -> Unit,
@@ -50,6 +54,9 @@ internal fun LibraryScreen(model: AppViewModel, onImport: () -> Unit, onPlayer: 
     val importState by model.imports.state.collectAsStateWithLifecycle()
     val playbackIdle = rememberLibraryPlaybackIdle()
     val recent = model.preferences?.recent?.collectAsStateWithLifecycle()?.value.orEmpty()
+    val context = LocalContext.current
+    val musicPreferences = remember(context) { MusicCenterPreferences(context) }
+    val onlineFavorites by musicPreferences.favoriteEntries.collectAsStateWithLifecycle()
     val workspace = model.midiWorkspace
     val canEdit = !busy && !importState.active && playbackIdle
     var searching by rememberSaveable { mutableStateOf(false) }
@@ -58,6 +65,7 @@ internal fun LibraryScreen(model: AppViewModel, onImport: () -> Unit, onPlayer: 
     val query = searchText.text.toString()
     var sort by rememberSaveable { mutableStateOf(SongSort.IMPORTED) }
     var source by rememberSaveable { mutableStateOf<SongSourceType?>(null) }
+    var favoritesOnly by rememberSaveable { mutableStateOf(false) }
     var filters by rememberSaveable { mutableStateOf(false) }
     var actionsId by rememberSaveable { mutableStateOf<String?>(null) }
     var renameId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -67,8 +75,12 @@ internal fun LibraryScreen(model: AppViewModel, onImport: () -> Unit, onPlayer: 
     var error by rememberSaveable { mutableStateOf<String?>(null) }
     var notice by rememberSaveable { mutableIntStateOf(0) }
     val sortHistory = if (sort == SongSort.RECENT) recent else emptyMap()
-    val ordered = remember(songs, sort, sortHistory, source) {
-        val scoped = if (source == null) songs else songs.filter { it.sourceType == source }
+    fun isFavorite(item: SongLibraryItem) = item.online?.let { it.remoteId in onlineFavorites } ?: item.favorite
+    val favoriteFilter = onlineFavorites.takeIf { favoritesOnly }
+    val ordered = remember(songs, sort, sortHistory, source, favoritesOnly, favoriteFilter) {
+        val scoped = songs.filter { item ->
+            (source == null || item.sourceType == source) && (!favoritesOnly || isFavorite(item))
+        }
         visibleSongs(scoped, "", sort, sortHistory)
     }
     val needle = query.trim()
@@ -157,7 +169,7 @@ internal fun LibraryScreen(model: AppViewModel, onImport: () -> Unit, onPlayer: 
             items(orphanProblems) {
                 StatusCard(stringResource(R.string.library_record_error), stringResource(R.string.library_read_retry), error = true)
             }
-            if (!searching && history.isNotEmpty()) item(key = "history") {
+            if (!searching && !favoritesOnly && history.isNotEmpty()) item(key = "history") {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(bottom = 20.dp, top = 8.dp)) {
                     SectionTitle(stringResource(R.string.library_sort_recent))
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -185,11 +197,15 @@ internal fun LibraryScreen(model: AppViewModel, onImport: () -> Unit, onPlayer: 
                 }
             }
             if (visible.isEmpty() && !loading && readError == null) item(key = "empty") {
-                if (songs.isNotEmpty() && (query.isNotBlank() || source != null)) {
+                if (songs.isNotEmpty() && (query.isNotBlank() || source != null || favoritesOnly)) {
                     Column(Modifier.padding(vertical = 28.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         SectionTitle(stringResource(R.string.library_no_matches))
                         SupportingText(stringResource(R.string.library_no_matches_hint))
-                        TextAction(onClick = { searchText.setTextAndPlaceCursorAtEnd(""); source = null }) { Text(stringResource(R.string.library_clear_filters)) }
+                        TextAction(onClick = {
+                            searchText.setTextAndPlaceCursorAtEnd("")
+                            source = null
+                            favoritesOnly = false
+                        }) { Text(stringResource(R.string.library_clear_filters)) }
                     }
                 } else {
                     Column(Modifier.fillMaxWidth().padding(vertical = 30.dp), horizontalAlignment = Alignment.CenterHorizontally,
@@ -212,6 +228,8 @@ internal fun LibraryScreen(model: AppViewModel, onImport: () -> Unit, onPlayer: 
         }
     }
     if (filters) ProductSheet(stringResource(R.string.library_filters), { filters = false }) {
+        SwitchPreference(favoritesOnly, { favoritesOnly = it }, stringResource(R.string.library_favorites_only),
+            modifier = Modifier.testTag("library/favorites-only"))
         val sources = listOf(null) + SongSourceType.entries
         val sourceNames = sources.map { stringResource(it?.let(::sourceLabel) ?: R.string.library_source_all) }
         Choices(sources, source, { sourceNames[sources.indexOf(it)] }, { source = it })
@@ -228,6 +246,17 @@ internal fun LibraryScreen(model: AppViewModel, onImport: () -> Unit, onPlayer: 
         ProductSheet(item.displayName, { actionsId = null }) {
             ArrowPreference(title = stringResource(R.string.nav_player), modifier = Modifier.testTag("library/action-open"), enabled = item.id !in problems && (canEdit || workspace.songId == item.id),
                 onClick = { actionsId = null; select(item, "list") })
+            ArrowPreference(
+                title = stringResource(if (isFavorite(item)) R.string.game_music_unfavorite else R.string.game_music_favorite),
+                enabled = canEdit,
+                onClick = {
+                    actionsId = null
+                    error = null
+                    val entry = item.onlineFavoriteEntry()
+                    if (entry == null) model.toggleLocalFavorite(item.id) { error = it }
+                    else musicPreferences.toggleFavorite(entry)
+                },
+            )
             ArrowPreference(title = stringResource(R.string.library_rename), enabled = canEdit,
                 onClick = { actionsId = null; renameId = item.id; renameText.setTextAndPlaceCursorAtEnd(item.displayName) })
             ArrowPreference(title = stringResource(R.string.library_delete_track), enabled = canEdit,
@@ -255,6 +284,21 @@ internal fun LibraryScreen(model: AppViewModel, onImport: () -> Unit, onPlayer: 
             }
         }, enabled = canEdit) { SupportingText(stringResource(R.string.library_delete_detail, item.displayName)) }
     }
+}
+
+private fun SongLibraryItem.onlineFavoriteEntry(): OnlineEntry? = online?.let { origin ->
+    OnlineEntry(
+        id = origin.remoteId,
+        title = originalFileName.removeSuffix(".dfhs"),
+        composer = origin.composer,
+        uploader = origin.uploader,
+        tags = origin.tags,
+        difficulty = origin.difficulty ?: 0,
+        bpm = origin.bpm ?: 0.0,
+        durationMs = origin.remoteDurationMs ?: durationMs ?: 0,
+        noteCount = origin.noteCount ?: eventCount,
+        updatedAt = origin.updatedAt,
+    )
 }
 
 @Composable

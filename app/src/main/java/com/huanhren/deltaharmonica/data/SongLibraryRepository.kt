@@ -58,6 +58,8 @@ data class OnlineSongOrigin(
     val scriptVersion: Int? = null,
     @OptIn(ExperimentalSerializationApi::class)
     @EncodeDefault(EncodeDefault.Mode.NEVER) val online: OnlineSongOrigin? = null,
+    @OptIn(ExperimentalSerializationApi::class)
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val favorite: Boolean = false,
 )
 
 /** Private per-song directories are published only after every artifact and its metadata are written. */
@@ -364,6 +366,17 @@ class SongLibraryRepository(private val root: File, private val operations: Impo
         replaceMetadata(dir, item)
         publish(); item
     } }
+    internal suspend fun toggleLocalFavorite(id: String) = withContext(Dispatchers.IO) {
+        synchronized(lock) {
+            val directory = songDir(id)
+            val item = metadata(directory)
+            require(item.online == null) { "在线曲目使用在线收藏" }
+            val updated = item.copy(favorite = !item.favorite)
+            replaceMetadata(directory, updated)
+            mutableItems.value = mutableItems.value.map { if (it.id == id) updated else it }
+        }
+    }
+
     private fun replaceMetadata(dir: File, item: SongLibraryItem) {
         val temp = File(dir, ".metadata-${UUID.randomUUID()}")
         try {

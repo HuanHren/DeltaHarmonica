@@ -61,6 +61,31 @@ class SongLibraryRepositoryTest {
         assertTrue(repository.delete(saved.id))
     }
 
+    @Test fun favoriteMetadataSurvivesRenameAndKeepsBothArtifactsReadable() = runBlocking {
+        val directory = temporary.newFolder()
+        val library = SongLibraryRepository(directory)
+        val score = script()
+        val original = ScriptCodec.encode(score).toByteArray()
+        val song = library.add("song.json", SongSourceType.JSON, original, score, emptyList())
+        val metadata = directory.resolve(song.id).resolve("metadata.json")
+        val legacy = metadata.readText()
+        assertFalse(legacy.contains("\"favorite\""))
+        assertFalse(SongLibraryRepository(directory).get(song.id)!!.favorite)
+        metadata.writeText(legacy.trimEnd().removeSuffix("}") + ",\"favorite\":true}")
+
+        val reopened = SongLibraryRepository(directory)
+        reopened.refresh()
+        assertTrue(reopened.items.value.single().favorite)
+        reopened.toggleLocalFavorite(song.id)
+        assertFalse(reopened.items.value.single().favorite)
+        reopened.toggleLocalFavorite(song.id)
+        assertTrue(reopened.items.value.single().favorite)
+        assertEquals("Renamed", reopened.rename(song.id, "Renamed").displayName)
+        assertTrue(SongLibraryRepository(directory).get(song.id)!!.favorite)
+        assertArrayEquals(original, reopened.readOriginal(song.id))
+        assertEquals(score, reopened.readScript(song.id))
+    }
+
     @Test fun stagedMidiIsCopiedOnlyAfterSuccessfulConversion() = runBlocking {
         val directory = temporary.newFolder()
         val repository = SongLibraryRepository(directory)
