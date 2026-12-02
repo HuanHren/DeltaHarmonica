@@ -29,6 +29,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.huanhren.deltaharmonica.R
+import com.huanhren.deltaharmonica.data.OnlineSongOrigin
 import com.huanhren.deltaharmonica.data.SongLibraryItem
 import com.huanhren.deltaharmonica.data.SongSourceType
 import com.huanhren.deltaharmonica.online.OnlineEntry
@@ -75,7 +76,7 @@ internal fun LibraryScreen(model: AppViewModel, onImport: () -> Unit, onPlayer: 
     var error by rememberSaveable { mutableStateOf<String?>(null) }
     var notice by rememberSaveable { mutableIntStateOf(0) }
     val sortHistory = if (sort == SongSort.RECENT) recent else emptyMap()
-    fun isFavorite(item: SongLibraryItem) = item.online?.let { it.remoteId in onlineFavorites } ?: item.favorite
+    fun isFavorite(item: SongLibraryItem) = item.online?.remoteIds?.any(onlineFavorites::containsKey) ?: item.favorite
     val favoriteFilter = onlineFavorites.takeIf { favoritesOnly }
     val ordered = remember(songs, sort, sortHistory, source, favoritesOnly, favoriteFilter) {
         val scoped = songs.filter { item ->
@@ -252,9 +253,9 @@ internal fun LibraryScreen(model: AppViewModel, onImport: () -> Unit, onPlayer: 
                 onClick = {
                     actionsId = null
                     error = null
-                    val entry = item.onlineFavoriteEntry()
-                    if (entry == null) model.toggleLocalFavorite(item.id) { error = it }
-                    else musicPreferences.toggleFavorite(entry)
+                    val origin = item.online
+                    if (origin == null) model.toggleLocalFavorite(item.id) { error = it }
+                    else musicPreferences.toggleFavorite(item.onlineFavoriteEntry(origin), origin.remoteIds)
                 },
             )
             ArrowPreference(title = stringResource(R.string.library_rename), enabled = canEdit,
@@ -286,7 +287,7 @@ internal fun LibraryScreen(model: AppViewModel, onImport: () -> Unit, onPlayer: 
     }
 }
 
-private fun SongLibraryItem.onlineFavoriteEntry(): OnlineEntry? = online?.let { origin ->
+private fun SongLibraryItem.onlineFavoriteEntry(origin: OnlineSongOrigin) =
     OnlineEntry(
         id = origin.remoteId,
         title = originalFileName.removeSuffix(".dfhs"),
@@ -299,7 +300,6 @@ private fun SongLibraryItem.onlineFavoriteEntry(): OnlineEntry? = online?.let { 
         noteCount = origin.noteCount ?: eventCount,
         updatedAt = origin.updatedAt,
     )
-}
 
 @Composable
 internal fun rememberLibraryPlaybackIdle(): Boolean {

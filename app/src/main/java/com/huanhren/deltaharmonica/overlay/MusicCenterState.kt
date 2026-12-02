@@ -52,9 +52,11 @@ internal class MusicCenterPreferences(context: Context) {
         storage.edit { remove("searches") }
     }
 
-    fun toggleFavorite(entry: OnlineEntry) = synchronized(storage) {
+    fun toggleFavorite(entry: OnlineEntry) = toggleFavorite(entry, setOf(entry.id))
+
+    fun toggleFavorite(entry: OnlineEntry, relatedIds: Set<String>) = synchronized(storage) {
         val current = readFavorites()
-        val next = if (entry.id in current) current - entry.id else current + (entry.id to entry)
+        val next = if (relatedIds.any(current::containsKey)) current - relatedIds else current + (entry.id to entry)
         storage.edit { putString(FAVORITES, Json.encodeToString(next.values.toList())) }
         mutableFavorites.value = next
     }

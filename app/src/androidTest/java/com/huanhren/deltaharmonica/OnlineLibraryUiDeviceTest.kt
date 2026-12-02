@@ -70,13 +70,15 @@ class OnlineLibraryUiDeviceTest {
         val appPreferences = MusicCenterPreferences(context)
         val overlayPreferences = MusicCenterPreferences(context)
         val fixture = score.copy(id = "favorite-ui-regression")
+        val downloaded = score.copy(id = "favorite-ui-primary")
         compose.runOnIdle {
             if (fixture.id in overlayPreferences.favorites) overlayPreferences.toggleFavorite(fixture)
             try {
                 overlayPreferences.toggleFavorite(fixture)
                 assertTrue(fixture.id in appPreferences.favorites)
-                appPreferences.toggleFavorite(fixture)
+                appPreferences.toggleFavorite(downloaded, setOf(downloaded.id, fixture.id))
                 assertFalse(fixture.id in overlayPreferences.favorites)
+                assertFalse(downloaded.id in overlayPreferences.favorites)
             } finally {
                 if (fixture.id in overlayPreferences.favorites) overlayPreferences.toggleFavorite(fixture)
             }
