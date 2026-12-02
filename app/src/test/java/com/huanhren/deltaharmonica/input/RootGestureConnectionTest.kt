@@ -458,6 +458,46 @@ class RootGestureConnectionTest {
         )
     }
 
+    @Test fun lateFramesFromAStoppedOperationCannotAdvanceTheNextSong() {
+        val stop = AtomicBoolean()
+        fixture(
+            peer = {
+                acceptSingleNote(1)
+                expect("SEQ 1 RUN 0")
+                reply("SEQ 1 START 1000")
+                stop.set(true)
+                expect("SEQ 1 STOP")
+                reply("SEQ 1 END STOPPED 0")
+
+                acceptSingleNote(2)
+                expect("SEQ 2 RUN 0")
+                reply("SEQ 2 START 2000")
+                reply("SEQ 1 EVENT 0 OK 2090 2090 2135")
+                reply("SEQ 1 END OK 1")
+                reply("SEQ 2 EVENT 0 OK 2080 2080 2125")
+                reply("SEQ 2 END OK 1")
+                acknowledgeEof()
+            },
+            client = {
+                val stopped = playSequence(listOf(note), stop::get, { false }, { _, _, _ ->
+                    error("A stopped operation advanced progress")
+                }, {}, {})
+                assertEquals(TapResult.Cancelled, stopped.result)
+                assertEquals(0, stopped.completed)
+
+                stop.set(false)
+                val receipts = mutableListOf<Triple<Int, Long?, Long?>>()
+                val replacement = playSequence(listOf(note), stop::get, { false }, { index, down, up ->
+                    receipts += Triple(index, down, up)
+                }, {}, {})
+                assertEquals(TapResult.Completed, replacement.result)
+                assertEquals(1, replacement.completed)
+                assertEquals(listOf(Triple(0, 2080L, 2125L)), receipts)
+                assertEquals(RootCleanup.ACKNOWLEDGED, close())
+            },
+        )
+    }
+
     @Test fun helperReportsKnownUnreleasedPointersOnlyInTheTerminalReceipt() = fixture(
         peer = {
             assertNull(commands.readLine())

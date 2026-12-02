@@ -81,6 +81,53 @@ class RootSequenceAcceptanceTest {
         }
     }
 
+    @Test fun ordinarySteadyRhythmAtOneXKeepsTheScoreOnsets() {
+        val source = score(16, listOf(60, 62, 64, 65, 67, 69, 71), listOf(240, 300), listOf(120))
+        verifyOrdinaryOneX("ordinary-steady-16", source)
+    }
+
+    @Test fun ordinaryMixedDurationsAtOneXPreserveTheMeasuredFloorAndFinalHold() {
+        val source = listOf(
+            SourceNote(0, 28, 50),
+            SourceNote(200, 90, 53),
+            SourceNote(400, 72, 55),
+            SourceNote(620, 380, 57),
+            SourceNote(1120, 45, 52),
+            SourceNote(1290, 2500, 60),
+        )
+        verifyOrdinaryOneX("ordinary-mixed-tail-6", source, listOf(65, 90, 72, 380, 45, 2500))
+    }
+
+    @Test fun fourIdenticalOpeningNotesAtOneXEachHaveAnIndependentRelease() {
+        // Synthetic opening keeps the four consecutive MIDI 55 notes from the reported rc.8 score.
+        val source = listOf(
+            SourceNote(0, 50, 55),
+            SourceNote(125, 50, 55),
+            SourceNote(265, 75, 55),
+            SourceNote(450, 91, 55),
+            SourceNote(650, 50, 57),
+            SourceNote(900, 210, 55),
+        )
+        val plan = verifyOrdinaryOneX("ordinary-repeated-opening-6", source)
+        assertEquals(List(4) { "NOTE_5" }, plan.events.take(4).map { it.event.noteKeyId })
+    }
+
+    private fun verifyOrdinaryOneX(
+        label: String,
+        source: List<SourceNote>,
+        expectedHolds: List<Long> = source.map { it.hold },
+    ): PlaybackPlan {
+        val plan = prepare(source, 1.0)
+        assertEquals(0, plan.semitoneSwitches)
+        assertTrue(plan.events.none { it.event.semitoneEnabled })
+        assertEquals(source.map { it.start }, plan.events.map { it.predictedStartMs - plan.rootPreRollMs })
+        assertEquals(expectedHolds, plan.events.map { it.predictedEndMs - it.predictedStartMs })
+        val helper = play(plan)
+        verifyCompletion(plan, helper)
+        reportTimings(label, 1.0, plan, helper)
+        return plan
+    }
+
     @Test fun aRecoverableDelayAfter342PreservesEveryFollowingDownAndUpAtBothSpeeds() {
         for (speed in listOf(1.0, 2.0)) {
             val plan = prepare(fullScore(), speed)
