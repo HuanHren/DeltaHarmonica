@@ -39,6 +39,7 @@ internal class RootGestureConnection(
         Handler(Looper.getMainLooper()).post { callback() }
     },
     private val monitorProcess: Boolean = false,
+    private val keepHelperAlive: Boolean = false,
 ) {
     private val remainingPipeWorkers = AtomicInteger(2)
     private val pipesFinished = CompletableDeferred<Unit>()
@@ -72,7 +73,11 @@ internal class RootGestureConnection(
     @Volatile var uncertainPointerIds: Set<Int>? = null
         private set
     private var peerGoneSinceNanos: Long? = null
-    private val commands = RootCommandPipe(process.outputStream, ::pipeWorkerClosed, ::checkPeerProcess)
+    private var leaseSentAtNanos = System.nanoTime()
+    private var releaseReportedUnconfirmed = false
+    private val commands = RootCommandPipe(process.outputStream, ::pipeWorkerClosed, ::idleCommand) {
+        if (!closeStarted.get() && !shutdown.isCompleted) abortPipe(RootDispatcherFault.PIPE_FAILED)
+    }
 
     init {
         commands.start()
@@ -125,11 +130,13 @@ internal class RootGestureConnection(
             return false
         }
         if (operation == 0L) return acceptControl(reply)
+        val unconfirmed = reply.startsWith("SEQ $operation END UNCONFIRMED ") || reply.startsWith("DONE UNCONFIRMED ")
+        if (unconfirmed) releaseReportedUnconfirmed = true
         if (reply == "SEQ $operation PONG") lastPongNanos.set(System.nanoTime())
         else if (replies.trySend(frame).isFailure) {
             if (usable) abortPipe(RootDispatcherFault.PIPE_FAILED)
             // The operation queue is closed. Keep draining so a genuine cleanup receipt can arrive.
-        } else if (reply.startsWith("SEQ $operation END UNCONFIRMED ") || reply.startsWith("DONE UNCONFIRMED ")) {
+        } else if (unconfirmed) {
             abortPipe(RootDispatcherFault.RELEASE_UNCONFIRMED)
         }
         return true
@@ -139,7 +146,7 @@ internal class RootGestureConnection(
         when {
             reply == "PONG" -> workerPong.complete(true)
             reply == "CLOSED" -> {
-                shutdown.complete(RootCleanup.ACKNOWLEDGED)
+                shutdown.complete(if (releaseReportedUnconfirmed) RootCleanup.REJECTED else RootCleanup.ACKNOWLEDGED)
                 if (!closeStarted.get() && !fault.isCompleted && usable) abortPipe(RootDispatcherFault.PEER_EXITED)
                 return false
             }
@@ -185,6 +192,16 @@ internal class RootGestureConnection(
         val firstObservedGone = peerGoneSinceNanos ?: now.also { peerGoneSinceNanos = it }
         // Allow stdout to deliver a buffered terminal receipt before declaring the pipe lost.
         if (now - firstObservedGone >= TimeUnit.MILLISECONDS.toNanos(100)) abortPipe(RootDispatcherFault.PEER_EXITED)
+    }
+
+    private fun idleCommand(): String? {
+        checkPeerProcess()
+        val dispatcher = dispatcherId ?: return null
+        if (!keepHelperAlive || !usable || helperIdentity == null) return null
+        val now = System.nanoTime()
+        if (now - leaseSentAtNanos < TimeUnit.SECONDS.toNanos(1)) return null
+        leaseSentAtNanos = now
+        return RootSequenceProtocol.encodeFrame(sessionId, dispatcher, 0, "LEASE")
     }
 
     private fun abortPipe(reason: RootDispatcherFault? = null) {
@@ -251,6 +268,7 @@ internal class RootGestureConnection(
         stopImmediately: () -> Boolean = { false },
         onOutcome: (RootTouchOutcome) -> Unit = {},
     ): TapResult {
+        if (gesture.strokes.size != 1) return TapResult.Unavailable("Root 多触点操作需要经过连续演奏预检")
         if (!gate.tryLock()) return TapResult.Busy
         var outstanding = false
         var receiptFault: RootDispatcherFault? = null
@@ -560,7 +578,7 @@ internal class RootGestureConnection(
                     } else {
                         val next = steps[observed]
                         val previous = steps.getOrNull(observed - 1)?.noteAtMs ?: 0L
-                        (next.noteAtMs - previous).coerceAtLeast(0) + next.strokes.last().durationMs + EVENT_SLACK_MS
+                        (next.releaseAtMs - previous).coerceAtLeast(0) + EVENT_SLACK_MS
                     }
                     val receipt = withTimeoutOrNull(waitMs) { receiveOperation(id) ?: "PEER_CLOSED" }
                     if (receipt == null) progressDeadlineMissed = true
@@ -733,6 +751,7 @@ internal class RootGestureConnection(
                         onVolumeDown,
                         sessionId,
                         monitorProcess = true,
+                        keepHelperAlive = true,
                     )
                 }
                 connected = connection?.awaitReady(sessionId) == true
@@ -760,7 +779,8 @@ internal class RootGestureConnection(
 private class RootCommandPipe(
     private val stream: OutputStream,
     private val onShutdown: () -> Unit,
-    private val onIdle: () -> Unit,
+    private val idleCommand: () -> String?,
+    private val onWriteFailure: () -> Unit,
 ) {
     private data class Command(
         val text: String,
@@ -777,25 +797,23 @@ private class RootCommandPipe(
             try {
                 while (!closed.get()) {
                     val command = pending.pollFirst(25L, TimeUnit.MILLISECONDS)
-                    if (command == null) {
-                        onIdle()
-                        continue
-                    }
+                    val payload = command?.text ?: idleCommand() ?: continue
                     if (closed.get()) {
-                        command.sent.complete(CommandWrite.FAILED)
+                        command?.sent?.complete(CommandWrite.FAILED)
                         break
                     }
-                    if (command.unlessStopped?.isCompleted == true) {
+                    if (command?.unlessStopped?.isCompleted == true) {
                         command.sent.complete(CommandWrite.SUPERSEDED)
                         continue
                     }
                     try {
-                        writer.write(command.text)
+                        writer.write(payload)
                         writer.write('\n'.code)
                         writer.flush()
-                        command.sent.complete(CommandWrite.SENT)
+                        command?.sent?.complete(CommandWrite.SENT)
                     } catch (_: IOException) {
-                        command.sent.complete(CommandWrite.FAILED)
+                        command?.sent?.complete(CommandWrite.FAILED)
+                        onWriteFailure()
                         break
                     }
                 }

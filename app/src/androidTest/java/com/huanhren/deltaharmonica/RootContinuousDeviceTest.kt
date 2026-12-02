@@ -354,7 +354,7 @@ class RootContinuousDeviceTest {
         return ShellProcess(instrumentation.uiAutomation.executeShellCommandRw("/system/bin/sh -es")).use { process ->
             process.outputStream.write("$command\n".toByteArray(Charsets.US_ASCII))
             process.outputStream.flush()
-            val touch = RootGestureConnection(process, null, sessionId)
+            val touch = RootGestureConnection(process, null, sessionId, keepHelperAlive = true)
             var failure: Throwable? = null
             try {
                 check(touch.awaitReady(sessionId)) { "Isolated shell Root helper did not become ready" }

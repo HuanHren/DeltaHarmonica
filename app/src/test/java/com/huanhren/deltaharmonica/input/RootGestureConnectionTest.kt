@@ -24,6 +24,38 @@ import java.util.concurrent.atomic.AtomicInteger
 class RootGestureConnectionTest {
     private val note = RootSequenceStep(0, listOf(RootStroke(1f, 2f, 0, 45)))
 
+    @Test fun contradictoryClosedCannotOverrideTheUnknownRelease() = fixture(
+        peer = {
+            acceptSingleNote()
+            expect("SEQ 1 RUN 0")
+            reply("SEQ 1 START 1000")
+            reply("SEQ 1 EVENT 0 UNCONFIRMED 1000 1000 -1")
+            reply("SEQ 1 END UNCONFIRMED 0")
+            acknowledgeEof()
+        },
+        client = {
+            val result = playSequence(listOf(note), { false }, { false }, { _, _, _ -> }, {}, {})
+            assertTrue(result.result is TapResult.Unavailable)
+            assertEquals(RootCleanup.REJECTED, close())
+        },
+    )
+
+    @Test fun idleConnectionKeepsItsHelperLeaseAlive() {
+        val lease = CompletableFuture<Unit>()
+        fixture(
+            keepHelperAlive = true,
+            peer = {
+                expect("LEASE")
+                lease.complete(Unit)
+                acknowledgeEof()
+            },
+            client = {
+                lease.get(3, TimeUnit.SECONDS)
+                assertEquals(RootCleanup.ACKNOWLEDGED, close())
+            },
+        )
+    }
+
     @Test fun aDelayedPreviousOperationCannotCompleteOrAbortTheCurrentNote() = fixture(
         peer = {
             acceptSingleNote()
@@ -172,7 +204,7 @@ class RootGestureConnectionTest {
     }
 
     @Test fun aBlockedCommandWriterTriggersOneProcessTeardownWithoutFakingTheReceipt() = runBlocking {
-        val ready = "DELTA $SESSION_ID $DISPATCHER_ID 0 READY 4 73 190892\n"
+        val ready = "DELTA $SESSION_ID $DISPATCHER_ID 0 READY ${RootSequenceProtocol.VERSION} 73 190892\n"
         val writing = CountDownLatch(1)
         val teardown = CountDownLatch(1)
         val destroyed = AtomicInteger()
@@ -540,15 +572,16 @@ class RootGestureConnectionTest {
         onVolumeDown: (() -> Unit)? = null,
         postVolumeStop: (String, () -> Unit) -> Unit = { _, _ -> error("Unexpected volume reply") },
         monitorProcess: Boolean = false,
+        keepHelperAlive: Boolean = false,
         peer: FakeHelper.() -> Unit,
         client: suspend RootGestureConnection.() -> Unit,
     ) {
         val helper = FakeHelper()
         val served = CompletableFuture<Unit>()
-        val connection = RootGestureConnection(helper, onVolumeDown, SESSION_ID, postVolumeStop, monitorProcess)
+        val connection = RootGestureConnection(helper, onVolumeDown, SESSION_ID, postVolumeStop, monitorProcess, keepHelperAlive)
         Thread({
             try {
-                helper.reply("READY 4 73 190892")
+                helper.reply("READY ${RootSequenceProtocol.VERSION} 73 190892")
                 helper.expect("PING")
                 helper.reply("PONG")
                 helper.peer()

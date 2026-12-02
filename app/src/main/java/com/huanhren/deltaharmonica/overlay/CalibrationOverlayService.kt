@@ -1213,6 +1213,9 @@ class CalibrationOverlayService : Service() {
         if (input == PlaybackInput.ACCESSIBILITY && prepared.plan.rootTiming != null) {
             return reject("Root 当前不可用。使用无障碍演奏时，请选择无障碍后端并重新预检")
         }
+        if (input == PlaybackInput.ROOT && prepared.plan.rootTiming == null) {
+            return reject("输入后端已切换到 Root，请重新预检触控时间线")
+        }
         if ((input == PlaybackInput.ACCESSIBILITY && !backend.status().available) || !Settings.canDrawOverlays(this)) {
             return reject("请检查输入后端和悬浮窗权限")
         }
