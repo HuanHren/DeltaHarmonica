@@ -94,6 +94,39 @@ class RootTouchTimelineTest {
         assertEquals(setOf(0), fixture.uncertainPointerIds)
     }
 
+    @Test fun dependentNoteWaitsForConfirmedControlReleaseAndAnIndependentNoteCanOverlap() {
+        val note = RootStroke(2f, 3f, 60, 100, RootInputTarget.NOTE_2, afterReleaseOf = 0)
+        val control = RootStroke(2f, 4f, 0, 44, RootInputTarget.SEMITONE)
+        fun execute(strokes: List<RootStroke>): List<String> {
+            var clock = 100L
+            val times = mutableListOf<String>()
+            val outcome = RootTouchTimeline.play(strokes, { clock }, { clock = maxOf(clock, it) }) { kind, id, _, _, time ->
+                times += "$id/$kind/$time"
+                if (id == 0 && kind == RootTouchKind.UP) clock += 25
+                true
+            }
+            assertEquals("OK", outcome.status)
+            return times
+        }
+        assertEquals(listOf("0/DOWN/100", "0/UP/144", "1/DOWN/185", "1/UP/285"), execute(listOf(control, note)))
+        assertEquals(listOf("0/DOWN/100", "1/DOWN/125", "0/UP/144", "1/UP/225"),
+            execute(listOf(control, note.copy(startMs = 25, afterReleaseOf = null))))
+    }
+
+    @Test fun lostUpAcknowledgementNeverSendsTheSameUpAgain() {
+        var clock = 0L
+        val events = mutableListOf<RootTouchKind>()
+        val outcome = RootTouchTimeline.play(listOf(RootStroke(1f, 1f, 0, 45, RootInputTarget.NOTE_1)),
+            { clock }, { clock = it }) { kind, _, _, _, _ ->
+            events += kind
+            if (kind == RootTouchKind.UP) throw RootTransportInterrupted()
+            kind != RootTouchKind.CANCEL
+        }
+        assertEquals(listOf(RootTouchKind.DOWN, RootTouchKind.UP, RootTouchKind.CANCEL), events)
+        assertEquals("UNCONFIRMED", outcome.status)
+        assertEquals(setOf(0), outcome.uncertainPointerIds)
+    }
+
     @Test fun transportLossRetainsOnlyPointersWithoutConfirmedRelease() {
         var now = 0L
         val outcome = RootTouchTimeline.play(

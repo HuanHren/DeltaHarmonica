@@ -1,6 +1,15 @@
 package com.huanhren.deltaharmonica.input
 
-internal data class RootStroke(val x: Float, val y: Float, val startMs: Long, val durationMs: Long)
+internal data class RootStroke(
+    val x: Float,
+    val y: Float,
+    val startMs: Long,
+    val durationMs: Long,
+    val target: RootInputTarget? = null,
+    val afterReleaseOf: Int? = null,
+) {
+    val endMs: Long get() = startMs + durationMs
+}
 internal enum class RootTouchKind { DOWN, UP, CANCEL }
 internal class RootDispatchDenied : Exception()
 internal class RootDispatchSuppressed(val reason: Exception) : Exception()
@@ -28,9 +37,13 @@ internal object RootTouchTimeline {
         settlingSlackMs: Long = 0L,
         emit: (RootTouchKind, Int, Map<Int, RootStroke>, Long, Long) -> Boolean,
     ): RootTouchOutcome {
-        val pending = ArrayDeque(strokes.indices.sortedBy { strokes[it].startMs })
+        val typed = strokes.any { it.target != null }
+        if (typed && !RootInputConstraints.accepts(strokes)) return RootTouchOutcome("FAILED", null, null)
+        val pending = strokes.indices.sortedBy { strokes[it].startMs }.toMutableList()
         val active = linkedMapOf<Int, RootStroke>()
         val deadlines = mutableMapOf<Int, Long>()
+        val confirmedReleases = if (typed) LongArray(strokes.size) { Long.MIN_VALUE } else null
+        var pendingUp: Int? = null
         val start = scheduledStartMs ?: now()
         val note = strokes.lastIndex
         var downTime = start
@@ -39,17 +52,36 @@ internal object RootTouchTimeline {
         var nextClearDown = start
 
         fun up(id: Int, time: Long) {
+            pendingUp = id
             check(emit(RootTouchKind.UP, id, active, downTime, time))
+            pendingUp = null
             if (id == note) noteUp = time
             active.remove(id)
             deadlines.remove(id)
-            if (sequential) {
+            if (confirmedReleases != null) confirmedReleases[id] = now()
+            if (sequential && !typed) {
                 pending.firstOrNull()?.let { next ->
                     val settle = strokes[next].startMs - strokes[id].startMs - strokes[id].durationMs
                     check(settle >= 0)
                     nextClearDown = now() + (settle - settlingSlackMs).coerceAtLeast(0L)
                 }
             }
+        }
+
+        fun earliestDown(id: Int, planned: Long): Long {
+            val candidate = strokes[id]
+            if (!typed) {
+                return if (sequential && active.isNotEmpty()) Long.MAX_VALUE else maxOf(planned, nextClearDown)
+            }
+            val target = checkNotNull(candidate.target)
+            if (active.values.any { !RootInputConstraints.permitsOverlap(target, checkNotNull(it.target)) }) {
+                return Long.MAX_VALUE
+            }
+            val predecessor = candidate.afterReleaseOf ?: return planned
+            val confirmedAt = checkNotNull(confirmedReleases)[predecessor]
+            if (confirmedAt == Long.MIN_VALUE) return Long.MAX_VALUE
+            val settle = (candidate.startMs - strokes[predecessor].endMs - settlingSlackMs).coerceAtLeast(0L)
+            return maxOf(planned, confirmedAt + settle)
         }
 
         fun release(status: String): RootTouchOutcome {
@@ -64,25 +96,36 @@ internal object RootTouchTimeline {
 
         fun interrupted(status: String): RootTouchOutcome {
             // Complete the note normally. Cancel partially performed control strokes.
-            if (note in active) runCatching { up(note, now()) }
+            if (note in active && noteDown != null && pendingUp == null) runCatching { up(note, now()) }
             return release(status)
         }
 
         try {
             while (pending.isNotEmpty() || active.isNotEmpty()) {
-                val nextDown = pending.firstOrNull()
+                var nextDown = pending.firstOrNull()
+                var downAt = nextDown?.let { earliestDown(it, start + strokes[it].startMs) } ?: Long.MAX_VALUE
+                if (typed) {
+                    for (i in 1 until pending.size) {
+                        val candidate = pending[i]
+                        val readyAt = earliestDown(candidate, start + strokes[candidate].startMs)
+                        if (readyAt < downAt) {
+                            nextDown = candidate
+                            downAt = readyAt
+                        }
+                    }
+                }
                 val nextUp = deadlines.minByOrNull { it.value }
-                val plannedDown = nextDown?.let { start + strokes[it].startMs } ?: Long.MAX_VALUE
-                val downAt = if (sequential && active.isNotEmpty()) Long.MAX_VALUE
-                    else maxOf(plannedDown, nextClearDown)
                 val upAt = nextUp?.value ?: Long.MAX_VALUE
+                check(minOf(downAt, upAt) != Long.MAX_VALUE)
                 waitUntil(minOf(downAt, upAt))
                 val time = now()
                 if (upAt <= downAt) {
                     up(checkNotNull(nextUp).key, time)
                 } else {
+                    val id = checkNotNull(nextDown)
+                    val plannedDown = start + strokes[id].startMs
                     if (time - plannedDown > maxDownLatenessMs) throw RootDownLate()
-                    val id = pending.removeFirst()
+                    pending.remove(id)
                     val stroke = strokes[id]
                     if (active.isEmpty()) downTime = time
                     active[id] = stroke
@@ -99,7 +142,7 @@ internal object RootTouchTimeline {
                         deadlines.remove(id)
                         throw e.reason
                     }
-                    if (sequential) deadlines[id] = now() + stroke.durationMs
+                    if (sequential || typed) deadlines[id] = now() + stroke.durationMs
                     if (id == note) noteDown = time
                 }
             }
