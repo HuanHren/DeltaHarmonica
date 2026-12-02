@@ -32,6 +32,21 @@ class ReleaseProtocolTest {
         }
     }
 
+    @Test fun olderStableTagWithoutCodeDoesNotPromptAnInstalledReleaseCandidate() {
+        val candidate = installed.copy(versionName = "2.4.0-rc.9", versionCode = 6)
+        val priorTag = "v2.3.0"
+        val priorUrl = goodUrl.replace(version, priorTag)
+        assertEquals(
+            ReleaseLookup.Current,
+            ReleaseProtocol.parse(response(tag = priorTag, url = priorUrl), candidate),
+        )
+    }
+
+    @Test fun matchingStableTagWithoutCodeIsAvailableToItsReleaseCandidate() {
+        val candidate = installed.copy(versionName = "2.4.0-rc.9", versionCode = 6)
+        assertTrue(ReleaseProtocol.parse(response(), candidate) is ReleaseLookup.Available)
+    }
+
     @Test fun prefersDeclaredVersionCodeAndComparesNumericVersionComponents() {
         assertEquals(
             ReleaseLookup.Current,
@@ -93,7 +108,7 @@ class ReleaseProtocolTest {
           "published_at": "2026-11-19T10:00:00Z",
           "body": "$notes",
           "assets": [
-            {"name":"$fileName","browser_download_url":"$url","size":101,"state":"uploaded","digest":"$digest"}
+        {"name":"${fileName.replace(version, tag)}","browser_download_url":"$url","size":101,"state":"uploaded","digest":"$digest"}
           ]
         }
     """.trimIndent()

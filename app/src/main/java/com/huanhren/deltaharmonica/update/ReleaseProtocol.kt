@@ -89,8 +89,13 @@ internal object ReleaseProtocol {
         }
         if (code != null) {
             if (code <= installed.versionCode) return ReleaseLookup.Current
-        } else if (StableVersion.parse(installed.versionName)?.let { version <= it } == true) {
-            return ReleaseLookup.Current
+        } else {
+            val stableName = installed.versionName.substringBefore('-')
+            val installedVersion = StableVersion.parse(stableName)
+            if (installedVersion != null && (version < installedVersion ||
+                    (version == installedVersion && installed.versionName == stableName))) {
+                return ReleaseLookup.Current
+            }
         }
 
         val name = "DeltaHarmonica-v$version-release.apk"
