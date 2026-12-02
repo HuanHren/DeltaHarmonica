@@ -395,6 +395,7 @@ class CalibrationOverlayService : Service() {
         handle: View,
         onClick: (() -> Unit)?,
         beforeDrag: () -> Unit = {},
+        keepPositionOnCancel: Boolean = false,
         margin: () -> Int,
         finish: (ScreenPoint?) -> Unit,
     ) {
@@ -403,7 +404,27 @@ class CalibrationOverlayService : Service() {
         handle.setOnTouchListener(object : View.OnTouchListener {
             private var gesture: OverlayDrag? = null
             private var footprint: OverlayFootprint? = null
+            private var gestureDisplay: DisplaySnapshot? = null
             private var pointerId = MotionEvent.INVALID_POINTER_ID
+            private var movePosted = false
+
+            private val applyMove = Runnable {
+                movePosted = false
+                val active = gesture ?: return@Runnable
+                val bounds = footprint ?: return@Runnable
+                val origin = active.lastPosition ?: return@Runnable
+                val lp = panelParams ?: return@Runnable
+                val panelView = panel ?: return@Runnable
+                if (activePanelDrag === active && snapshot == gestureDisplay) {
+                    updatePanelWindow(lp, panelView, bounds.width, bounds.height, origin)
+                }
+            }
+
+            private fun clearPostedMove() {
+                if (!movePosted) return
+                handle.removeCallbacks(applyMove)
+                movePosted = false
+            }
 
             override fun onTouch(view: View, event: MotionEvent): Boolean {
                 val lp = panelParams ?: return false
@@ -411,32 +432,43 @@ class CalibrationOverlayService : Service() {
                 val display = snapshot ?: return false
                 if (!panelAttached) return false
                 if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+                    clearPostedMove()
                     beforeDrag()
                     val start = OverlayDrag(ScreenPoint(event.rawX, event.rawY), ScreenPoint(lp.x.toFloat(), lp.y.toFloat()), threshold)
                     gesture = start
                     activePanelDrag = start
                     footprint = OverlayFootprint(display.size, lp.width, lp.height, margin())
+                    gestureDisplay = display
                     pointerId = event.getPointerId(0)
                     return true
                 }
                 val active = gesture ?: return true
                 if (activePanelDrag !== active) return true
                 val bounds = footprint ?: return true
+                val sameDisplay = display == gestureDisplay
                 val release = event.actionMasked == MotionEvent.ACTION_UP
-                val stablePointer = event.pointerCount == 1 && event.getPointerId(0) == pointerId && display.size == bounds.display
-                if (stablePointer && (event.actionMasked == MotionEvent.ACTION_MOVE || release)) {
-                    val origin = active.position(ScreenPoint(event.rawX, event.rawY), bounds)
-                    if (origin != null) updatePanelWindow(lp, panelView, bounds.width, bounds.height, origin)
-                    if (!release) return true
-                    activePanelDrag = null
-                    gesture = null
-                    if (origin == null && onClick != null) view.performClick()
-                    finish(origin)
-                } else if (!stablePointer || event.actionMasked == MotionEvent.ACTION_CANCEL) {
-                    activePanelDrag = null
-                    gesture = null
-                    finish(null)
+                val cancelled = !sameDisplay || event.pointerCount != 1 || event.getPointerId(0) != pointerId ||
+                    event.actionMasked == MotionEvent.ACTION_CANCEL
+                if (event.actionMasked == MotionEvent.ACTION_MOVE && !cancelled) {
+                    if (active.position(ScreenPoint(event.rawX, event.rawY), bounds) != null && !movePosted) {
+                        movePosted = true
+                        handle.postOnAnimation(applyMove)
+                    }
+                    return true
                 }
+                if (!release && !cancelled) return true
+
+                clearPostedMove()
+                val origin = when {
+                    !cancelled -> active.position(ScreenPoint(event.rawX, event.rawY), bounds)
+                    sameDisplay && keepPositionOnCancel -> active.lastPosition
+                    else -> null
+                }
+                if (origin != null) updatePanelWindow(lp, panelView, bounds.width, bounds.height, origin)
+                activePanelDrag = null
+                gesture = null
+                if (release && !cancelled && origin == null && onClick != null) view.performClick()
+                finish(origin)
                 return true
             }
         })
@@ -650,7 +682,7 @@ class CalibrationOverlayService : Service() {
     }
 
     private fun attachCalibrationDrag(view: View, onClick: (() -> Unit)?) {
-        attachPanelDrag(view, onClick, margin = { calibrationPanel?.screenMargin ?: 0 }) { release ->
+        attachPanelDrag(view, onClick, keepPositionOnCancel = true, margin = { calibrationPanel?.screenMargin ?: 0 }) { release ->
             val editor = calibrationPanel ?: return@attachPanelDrag
             val size = snapshot?.size ?: return@attachPanelDrag
             val lp = panelParams ?: return@attachPanelDrag

@@ -16,6 +16,17 @@ class OverlayGeometryTest {
         assertEquals(ScreenPoint(165f, 125f), drag.position(ScreenPoint(182f, 145f), footprint))
     }
 
+    @Test fun interruptedDragCanKeepOnlyTheLastAcceptedWindowPosition() {
+        val footprint = OverlayFootprint(ScreenSize(1000, 600), 180, 80, 8)
+        val drag = OverlayDrag(ScreenPoint(62f, 105f), ScreenPoint(45f, 85f), 8)
+        drag.position(ScreenPoint(65f, 109f), footprint)
+        assertNull(drag.lastPosition)
+
+        drag.position(ScreenPoint(102f, 131f), footprint)
+        drag.position(ScreenPoint(1500f, 1200f), footprint)
+        assertEquals(ScreenPoint(812f, 512f), drag.lastPosition)
+    }
+
     @Test fun windowAnchorKeepsTheCapsulePositionWhenExpandedContentIsTemporarilyClamped() {
         val display = ScreenSize(1000, 600)
         val capsule = OverlayFootprint(display, 180, 80, 8)

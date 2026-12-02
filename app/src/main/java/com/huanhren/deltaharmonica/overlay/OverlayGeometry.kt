@@ -54,9 +54,11 @@ object OverlayGeometry {
     fun nudgeTarget(point: NormalizedPoint, size: ScreenSize, dx: Int, dy: Int): NormalizedPoint =
         Coordinates.fromLocal(ScreenPoint(dx.toFloat(), dy.toFloat()), Coordinates.toScreen(point, size), size)
 
-    fun compatible(layout: InstrumentLayout, size: ScreenSize): Boolean =
-        layout.orientation == size.orientation && (layout.referenceDisplay == null ||
-            (layout.referenceDisplay.width == size.width && layout.referenceDisplay.height == size.height))
+    fun compatible(layout: InstrumentLayout, size: ScreenSize): Boolean {
+        if (layout.orientation != size.orientation) return false
+        val reference = layout.referenceDisplay ?: return true
+        return reference.width == size.width && reference.height == size.height
+    }
 }
 
 /** The available travel of a window, after subtracting the entire window and an edge margin. */
@@ -105,12 +107,13 @@ internal class OverlayDrag(
     private val origin: ScreenPoint,
     private val touchSlop: Int,
 ) {
-    private var dragging = false
+    var lastPosition: ScreenPoint? = null
+        private set
 
     fun position(pointer: ScreenPoint, footprint: OverlayFootprint): ScreenPoint? {
         val dx = pointer.x - down.x
         val dy = pointer.y - down.y
-        if (dx * dx + dy * dy >= touchSlop * touchSlop) dragging = true
-        return if (dragging) footprint.clamp(ScreenPoint(origin.x + dx, origin.y + dy)) else null
+        if (lastPosition == null && dx * dx + dy * dy < touchSlop * touchSlop) return null
+        return footprint.clamp(ScreenPoint(origin.x + dx, origin.y + dy)).also { lastPosition = it }
     }
 }
