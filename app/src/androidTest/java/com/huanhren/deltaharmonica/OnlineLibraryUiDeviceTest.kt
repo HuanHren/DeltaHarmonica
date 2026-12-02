@@ -18,6 +18,7 @@ import com.huanhren.deltaharmonica.online.OnlineEntry
 import com.huanhren.deltaharmonica.online.OnlineIndex
 import com.huanhren.deltaharmonica.online.OnlineScore
 import com.huanhren.deltaharmonica.midi.MonophonyPolicy
+import com.huanhren.deltaharmonica.overlay.MusicCenterPreferences
 import com.huanhren.deltaharmonica.ui.OnlineConversionOptions
 import com.huanhren.deltaharmonica.ui.OnlineDownloadStatus
 import com.huanhren.deltaharmonica.ui.OnlineLibraryContent
@@ -27,6 +28,8 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.awaitCancellation
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -60,6 +63,24 @@ class OnlineLibraryUiDeviceTest {
         awaitTag("online/library")
         compose.onNodeWithTag("online/back").performClick()
         awaitTag("library/list")
+    }
+
+    @Test fun favoritesStayInSyncBetweenAppAndOverlay() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val appPreferences = MusicCenterPreferences(context)
+        val overlayPreferences = MusicCenterPreferences(context)
+        val fixture = score.copy(id = "favorite-ui-regression")
+        compose.runOnIdle {
+            if (fixture.id in overlayPreferences.favorites) overlayPreferences.toggleFavorite(fixture)
+            try {
+                overlayPreferences.toggleFavorite(fixture)
+                assertTrue(fixture.id in appPreferences.favorites)
+                appPreferences.toggleFavorite(fixture)
+                assertFalse(fixture.id in overlayPreferences.favorites)
+            } finally {
+                if (fixture.id in overlayPreferences.favorites) overlayPreferences.toggleFavorite(fixture)
+            }
+        }
     }
 
     @Test fun searchSelectDownloadRetryAndPlay() {

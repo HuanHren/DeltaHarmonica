@@ -58,4 +58,6 @@
     <string name="online_error_timeout">连接曲库超时，请稍后重试。</string>
     <string name="online_error_protocol">收到的曲库数据有误，请刷新后重试。</string>
     <string name="online_error_generic">暂时无法完成，请重试。</string>
+    <string name="online_catalog_tab">全部曲谱</string>
+    <string name="online_favorites_empty">还没有收藏曲谱。打开曲谱详情即可收藏。</string>
 </resources>

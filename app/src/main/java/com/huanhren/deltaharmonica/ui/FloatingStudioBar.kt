@@ -87,7 +87,7 @@ internal fun FloatingStudioBar(tabs: List<StudioTab>, selected: StudioTab?, show
                     .semantics { if (!showLabels) contentDescription = label }
                     .graphicsLayer { scaleX = pressScale; scaleY = pressScale },
                     verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-                    ProductGlyph(tab.icon, tint)
+                    ProductGlyph(tab.icon, tint, weight = if (index == indicator) 550f else 400f)
                     if (showLabels) Text(label, color = tint, style = StudioTypography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }

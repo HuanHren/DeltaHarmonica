@@ -17,11 +17,11 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.progressSemantics
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.State
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.map
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -48,11 +48,15 @@ import top.yukonga.miuix.kmp.basic.Text
 
 @Composable
 internal fun rememberControlsProgress(): State<PlaybackProgress> {
-    val controlProgress = remember {
-        PlaybackPreparation.progress.map { it.copy(elapsedMs = 0L) }.distinctUntilChanged()
-    }
-    return controlProgress.collectAsStateWithLifecycle(initialValue = PlaybackProgress())
+    val progress = PlaybackPreparation.progress.collectAsStateWithLifecycle()
+    return remember(progress) { derivedStateOf(structuralEqualityPolicy()) { progress.value.forControls() } }
 }
+
+private fun PlaybackProgress.forControls() = copy(
+    elapsedMs = 0L,
+    completed = if (phase == PlaybackStatus.FAILED) completed else 0,
+    current = null,
+)
 
 @StringRes
 internal fun sessionStatus(progress: PlaybackProgress): Int = when (progress.phase) {
@@ -131,7 +135,7 @@ internal fun MiniPlayer(workspace: MidiWorkspace, onOpen: (start: Boolean) -> Un
     if (workspace.report == null) return
     val colors = StudioTheme.colorScheme
     val progress by rememberControlsProgress()
-    val controls = currentPlaybackControls()
+    val controls = playbackControls(progress, PlaybackPreparation.activeRunner != null, PlaybackPreparation.cancelPendingStart != null)
     val active = progress.phase == PlaybackStatus.PLAYING || progress.phase == PlaybackStatus.PAUSING
     val paused = progress.phase == PlaybackStatus.PAUSED
     val canCancel = progress.phase == PlaybackStatus.WAITING_FOR_GAME && controls.canStop
@@ -167,6 +171,10 @@ internal fun MiniPlayer(workspace: MidiWorkspace, onOpen: (start: Boolean) -> Un
                 }
             }, Modifier.testTag("mini/control"), enabled = paused || canCancel || progress.phase == PlaybackStatus.PLAYING || controls.canStart,
                 foreground = colors.primary, animateGlyph = true)
+            if (controls.canStop && !canCancel) {
+                MusicIconButton(ProductIcon.Stop, stringResource(R.string.overlay_stop), { PlaybackPreparation.stopPlayback() },
+                    Modifier.testTag("mini/stop"), foreground = colors.onErrorContainer, background = colors.errorContainer)
+            }
         }
         MiniTimeline()
     }

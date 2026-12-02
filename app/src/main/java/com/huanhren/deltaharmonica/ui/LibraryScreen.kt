@@ -1,8 +1,6 @@
 package com.huanhren.deltaharmonica.ui
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -11,6 +9,9 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -25,13 +26,14 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.huanhren.deltaharmonica.R
 import com.huanhren.deltaharmonica.data.SongLibraryItem
 import com.huanhren.deltaharmonica.data.SongSourceType
 import com.huanhren.deltaharmonica.playback.PlaybackPreparation
 import com.huanhren.deltaharmonica.ui.theme.*
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextField
@@ -46,38 +48,43 @@ internal fun LibraryScreen(model: AppViewModel, onImport: () -> Unit, onPlayer: 
     val readError by model.libraryError.collectAsStateWithLifecycle()
     val busy by model.libraryBusy.collectAsStateWithLifecycle()
     val importState by model.imports.state.collectAsStateWithLifecycle()
-    val progress by rememberControlsProgress()
+    val playbackIdle = rememberLibraryPlaybackIdle()
     val recent = model.preferences?.recent?.collectAsStateWithLifecycle()?.value.orEmpty()
     val workspace = model.midiWorkspace
-    val canEdit = !busy && !importState.active &&
-        playbackControls(progress, PlaybackPreparation.activeRunner != null, PlaybackPreparation.cancelPendingStart != null).canStart
+    val canEdit = !busy && !importState.active && playbackIdle
     var searching by rememberSaveable { mutableStateOf(false) }
     var focusSearch by remember { mutableStateOf(false) }
-    var query by rememberSaveable { mutableStateOf("") }
+    val searchText = rememberTextFieldState()
+    val query = searchText.text.toString()
     var sort by rememberSaveable { mutableStateOf(SongSort.IMPORTED) }
     var source by rememberSaveable { mutableStateOf<SongSourceType?>(null) }
     var filters by rememberSaveable { mutableStateOf(false) }
     var actionsId by rememberSaveable { mutableStateOf<String?>(null) }
     var renameId by rememberSaveable { mutableStateOf<String?>(null) }
     var deleteId by rememberSaveable { mutableStateOf<String?>(null) }
-    var name by rememberSaveable { mutableStateOf("") }
+    val renameText = rememberTextFieldState()
+    val name = renameText.text.toString()
     var error by rememberSaveable { mutableStateOf<String?>(null) }
     var notice by rememberSaveable { mutableIntStateOf(0) }
-    val visible = remember(songs, query, sort, recent, source) {
-        visibleSongs(songs.filter { source == null || it.sourceType == source }, query, sort, recent)
+    val sortHistory = if (sort == SongSort.RECENT) recent else emptyMap()
+    val ordered = remember(songs, sort, sortHistory, source) {
+        val scoped = if (source == null) songs else songs.filter { it.sourceType == source }
+        visibleSongs(scoped, "", sort, sortHistory)
+    }
+    val needle = query.trim()
+    val visible = remember(ordered, needle) {
+        if (needle.isEmpty()) ordered else ordered.filter { it.displayName.contains(needle, ignoreCase = true) }
     }
     val byId = remember(songs) { songs.associateBy(SongLibraryItem::id) }
     val history = remember(byId, recent) { recent.entries.sortedByDescending { it.value }.mapNotNull { byId[it.key] }.take(8) }
     val orphanProblems = remember(problems, byId) { problems.filterKeys { it !in byId }.values.toList() }
     val listState = rememberLazyListState()
-    val compact by remember(listState) { derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 26 } }
-    val headerProgress by animateFloatAsState(if (compact) 1f else 0f,
-        tween(if (LocalAppearance.current.reducedEffects) 0 else MusicMotion.feedback), label = "library title")
+
     val focus = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
     val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
     fun dismissSearch() {
-        query = ""
+        searchText.setTextAndPlaceCursorAtEnd("")
         searching = false
         keyboard?.hide()
     }
@@ -94,13 +101,13 @@ internal fun LibraryScreen(model: AppViewModel, onImport: () -> Unit, onPlayer: 
     LaunchedEffect(query) { if (searching) listState.scrollToItem(0) }
     Column(Modifier.fillMaxSize().background(StudioTheme.colorScheme.background), horizontalAlignment = Alignment.CenterHorizontally) {
         Row(Modifier.widthIn(max = Spacing.contentWidth).fillMaxWidth().padding(horizontal = Spacing.page)
-            .padding(top = 4.dp, bottom = 6.dp).heightIn(min = if (searching) 64.dp else (64f - headerProgress * 12f).dp),
+            .padding(top = 4.dp, bottom = 6.dp).heightIn(min = 56.dp),
             verticalAlignment = Alignment.CenterVertically) {
             if (searching) {
-                TextField(query, { query = it }, Modifier.weight(1f).focusRequester(focus).testTag("library/search"),
-                    singleLine = true, label = stringResource(R.string.library_search))
+                TextField(state = searchText, modifier = Modifier.weight(1f).focusRequester(focus).testTag("library/search"),
+                    lineLimits = TextFieldLineLimits.SingleLine, label = stringResource(R.string.library_search))
                 MusicIconButton(ProductIcon.Close, stringResource(if (query.isEmpty()) R.string.action_close else R.string.library_clear_query),
-                    { if (query.isEmpty()) dismissSearch() else query = "" }, Modifier.testTag("library/clear-search"))
+                    { if (query.isEmpty()) dismissSearch() else searchText.setTextAndPlaceCursorAtEnd("") }, Modifier.testTag("library/clear-search"))
                 LaunchedEffect(focusSearch) {
                     if (focusSearch) {
                         focus.requestFocus()
@@ -109,7 +116,7 @@ internal fun LibraryScreen(model: AppViewModel, onImport: () -> Unit, onPlayer: 
                     }
                 }
             } else {
-                Text(stringResource(R.string.nav_library), Modifier.weight(1f), style = StudioTypography.headlineLarge.copy(fontSize = (32f - headerProgress * 9f).sp))
+                Text(stringResource(R.string.nav_library), Modifier.weight(1f), style = StudioTypography.headlineMedium)
                 MusicIconButton(ProductIcon.Search, stringResource(R.string.library_search), { focusSearch = true; searching = true }, Modifier.testTag("library/open-search"))
                 MusicIconButton(ProductIcon.Add, stringResource(R.string.library_import_track), onImport,
                     Modifier.testTag("library/import"), background = StudioTheme.colorScheme.primaryContainer,
@@ -182,7 +189,7 @@ internal fun LibraryScreen(model: AppViewModel, onImport: () -> Unit, onPlayer: 
                     Column(Modifier.padding(vertical = 28.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         SectionTitle(stringResource(R.string.library_no_matches))
                         SupportingText(stringResource(R.string.library_no_matches_hint))
-                        TextAction(onClick = { query = ""; source = null }) { Text(stringResource(R.string.library_clear_filters)) }
+                        TextAction(onClick = { searchText.setTextAndPlaceCursorAtEnd(""); source = null }) { Text(stringResource(R.string.library_clear_filters)) }
                     }
                 } else {
                     Column(Modifier.fillMaxWidth().padding(vertical = 30.dp), horizontalAlignment = Alignment.CenterHorizontally,
@@ -222,7 +229,7 @@ internal fun LibraryScreen(model: AppViewModel, onImport: () -> Unit, onPlayer: 
             ArrowPreference(title = stringResource(R.string.nav_player), modifier = Modifier.testTag("library/action-open"), enabled = item.id !in problems && (canEdit || workspace.songId == item.id),
                 onClick = { actionsId = null; select(item, "list") })
             ArrowPreference(title = stringResource(R.string.library_rename), enabled = canEdit,
-                onClick = { actionsId = null; renameId = item.id; name = item.displayName })
+                onClick = { actionsId = null; renameId = item.id; renameText.setTextAndPlaceCursorAtEnd(item.displayName) })
             ArrowPreference(title = stringResource(R.string.library_delete_track), enabled = canEdit,
                 onClick = { actionsId = null; deleteId = item.id })
         }
@@ -235,7 +242,8 @@ internal fun LibraryScreen(model: AppViewModel, onImport: () -> Unit, onPlayer: 
                 notice = if (failure == null) R.string.library_renamed else 0
             }
         }, enabled = canEdit && name.isNotBlank()) {
-            TextField(name, { name = it }, modifier = Modifier.fillMaxWidth().testTag("library/rename-input"), singleLine = true, label = stringResource(R.string.library_sort_name))
+            TextField(state = renameText, modifier = Modifier.fillMaxWidth().testTag("library/rename-input"),
+                lineLimits = TextFieldLineLimits.SingleLine, label = stringResource(R.string.library_sort_name))
         }
     }
     byId[deleteId]?.let { item ->
@@ -247,6 +255,17 @@ internal fun LibraryScreen(model: AppViewModel, onImport: () -> Unit, onPlayer: 
             }
         }, enabled = canEdit) { SupportingText(stringResource(R.string.library_delete_detail, item.displayName)) }
     }
+}
+
+@Composable
+internal fun rememberLibraryPlaybackIdle(): Boolean {
+    val idle = remember {
+        PlaybackPreparation.progress.map { progress ->
+            playbackControls(progress, PlaybackPreparation.activeRunner != null,
+                PlaybackPreparation.cancelPendingStart != null).canStart
+        }.distinctUntilChanged()
+    }
+    return idle.collectAsStateWithLifecycle(initialValue = currentPlaybackControls().canStart).value
 }
 
 private fun sourceLabel(type: SongSourceType) = when (type) {
