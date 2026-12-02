@@ -26,6 +26,8 @@ Android 游戏口琴演奏助手。支持搜索和下载公开曲谱，也可以
 
 [游戏内音乐中心与验收说明](docs/IN_GAME_MUSIC_CENTER.md)
 
+本地曲目的操作菜单支持收藏与取消收藏，「筛选与排序」可以仅显示收藏。已下载在线曲目的收藏也会在在线曲库和游戏内音乐中心显示。
+
 ## 构建
 
 使用 JDK 21、Android SDK Platform 37.2 和 Build Tools 37.0.0。在 `local.properties` 配置 SDK 路径，或设置 `ANDROID_HOME`。Gradle Wrapper 固定在 9.9.1，项目使用 AGP 9.5.1、Kotlin 2.4.21、Compose 1.13.0-rc01 和 Miuix 0.9.5-rc03。隔离测试脚本还会用 Build Tools 35.0.0 核验 APK。
@@ -46,3 +48,5 @@ Debug APK 位于 `app/build/outputs/apk/debug/app-debug.apk`。
 校准坐标以当前方向完整默认显示屏为参考系，坐标范围为 `[0,1]`。草稿必须显式保存才会写入校准布局。演奏使用现有导入事务、曲库、规划器与执行器。应用内进度来自输入派发和回调。
 
 历史验收记录见 [Miuix 界面改造](docs/miuix-ui-overhaul-final-report.md)、[F1 输入验收](docs/f1-root-acceptance.md) 和 [F2–F4 验收](docs/f2-f4-final-acceptance.md)。
+
+2.4.0 的验证和分支来源见 [验收报告](docs/RELEASE_2_4_0_REPORT.md) 和 [分支整合记录](docs/BRANCH_INTEGRATION_2_4_0.md)。
