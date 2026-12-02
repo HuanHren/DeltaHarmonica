@@ -13,6 +13,30 @@ class MidiTypeOneTest {
         assertTrue(parsed.warnings.isEmpty())
     }
 
+    @Test fun simultaneousSamePitchUsesNoteOnOrderForMonophonyTies() {
+        val selected = intArrayOf(
+            0, 0x90, 60, 75,
+            0, 0x91, 60, 108,
+            24, 0x91, 60, 0,
+            72, 0x80, 60, 0,
+            0, 0xff, 0x2f, 0,
+        )
+        val unrelated = intArrayOf(0, 0x90, 74, 90, 96, 0x80, 74, 0, 0, 0xff, 0x2f, 0)
+        val midi = MidiParser.parse(typeOne(96, selected, unrelated))
+        assertEquals(listOf(75, 108), midi.tracks.first().notes.map { it.velocity })
+        assertEquals(listOf(500L, 125L), midi.tracks.first().notes.map { it.durationMs })
+
+        val result = ScriptConverter.convert(
+            midi, "channels.mid", 0, MonophonyPolicy.HIGHEST_NOTE, 0,
+            com.huanhren.deltaharmonica.model.DefaultProfiles.delta(), null,
+        )
+        val note = result.script.events.single()
+        assertEquals(60, note.midiNote)
+        assertEquals(0L, note.startTimeMs)
+        assertEquals(500L, note.durationMs)
+        assertEquals(1, result.compatibility.overlapDroppedNoteCount)
+    }
+
     @Test fun fractionalTempoSegmentsDoNotLoseTicksInNotesOrExportedMetadata() {
         val tempos = (List(6) { listOf(1, 0xff, 0x51, 3, 7, 0xa1, 0x20) }.flatten() +
             listOf(0, 0xff, 0x2f, 0)).toIntArray()

@@ -50,6 +50,20 @@ class PlaybackPlanTest {
         assertEquals(0, plan.shortenedNotes)
     }
 
+    @Test fun accessibilityQuantizesBothNoteEdgesOnTheScoreClock() {
+        val score = script().copy(events = listOf(
+            ScriptEvent(0, 201, 62, "NOTE_2", Region.NATURAL, false),
+            ScriptEvent(201, 101, 62, "NOTE_2", Region.NATURAL, false),
+            ScriptEvent(302, 101, 62, "NOTE_2", Region.NATURAL, false),
+        ))
+        val plan = PlaybackPlanner.plan(score, layout, Region.NATURAL, false, 0, 3, 2.0, gestureOverheadMs = 0)
+
+        assertTrue(plan.fatalErrors.toString(), plan.fatalErrors.isEmpty())
+        assertEquals(listOf(0L, 101L, 151L), plan.events.map { it.predictedStartMs })
+        assertEquals(listOf(101L, 151L, 202L), plan.events.map { it.predictedEndMs })
+        assertEquals(202L, plan.estimatedTotalMs)
+    }
+
     @Test fun rootShortensSustainsToKeepTheBeatButReportsUnavoidableDelay() {
         val timing = RootPlaybackTiming()
         val song = script().copy(events = listOf(0L to 100L, 100L to 50L, 150L to 100L, 500L to 100L).map { (start, hold) ->

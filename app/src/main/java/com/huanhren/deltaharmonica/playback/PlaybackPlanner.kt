@@ -3,10 +3,9 @@ package com.huanhren.deltaharmonica.playback
 import com.huanhren.deltaharmonica.midi.*
 import com.huanhren.deltaharmonica.model.*
 import com.huanhren.deltaharmonica.input.MAX_GESTURE_DURATION_MS
-import kotlin.math.roundToLong
 
 data class PlannedEvent(val sourceIndex: Int, val requestedStartMs: Long, val predictedStartMs: Long, val predictedEndMs: Long,
-    val regionSwitch: Boolean, val semitoneSwitch: Boolean, val event: ScriptEvent)
+    val regionSwitch: Boolean, val semitoneSwitch: Boolean, val event: ScriptEvent, val noteKeyIndex: Int? = null)
 data class PlaybackPlan(val events: List<PlannedEvent>, val regionSwitches: Int, val semitoneSwitches: Int,
     val estimatedTotalMs: Long, val warnings: List<String>, val fatalErrors: List<String>, val controlGestureMs: Long, val settlingMs: Long, val combined: Boolean = false,
     val minimumTouchMs: Long = 1, val extendedNotes: Int = 0, val combinedLeadMs: Long = 40, val gestureOverheadMs: Long = 30,
@@ -72,15 +71,16 @@ object PlaybackPlanner {
         if (!script.mappingVerified) warnings.add("音高映射未经实机验证")
         if (combined) warnings.add("组合触摸的游戏生效顺序尚需实机验证；请先试听并核对音高")
         if (rootTiming != null) warnings.add("Root 连续触控使用待实测的 Android 时序，请先试听并核对音高与节奏")
-        if (runCatching { ScriptCodec.validate(script) }.isFailure) errors.add("脚本数据无效")
+        val validScript = runCatching { ScriptCodec.validate(script) }.isSuccess
+        if (!validScript) errors.add("脚本数据无效")
         checkActive()
         // Reject extreme values before subtraction, scaling, or accumulating durations can overflow.
         // The bound reserves ample headroom for all 100,000 control and gesture durations.
         val timeLimit = Long.MAX_VALUE / 8
-        val unsafeTime = script.events.any { it.startTimeMs > timeLimit || it.durationMs > timeLimit } ||
-            (script.events.last().startTimeMs.toDouble() / speed) > timeLimit.toDouble()
+        val unsafeTime = validScript && (script.events.any { it.startTimeMs > timeLimit || it.durationMs > timeLimit } ||
+            scaleTimestamp(script.events.last().startTimeMs, speed) > timeLimit)
         if (unsafeTime) errors.add("脚本时间超出安全计算范围，请重新转换")
-        if (unsafeTime || "脚本数据无效" in errors)
+        if (unsafeTime || !validScript)
             return PlaybackPlan(emptyList(),0,0,0,warnings.distinct(),errors.distinct(),controlMs,settleMs,combined,minimumTouchMs,0,combinedLeadMs,gestureOverheadMs,rootTiming,
                 skipSemitone = skipSemitone)
         val targetById = layout.targets.associateBy { it.id }
@@ -108,15 +108,12 @@ object PlaybackPlanner {
         val planningSemitone = if (skipSemitone) false else initialSemitone
         var currentRegion = initialRegion; var currentSemi = planningSemitone; var cursor=0L; var nr=0; var ns=0
         val requestedStarts = LongArray(original.size) {
-            val relative = original[it].startTimeMs - base
-            if (rootTiming == null) (relative / speed).roundToLong() else scaleRootTimestamp(relative, speed)
+            scaleTimestamp(original[it].startTimeMs - base, speed)
         }
         // Rounding both edges on one clock preserves a shared note-off/next note-on boundary.
-        val rootHolds = rootTiming?.let {
-            LongArray(original.size) { index ->
-                val event = original[index]
-                scaleRootTimestamp(event.startTimeMs - base + event.durationMs, speed) - requestedStarts[index]
-            }
+        val requestedHolds = LongArray(original.size) { index ->
+            val event = original[index]
+            scaleTimestamp(event.startTimeMs - base + event.durationMs, speed) - requestedStarts[index]
         }
         val baseMinimumHold = rootTiming?.minNoteHoldMs ?: minimumTouchMs
         val useMeasuredHolds = rootTiming != null && profile != null && DefaultProfiles.delta().let {
@@ -137,7 +134,7 @@ object PlaybackPlanner {
                     val available = requestedStarts[index] - requestedStarts[previousIndex]
                     val availableHold = available - setup - timing.plannedGap(previous?.keyIndex == next.keyIndex, setup)
                     val minimumHold = minimumHoldAt(previousIndex)
-                    val preferredHold = requireNotNull(rootHolds)[previousIndex]
+                    val preferredHold = requestedHolds[previousIndex]
                         .coerceIn(minimumHold, MAX_GESTURE_DURATION_MS)
                     val delay = (minimumHold - availableHold).coerceAtLeast(0L)
                     val clipped = (preferredHold - maxOf(availableHold, minimumHold)).coerceAtLeast(0L)
@@ -183,7 +180,7 @@ object PlaybackPlanner {
             }
             val requested = requestedStarts[index]
             val minHold = minimumHoldAt(index)
-            val scaledDuration = rootHolds?.get(index) ?: (e.durationMs / speed).roundToLong()
+            val scaledDuration = requestedHolds[index]
             if (scaledDuration < minHold) {
                 extendedNotes++
                 if (rootTiming != null) {
@@ -201,7 +198,7 @@ object PlaybackPlanner {
                 else -> (if (changeRegion) controlMs + settleMs + gestureOverheadMs else 0L) +
                     (if (changeSemi) controlMs + settleMs + gestureOverheadMs else 0L)
             }
-            if (rootTiming != null && index == 0) preRoll = before
+            if (rootTiming != null && index == 0) preRoll = (before - requested).coerceAtLeast(0L)
             val desired = requested + preRoll
             if (rootTiming != null && index > 0) {
                 val previous = plans.last()
@@ -234,11 +231,11 @@ object PlaybackPlanner {
             cursor = if (rootTiming != null) end
                 else (if (combined && (changeRegion || changeSemi)) maxOf(end,begin+80-combinedLeadMs) else end) + gestureOverheadMs
             currentRegion=e.pitchRegion; currentSemi=e.semitoneEnabled
-            plans.add(PlannedEvent(sourceIndex,requested,begin,end,changeRegion,changeSemi,e))
+            plans.add(PlannedEvent(sourceIndex,requested,begin,end,changeRegion,changeSemi,e,noteKeys[e.noteKeyId]))
         }
         if (delayedCount > 0) warnings.add("时间预算不足：$delayedCount 个事件需延迟，最大预计延迟 $maxDelay ms；时间轴已拉伸")
         if (rootTiming != null) {
-            val originalEnd = requestedStarts.last() + requireNotNull(rootHolds).last()
+            val originalEnd = requestedStarts.last() + requestedHolds.last()
             val stretch = (cursor - preRoll - originalEnd).coerceAtLeast(0L)
             if (preRoll > 0) warnings.add("首音前预留 $preRoll ms 切换控制状态")
             largestDeficit?.let { worst ->
@@ -270,7 +267,7 @@ object PlaybackPlanner {
     }
 
     // The checked script time limit leaves room to scale a timestamp's numerator before dividing.
-    private fun scaleRootTimestamp(timeMs: Long, speed: Double): Long = when (speed) {
+    private fun scaleTimestamp(timeMs: Long, speed: Double): Long = when (speed) {
         0.5 -> timeMs * 2L
         0.75 -> (timeMs * 4L + 1L) / 3L
         1.0 -> timeMs

@@ -72,10 +72,10 @@ object MidiParser {
         val tempos = listOf(TempoPoint(0,500000)) + tempoEvents
         val clock = MidiTempoClock(ppq, tempos)
         data class NoteKey(val track: Int, val channel: Int, val pitch: Int)
-        data class Start(val tick: Long, val velocity: Int)
+        data class Start(val tick: Long, val velocity: Int, val index: Int)
         val open = HashMap<NoteKey, ArrayDeque<Start>>()
-        val tracks = List(names.size) { mutableListOf<MidiNote>() }
-        val noteOnCounts = IntArray(names.size)
+        // Fill slots on release so simultaneous attacks stay in Note On order.
+        val tracks = List(names.size) { mutableListOf<MidiNote?>() }
         val warnings = mutableListOf<String>()
         var roundedShortNotes = 0
         var lastNoteEnd = 0L
@@ -84,9 +84,10 @@ object MidiParser {
             if (code != 0x80 && code != 0x90) continue
             require(e.a in 0..127 && e.b in 0..127) { "音符数据超出 MIDI 范围" }
             val key = NoteKey(e.track, channel, e.a)
+            val track = tracks[e.track]
             if (code == 0x90 && e.b > 0) {
-                noteOnCounts[e.track]++
-                open.getOrPut(key) { ArrayDeque() }.addLast(Start(e.tick, e.b))
+                open.getOrPut(key) { ArrayDeque() }.addLast(Start(e.tick, e.b, track.size))
+                track.add(null)
             } else {
                 val started = open[key]
                 val start = started?.removeFirstOrNull()
@@ -100,7 +101,7 @@ object MidiParser {
                 }
                 if (end == begin) roundedShortNotes++
                 val duration = (end - begin).coerceAtLeast(1L)
-                tracks[e.track].add(MidiNote(begin, duration, e.a, start.velocity, e.track))
+                track[start.index] = MidiNote(begin, duration, e.a, start.velocity, e.track)
                 lastNoteEnd = maxOf(lastNoteEnd, begin + duration)
             }
         }
@@ -108,7 +109,7 @@ object MidiParser {
         val unmatched = open.values.sumOf { it.size }
         if (unmatched > 0) warnings.add("$unmatched 个 Note On 缺少 Note Off")
         val duration = maxOf(lastNoteEnd, all.lastOrNull()?.let { clock.millisecondsAt(it.tick) } ?: 0L)
-        return ParsedMidi(format, ppq, tracks.mapIndexed { i, n -> MidiTrackInfo(names[i], n.sortedBy { it.startMs }, noteOnCounts[i]) }, tempos,
+        return ParsedMidi(format, ppq, tracks.mapIndexed { i, notes -> MidiTrackInfo(names[i], notes.filterNotNull(), notes.size) }, tempos,
             duration, warnings, signatures)
     }
 }
