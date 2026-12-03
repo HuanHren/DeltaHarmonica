@@ -1,5 +1,6 @@
 package com.huanhren.deltaharmonica.input
 
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -92,6 +93,58 @@ class RootOfflineSimulatorTest {
         assertEquals(RootSequenceOutcome("UNCONFIRMED", 0), unconfirmed.outcome)
         assertEquals(1, unconfirmed.activeAtEnd)
         assertEquals(2, unconfirmed.dispatches)
+    }
+
+    @Test fun tenThousandFaultCyclesRequireReleaseEvidenceBeforeTheReplacementSession() = runTest {
+        val seed = 0x25_02_D3
+        val random = Random(seed)
+        val variants = RootOfflineSimulator.Fault.entries
+        val counts = IntArray(variants.size)
+        val fixture = score(4, spacing = 350, hold = { 60L }) { index -> listOf(controls[index]) }
+        var helperExited = false
+        var noTouches = false
+        val helper = RootHelperIdentity(77, 1234L)
+        val record = RootReleaseRecord(UUID(25, 1L).toString(), helper)
+        val idleDispatcher = RootRecoveryProbeTest.idle
+        val busyDispatcher = idleDispatcher.replace("InboundQueue: <empty>", "InboundQueue: length=1")
+        val probe = RootRecoveryProbe(awaitSample = {}, runner = RootCommandRunner { command, _ ->
+            val observation = if (command.contains("/proc/77/stat")) {
+                if (helperExited) "DELTA_GONE 77" else
+                    "77 (helper) S " + List(18) { "0" }.joinToString(" ") + " 1234 1 2"
+            } else if (noTouches) idleDispatcher else busyDispatcher
+            RootCommandResult.Success(observation)
+        })
+        repeat(10_000) { index ->
+            val fault = variants[random.nextInt(variants.size)]
+            val faultStep = random.nextInt(fixture.size)
+            val context = "seed=$seed cycle=$index fault=$fault step=$faultStep"
+            counts[fault.ordinal]++
+            val old = RootOfflineSimulator.replay(fixture, UUID(25, index.toLong()).toString(),
+                fault = fault, faultStep = faultStep)
+            val terminal = when (fault) {
+                RootOfflineSimulator.Fault.STOP -> "STOPPED"
+                RootOfflineSimulator.Fault.UNCONFIRMED_CANCEL -> "UNCONFIRMED"
+                else -> "TRANSPORT"
+            }
+            assertEquals(context, RootSequenceOutcome(terminal, faultStep), old.outcome)
+            assertEquals(context, if (terminal == "UNCONFIRMED") 1 else 0, old.activeAtEnd)
+            helperExited = false
+            noTouches = old.activeAtEnd == 0
+            assertEquals(context, RootRecoveryResult.HELPER_ALIVE, probe.verify(record))
+            helperExited = true
+            if (!noTouches) {
+                assertEquals(context, RootRecoveryResult.DISPATCHER_UNCONFIRMED, probe.verify(record))
+                // Independent idle snapshot arrives only after the simulated receiver releases.
+                noTouches = true
+            }
+            assertEquals(context, RootRecoveryResult.CONFIRMED, probe.verify(record))
+            val next = RootOfflineSimulator.replay(fixture, UUID(26, index.toLong()).toString())
+            assertEquals(context, RootSequenceOutcome("OK", fixture.size), next.outcome)
+            assertEquals(context, 16, next.dispatches)
+            assertEquals(context, 0, next.activeAtEnd)
+        }
+        assertTrue(counts.all { it > 1_000 })
+        println("RootOffline recoveryCycles=${counts.sum()} seed=$seed byFault=${counts.joinToString()}")
     }
 
     @Test fun sustainedControllerChurnDispatchesAtLeastTenThousandActionsOnOneClock() {
