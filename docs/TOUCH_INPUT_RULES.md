@@ -20,3 +20,5 @@
 ## rc.2 复验
 
 隔离窗口按 MotionEvent 的 `actionIndex` 读取对应触点的位置和 ID。正向样本验证 NATURAL、半音、HIGH、LOW 分别可与音符共享 DOWN 生命周期。反向样本将重叠的双音或控制提交给 Helper，检查拒绝上传后窗口没有收到触控。这里的样本所用时钟和位置来自隔离活动。实际游戏切换对已经按住的声音是否变调，仍以游戏录音验证。[触控和实音证据](RC2_ROOT_INPUT_REPORT.md)
+
+在 Android 17 的小米隔离窗口，可并发样本各收到 DOWN、POINTER_DOWN、POINTER_UP、UP，活动指针数为 1、2、2、1。互斥样本在上传阶段被拒绝。真实游戏的半音短曲采用依赖顺序，30 次触点动作后活动指针为零。系统窗口拒绝目标 UID 时保留退出与释放证明，处理经过见 [Root 输入报告](RC2_ROOT_INPUT_REPORT.md)。原始数据为 `exports/rc2-evidence/api37-root-logcat.txt` 和 `game-semitone-1x-touch.csv`。

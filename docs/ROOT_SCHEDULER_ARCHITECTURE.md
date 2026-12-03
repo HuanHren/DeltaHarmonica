@@ -47,3 +47,9 @@ STOP 与传输中断进入监督器控制路径。监督器拒绝后续 DOWN，�
 独立恢复快照要求 Dispatcher 已启用、未冻结、队列空闲且无相关触点。若服务不可用或状态字段缺失，释放守卫保留。探针还会在相邻样本重新核对旧 Helper 的 PID 和启动时刻。
 
 Helper 在启用 Android `DeltaRootTouch` DEBUG 日志时记录触点尝试。BEGIN 和结果记录以 Session、Dispatcher、操作和事件 ID 关联，并区分计划、事件和返回时刻。原生调用结果不明时保留 UNKNOWN；Dispatcher 受理可与窗口消费记录、游戏发声分别对照。[恢复](RC2_RECOVERY_REPORT.md) · [Root 输入](RC2_ROOT_INPUT_REPORT.md)
+
+## 实现入口与验收样本
+
+`MidiParser` 与 `ScriptConverter` 生成带绝对起止、音区和半音状态的 `ScriptEvent`。`PlaybackPlanner` 负责时间与指法，`PlaybackRunner` 协调播放生命周期。`RootSequencePlanner`、`RootInputConstraints` 和 `RootSequenceProtocol` 连接应用与 Helper。`RootHelperSession` 的执行线程运行两层时间线，`RootDispatcherWatchdog` 监督输入和租约，`RootPointerLedger` 保存指针责任。应用端的 `RootBackend`、`RootGestureConnection`、`RootReleaseGuard` 和 `RootRecoveryProbe` 管理连接、清理证明与恢复。
+
+Android 17 小米的隔离活动覆盖独立执行器、允许的双指、禁止的双指，以及持有音符时传输中断。关闭输入后收到实际 UP，再建立不同的 Helper。Android 16 模拟器复跑设置、曲库与校准回归。旧实现接受了冻结 Dispatcher 的空队列快照，rc.2 新增状态字段检查，原用例失败及复测位于 [恢复报告](RC2_RECOVERY_REPORT.md)。使用 `exports/rc2-evidence` 下的设备日志与 A–M 触点 CSV 复查计划和实际执行。
