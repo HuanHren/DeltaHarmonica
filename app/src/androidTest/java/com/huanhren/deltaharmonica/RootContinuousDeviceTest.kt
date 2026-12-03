@@ -12,6 +12,9 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.huanhren.deltaharmonica.input.RootCleanup
 import com.huanhren.deltaharmonica.input.RootDispatcherStatus
 import com.huanhren.deltaharmonica.input.RootGestureConnection
+import com.huanhren.deltaharmonica.input.RootInputTarget
+import com.huanhren.deltaharmonica.input.RootSequenceStep
+import com.huanhren.deltaharmonica.input.RootStroke
 import com.huanhren.deltaharmonica.input.RootSequencePlanner
 import com.huanhren.deltaharmonica.input.RootTouchMain
 import com.huanhren.deltaharmonica.input.TapResult
@@ -173,6 +176,116 @@ class RootContinuousDeviceTest {
         withHelper(receiver) { replacement, _ ->
             assertNotEquals(oldIdentity, checkNotNull(replacement.helperIdentity))
             verifyScore(receiver, layout, points, replacement, listOf(second.copy(startTimeMs = 0L)), 1.0)
+        }
+    }
+
+    @Test fun noteOverlapsEachControlAndReleasesBeforeTheNextNote() = withReceiver { receiver, _, points, touch ->
+        val controls = listOf(
+            "REGION_NATURAL" to RootInputTarget.NATURAL,
+            "SEMITONE_TOGGLE" to RootInputTarget.SEMITONE,
+            "REGION_HIGH" to RootInputTarget.HIGH,
+            "REGION_LOW" to RootInputTarget.LOW,
+        )
+        val note = points.getValue("NOTE_1")
+        val sequence = controls.mapIndexed { index, (key, controlTarget) ->
+            val control = points.getValue(key)
+            RootSequenceStep(
+                noteAtMs = index * 420L + 32,
+                strokes = listOf(
+                    RootStroke(control.x, control.y, 0, 150, controlTarget),
+                    RootStroke(note.x, note.y, 32, 245, RootInputTarget.NOTE_1),
+                ),
+                minGapMs = timing.sameKeyGapMs,
+                sourceIndex = index,
+            )
+        }
+        val receipts = mutableListOf<Triple<Long, Long, Long>>()
+        val result = withTimeout(8_000) {
+            touch.playSequence(sequence, { !receiver.focused }, { false }, { _, _, _ -> }, {}, {},
+                onTiming = { _, planned, down, up -> receipts += Triple(planned, down, up) })
+        }
+        assertEquals(TapResult.Completed, result.result)
+        assertEquals(controls.size, result.completed)
+        val signals = receiver.awaitCount(controls.size * 4)
+        assertEquals(controls.size * 4, signals.size)
+        val expectedActions = listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN,
+            MotionEvent.ACTION_POINTER_UP, MotionEvent.ACTION_UP)
+        for ((index, lifecycle) in signals.chunked(4).withIndex()) {
+            val control = points.getValue(controls[index].first)
+            val (controlDown, noteDown, controlUp, noteUp) = lifecycle
+            assertEquals(expectedActions, lifecycle.map(Signal::action))
+            assertEquals(listOf(1, 2, 2, 1), lifecycle.map(Signal::pointerCount))
+            assertEquals(listOf(control, note, control, note), lifecycle.map(Signal::point))
+            assertEquals(controlDown.pointerId, controlUp.pointerId)
+            assertEquals(noteDown.pointerId, noteUp.pointerId)
+            assertNotEquals(controlDown.pointerId, noteDown.pointerId)
+            assertTrue(noteDown.time < controlUp.time)
+            assertTrue(controlUp.time - controlDown.time >= 150)
+            assertTrue(noteUp.time - noteDown.time >= 245)
+            if (index > 0) assertTrue(controlDown.time > signals[index * 4 - 1].time)
+            val (planned, down, up) = receipts[index]
+            assertEquals(noteDown.time, down)
+            assertEquals(noteUp.time, up)
+            Log.i("DeltaRootTest", "dispatcher=${touch.dispatcherId} source=$index plannedNoteDown=$planned " +
+                "receiver=${lifecycle.joinToString { "${it.action}:${it.pointerId}:${it.time}" }}")
+        }
+    }
+
+    @Test fun helperRejectsForbiddenOverlapsBeforeTheWindowReceivesInput() =
+        withIsolatedReceiver { receiver, _, points ->
+            val high = points.getValue("REGION_HIGH")
+            val natural = points.getValue("REGION_NATURAL")
+            val semitone = points.getValue("SEMITONE_TOGGLE")
+            val first = points.getValue("NOTE_1")
+            val second = points.getValue("NOTE_2")
+            fun stroke(point: ScreenPoint, target: RootInputTarget, at: Long) =
+                RootStroke(point.x, point.y, at, 60, target)
+            val note = stroke(first, RootInputTarget.NOTE_1, 160)
+            val invalid = listOf(
+                listOf(stroke(high, RootInputTarget.HIGH, 0), stroke(natural, RootInputTarget.NATURAL, 30), note),
+                listOf(stroke(semitone, RootInputTarget.SEMITONE, 0), stroke(high, RootInputTarget.HIGH, 30), note),
+                listOf(stroke(first, RootInputTarget.NOTE_1, 0), stroke(second, RootInputTarget.NOTE_2, 30)),
+            )
+            for (strokes in invalid) {
+                withHelper(receiver) { touch, _ ->
+                    val result = withTimeout(5_000) {
+                        touch.playSequence(listOf(RootSequenceStep(strokes.last().startMs, strokes, sourceIndex = 0)),
+                            { !receiver.focused }, { false }, { _, _, _ -> }, {}, {})
+                    }
+                    assertEquals(RootSequenceTermination.INPUT_REJECTED, result.rootTermination)
+                    assertEquals(0, result.completed)
+                }
+                assertTrue(receiver.snapshot().isEmpty())
+            }
+        }
+
+    @Test fun transportLossDuringDownReleasesBeforeAReplacementHelper() = withIsolatedReceiver { receiver, layout, points ->
+        val held = event(layout, 0, 2_000, 1, Region.NATURAL, false)
+        val next = event(layout, 0, 100, 2, Region.NATURAL, false)
+        val interrupted = RootSequencePlanner.build(plan(layout, listOf(held), 1.0), points)
+        val oldIdentity = withHelper(receiver) { touch, process ->
+            val identity = checkNotNull(touch.helperIdentity)
+            withTimeout(8_000) {
+                val playback = async {
+                    touch.playSequence(interrupted, { !receiver.focused }, { false }, { _, _, _ -> }, {}, {})
+                }
+                assertEquals(MotionEvent.ACTION_DOWN, receiver.awaitCount(1).single().action)
+                process.outputStream.close()
+                val result = playback.await()
+                assertEquals(RootSequenceTermination.TRANSPORT_LOST, result.rootTermination)
+                assertEquals(0, result.completed)
+                val released = receiver.awaitCount(2)
+                assertContacts(released, listOf(points.getValue("NOTE_1")))
+                assertTrue("EOF did not shorten the interrupted hold", released[1].time - released[0].time < 2_000)
+                Log.i("DeltaRootTest", "transportLoss dispatcher=${touch.dispatcherId} down=${released[0].time} " +
+                    "up=${released[1].time} pointer=${released[0].pointerId} status=${result.rootTermination}")
+            }
+            identity
+        }
+        receiver.clear()
+        withHelper(receiver) { replacement, _ ->
+            assertNotEquals(oldIdentity, checkNotNull(replacement.helperIdentity))
+            verifyScore(receiver, layout, points, replacement, listOf(next), 1.0)
         }
     }
 
@@ -412,8 +525,11 @@ class RootContinuousDeviceTest {
         override fun onTouchEvent(event: MotionEvent): Boolean {
             val action = event.actionMasked
             if (action != MotionEvent.ACTION_MOVE) synchronized(signals) {
-                signals.add(Signal(action, ScreenPoint(event.rawX.roundToInt().toFloat(), event.rawY.roundToInt().toFloat()),
-                    event.eventTime, event.downTime, event.getPointerId(event.actionIndex), event.pointerCount))
+                val index = event.actionIndex
+                val screenX = event.getX(index) + (event.rawX - event.x)
+                val screenY = event.getY(index) + (event.rawY - event.y)
+                signals.add(Signal(action, ScreenPoint(screenX.roundToInt().toFloat(), screenY.roundToInt().toFloat()),
+                    event.eventTime, event.downTime, event.getPointerId(index), event.pointerCount))
             }
             return true
         }
