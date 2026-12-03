@@ -1,15 +1,18 @@
 package com.huanhren.deltaharmonica.ui
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.unit.dp
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Add
 import top.yukonga.miuix.kmp.icon.symbol.ChevronBackward
 import top.yukonga.miuix.kmp.icon.symbol.Close1
-import top.yukonga.miuix.kmp.icon.symbol.Close2
 import top.yukonga.miuix.kmp.icon.symbol.ExpandMore1
 import top.yukonga.miuix.kmp.icon.symbol.Filter
 import top.yukonga.miuix.kmp.icon.symbol.HomeScreen
@@ -27,7 +30,7 @@ import top.yukonga.miuix.kmp.icon.symbol.SoundWave
 import top.yukonga.miuix.kmp.symbol.Symbol
 import top.yukonga.miuix.kmp.symbol.VariableSymbol
 
-internal enum class ProductIcon(val symbol: VariableSymbol) {
+internal enum class ProductIcon(val symbol: VariableSymbol?) {
     Home(MiuixIcons.Symbol.HomeScreen),
     Library(MiuixIcons.Symbol.Playlist),
     Play(MiuixIcons.Symbol.Play),
@@ -38,7 +41,7 @@ internal enum class ProductIcon(val symbol: VariableSymbol) {
     More(MiuixIcons.Symbol.More),
     Close(MiuixIcons.Symbol.Close1),
     Down(MiuixIcons.Symbol.ExpandMore1),
-    Stop(MiuixIcons.Symbol.Close2),
+    Stop(null),
     Pause(MiuixIcons.Symbol.Pause),
     Filter(MiuixIcons.Symbol.Filter),
     Overlay(MiuixIcons.Symbol.SmallWindow),
@@ -55,5 +58,14 @@ internal fun ProductGlyph(
     modifier: Modifier = Modifier.size(21.dp),
     weight: Float = 400f,
 ) {
-    Symbol(icon.symbol, contentDescription = null, modifier = modifier, weight = weight, tint = tint)
+    val symbol = icon.symbol
+    if (symbol != null) {
+        Symbol(symbol, contentDescription = null, modifier = modifier, weight = weight, tint = tint)
+    } else {
+        Canvas(modifier) {
+            val edge = size.minDimension * .56f
+            drawRoundRect(tint, Offset((size.width - edge) / 2f, (size.height - edge) / 2f),
+                Size(edge, edge), CornerRadius(edge * .11f))
+        }
+    }
 }

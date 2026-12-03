@@ -160,11 +160,12 @@ try {
         @{args=@('get-serialno'); value=$serial; step='serial'},
         @{args=@('shell','getprop','ro.product.manufacturer'); value='Xiaomi'; step='manufacturer'},
         @{args=@('shell','getprop','ro.product.model'); value='23127PN0CC'; step='model'},
-        @{args=@('shell','getprop','ro.build.version.sdk'); value='36'; step='api'},
+        @{args=@('shell','getprop','ro.build.version.sdk'); value=@('36', '37'); step='api'},
         @{args=@('shell','getprop','ro.kernel.qemu'); value=''; step='emulator'},
         @{args=@('shell','am','get-current-user'); value='0'; step='foreground-user'}
     )) {
-        if (((Invoke-PinnedAdb ($route + $probe.args) $probe.step -PrivateOutput:($probe.step -eq 'serial')) -join "`n").Trim() -cne $probe.value) {
+        $actual = ((Invoke-PinnedAdb ($route + $probe.args) $probe.step -PrivateOutput:($probe.step -eq 'serial')) -join "`n").Trim()
+        if (@($probe.value) -cnotcontains $actual) {
             throw "Unexpected Xiaomi identity or Android user: $($probe.step)"
         }
     }

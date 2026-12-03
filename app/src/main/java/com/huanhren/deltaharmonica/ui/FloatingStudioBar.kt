@@ -49,11 +49,11 @@ internal fun FloatingStudioBar(tabs: List<StudioTab>, selected: StudioTab?, show
     val indicator = if (dragSlot >= 0) dragSlot else activeIndex
     val position by animateFloatAsState(indicator.coerceAtLeast(0).toFloat(), if (animate) spring(.83f, 345f) else snap(), label = "studio-tab")
     val scale by animateFloatAsState(if (dragSlot >= 0) .975f else 1f, if (animate) spring(.76f, 450f) else snap(), label = "studio-drag")
-    val pill = ShapeTokens.pill
+    val deck = androidx.compose.foundation.shape.RoundedCornerShape(18.dp)
     BoxWithConstraints(modifier.testTag("studio/capsule")
         .graphicsLayer { scaleX = scale; scaleY = scale }
-        .shadow(ShapeTokens.raised, pill)
-        .studioSurface(pill).clip(pill)
+        .shadow(1.dp, deck)
+        .studioSurface(deck).clip(deck)
         .pointerInput(tabs, rtl) {
             if (tabs.size > 1) detectHorizontalDragGestures(
                 onDragStart = { dragSlot = studioTabAt(it.x, size.width.toFloat(), tabs.size, rtl) },
@@ -69,10 +69,12 @@ internal fun FloatingStudioBar(tabs: List<StudioTab>, selected: StudioTab?, show
             )
         }.selectableGroup().padding(4.dp)) {
         val slotWidth = maxWidth / tabs.size
-        val height = Spacing.touchTarget + (if (showLabels) 12.dp else 0.dp)
+        val height = Spacing.touchTarget + (if (showLabels) 6.dp else 0.dp)
         if (indicator >= 0) {
-            Box(Modifier.offset(x = slotWidth * position).width(slotWidth).height(height).padding(2.dp)
-                .background(palette.primaryContainer.copy(alpha = .90f), pill))
+            Box(Modifier.offset(x = slotWidth * position).width(slotWidth).height(height),
+                contentAlignment = Alignment.TopCenter) {
+                Box(Modifier.width(24.dp).height(2.dp).background(palette.primary, ShapeTokens.pill))
+            }
         }
         Row(Modifier.fillMaxWidth()) {
             tabs.forEachIndexed { index, tab ->
@@ -80,15 +82,17 @@ internal fun FloatingStudioBar(tabs: List<StudioTab>, selected: StudioTab?, show
                 val interaction = remember { MutableInteractionSource() }
                 val pressed by interaction.collectIsPressedAsState()
                 val pressScale by animateFloatAsState(if (pressed) .90f else 1f, if (animate) spring(.74f, 500f) else snap(), label = "studio-press")
-                val tint = if (index == indicator) palette.onPrimaryContainer else palette.onSurfaceSecondary
-                Column(Modifier.weight(1f).height(height).testTag("nav/${tab.route}").clip(pill)
+                val tint = if (index == indicator) palette.primary else palette.onSurfaceSecondary
+                Column(Modifier.weight(1f).height(height).testTag("nav/${tab.route}").clip(deck)
                     .selectable(tab == selected, interactionSource = interaction, indication = null,
                         role = Role.Tab, onClick = { select(tab) })
                     .semantics { if (!showLabels) contentDescription = label }
                     .graphicsLayer { scaleX = pressScale; scaleY = pressScale },
                     verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
                     ProductGlyph(tab.icon, tint, weight = if (index == indicator) 550f else 400f)
-                    if (showLabels) Text(label, color = tint, style = StudioTypography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (showLabels) Text(label, color = tint, style = StudioTypography.bodySmall,
+                        fontWeight = if (index == indicator) androidx.compose.ui.text.font.FontWeight.SemiBold else null,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
         }

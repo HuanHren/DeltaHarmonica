@@ -52,7 +52,6 @@ import com.huanhren.deltaharmonica.input.RootSessionPhase
 import com.huanhren.deltaharmonica.playback.PlaybackPreparation
 import com.huanhren.deltaharmonica.ui.theme.*
 import top.yukonga.miuix.kmp.basic.BasicComponent
-import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Slider
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.preference.ArrowPreference
@@ -74,7 +73,7 @@ internal fun PlaybackPreferences(state: AppUiState, model: AppViewModel) {
         StudioDropdown(listOf(1.0, 2.0), speed, { "${it.toInt()}×" }, R.string.default_speed, "studio/speed",
             idle, model::setDefaultSpeed)
     }
-    PreferenceGroup(R.string.backend) {
+    PreferenceGroup {
         val choices = settingsBackends(state, model.rootUiAllowed)
         val selected = choices.indexOfFirst { it.first == state.preferredBackend }
         if (selected >= 0) {
@@ -318,7 +317,7 @@ internal fun AboutPreferences(state: AppUiState, model: AppViewModel) {
             true
         }
     }
-    PreferenceGroup(R.string.about_studio) {
+    PreferenceGroup {
         BasicComponent(title = versionSummary())
         ArrowPreference(stringResource(R.string.studio_project_source), onClick = {
             openProjectLink("https://github.com/HuanHren/DeltaHarmonica")
@@ -347,7 +346,7 @@ internal fun AppearancePreferences(preferences: PlayerPreferences?) {
     val appearance = LocalAppearance.current
     var launcherError by rememberSaveable { mutableStateOf(false) }
     fun update(change: StudioAppearance.() -> StudioAppearance) { preferences?.updateAppearance(change) }
-    PreferenceGroup(R.string.settings_appearance_description) {
+    PreferenceGroup {
         StudioDropdown(ThemeMode.entries, appearance.theme, { stringResource(it.labelRes()) }, R.string.theme_mode, "studio/theme") {
             preferences?.setTheme(it)
         }
@@ -496,10 +495,13 @@ private fun <T> StudioDropdown(items: List<T>, value: T, label: @Composable (T) 
 }
 @Composable
 internal fun PreferenceGroup(@StringRes title: Int? = null, body: @Composable ColumnScope.() -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(Spacing.small)) {
-        if (title != null) Text(stringResource(title), Modifier.padding(horizontal = Spacing.item),
-            style = StudioTypography.labelLarge, color = StudioTheme.colorScheme.onSurfaceSecondary)
-        Card(Modifier.fillMaxWidth(), insideMargin = PaddingValues(vertical = 4.dp), content = body)
+    Column(Modifier.fillMaxWidth()) {
+        PreferenceRule()
+        if (title != null) Text(
+            stringResource(title), Modifier.padding(start = Spacing.card, top = Spacing.item, bottom = Spacing.small),
+            style = StudioTypography.labelLarge, color = StudioTheme.colorScheme.primary,
+        )
+        body()
     }
 }
 

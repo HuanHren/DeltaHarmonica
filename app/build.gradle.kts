@@ -92,8 +92,8 @@ androidComponents {
 kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }
 
 dependencies {
-    val miuixVersion = "0.9.5-rc03"
-    val composeVersion = "1.13.0-rc01"
+    val miuixVersion = "0.9.5-rc04"
+    val composeVersion = "1.13.0"
 
     implementation("androidx.activity:activity-compose:1.13.0")
     implementation("org.jetbrains.compose.ui:ui:$composeVersion")
@@ -104,8 +104,6 @@ dependencies {
     implementation("top.yukonga.miuix.kmp:miuix-material:$miuixVersion")
     implementation("top.yukonga.miuix.kmp:miuix-glass:$miuixVersion")
     implementation("top.yukonga.miuix.kmp:miuix-icons-symbol:$miuixVersion")
-    implementation("org.jetbrains.compose.ui:ui-tooling-preview:$composeVersion")
-    debugImplementation("org.jetbrains.compose.ui:ui-tooling:$composeVersion")
     implementation("androidx.navigation:navigation-compose:2.8.9")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7")

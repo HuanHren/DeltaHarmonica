@@ -4,7 +4,6 @@ import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -22,7 +21,6 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.huanhren.deltaharmonica.R
 import com.huanhren.deltaharmonica.ui.theme.*
-import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import kotlin.math.roundToInt
@@ -30,22 +28,24 @@ import kotlin.math.roundToInt
 internal enum class SettingsPage(
     val path: String,
     @StringRes val title: Int,
-    @StringRes val description: Int,
     val icon: ProductIcon,
 ) {
-    PLAYBACK("playback", R.string.settings_playback, R.string.settings_playback_description, ProductIcon.Wave),
-    OVERLAY("overlay", R.string.settings_overlay, R.string.settings_overlay_description, ProductIcon.Overlay),
-    CALIBRATION("calibration", R.string.settings_calibration, R.string.settings_calibration_description, ProductIcon.Calibration),
-    LIBRARY("library", R.string.settings_library, R.string.settings_library_description, ProductIcon.Library),
-    SYSTEM("system", R.string.settings_system, R.string.settings_system_description, ProductIcon.Shield),
-    UPDATES("updates", R.string.update_title, R.string.update_description, ProductIcon.Info),
-    ABOUT("about", R.string.settings_about, R.string.settings_about_description, ProductIcon.Info),
-    APPEARANCE("appearance", R.string.appearance, R.string.settings_appearance_description, ProductIcon.Settings);
+    PLAYBACK("playback", R.string.settings_playback, ProductIcon.Wave),
+    OVERLAY("overlay", R.string.settings_overlay, ProductIcon.Overlay),
+    CALIBRATION("calibration", R.string.settings_calibration, ProductIcon.Calibration),
+    LIBRARY("library", R.string.settings_library, ProductIcon.Library),
+    SYSTEM("system", R.string.settings_system, ProductIcon.Shield),
+    UPDATES("updates", R.string.update_title, ProductIcon.Info),
+    ABOUT("about", R.string.settings_about, ProductIcon.Info),
+    APPEARANCE("appearance", R.string.appearance, ProductIcon.Settings);
 
     val route: String get() = "settings/$path"
 
     companion object {
-        val categories = entries.filter { it != APPEARANCE }
+        val categoryGroups = listOf(
+            listOf(PLAYBACK, OVERLAY, CALIBRATION),
+            listOf(LIBRARY, APPEARANCE, SYSTEM, UPDATES, ABOUT),
+        )
     }
 }
 
@@ -61,36 +61,46 @@ internal fun SettingsScreen(
     Page(stringResource(R.string.nav_settings), modifier = Modifier.testTag("studio/settings-scroll"), actions = {
         MusicIconButton(ProductIcon.More, stringResource(R.string.studio_routes), onMenu, Modifier.testTag("studio/menu"))
     }) {
-        Card(Modifier.fillMaxWidth(), insideMargin = PaddingValues(vertical = 4.dp)) {
-            SettingsPage.categories.forEach { category ->
-                val current = when (category) {
-                    SettingsPage.PLAYBACK -> stringResource(R.string.settings_playback_summary,
-                        selectedBackendLabel(state, model.rootUiAllowed), speed.roundToInt())
-                    SettingsPage.OVERLAY -> overlayStatus(model.rootUiAllowed, overlayGranted)
-                    SettingsPage.CALIBRATION -> settingsCalibrationStatus(state)
-                    SettingsPage.LIBRARY -> settingsLibraryStatus(model)
-                    SettingsPage.SYSTEM -> accessibilityStatus(state)
-                    SettingsPage.UPDATES -> stringResource(R.string.update_stable_channel)
-                    SettingsPage.ABOUT -> versionSummary()
-                    SettingsPage.APPEARANCE -> stringResource(LocalAppearance.current.theme.labelRes())
+        SettingsPage.categoryGroups.forEach { group ->
+            Column(Modifier.fillMaxWidth()) {
+                PreferenceRule()
+                group.forEachIndexed { index, category ->
+                    if (index > 0) PreferenceRule(Modifier.padding(start = 36.dp))
+                    val current = when (category) {
+                        SettingsPage.PLAYBACK -> stringResource(
+                            R.string.settings_playback_summary, selectedBackendLabel(state, model.rootUiAllowed),
+                            speed.roundToInt(),
+                        )
+                        SettingsPage.OVERLAY -> overlayStatus(model.rootUiAllowed, overlayGranted)
+                        SettingsPage.CALIBRATION -> settingsCalibrationStatus(state)
+                        SettingsPage.LIBRARY -> settingsLibraryStatus(model)
+                        SettingsPage.SYSTEM -> accessibilityStatus(state)
+                        SettingsPage.UPDATES -> stringResource(R.string.update_stable_channel)
+                        SettingsPage.ABOUT -> versionSummary()
+                        SettingsPage.APPEARANCE -> stringResource(LocalAppearance.current.theme.labelRes())
+                    }
+                    ArrowPreference(
+                        title = stringResource(category.title),
+                        summary = current,
+                        modifier = Modifier.testTag("studio/settings/category/${category.path}")
+                            .heightIn(min = Spacing.touchTarget),
+                        startAction = {
+                            ProductGlyph(category.icon, StudioTheme.colorScheme.primary, Modifier.size(20.dp))
+                        },
+                        insideMargin = PaddingValues(horizontal = 4.dp, vertical = 10.dp),
+                        onClick = { onCategory(category) },
+                    )
                 }
-                val colors = StudioTheme.colorScheme
-                ArrowPreference(
-                    title = stringResource(category.title),
-                    summary = "${stringResource(category.description)}\n$current",
-                    modifier = Modifier.testTag("studio/settings/category/${category.path}").heightIn(min = Spacing.touchTarget),
-                    startAction = {
-                        Box(Modifier.size(40.dp).background(colors.primaryContainer, RoundedCornerShape(12.dp)),
-                            contentAlignment = Alignment.Center) {
-                            ProductGlyph(category.icon, colors.onPrimaryContainer, Modifier.size(20.dp))
-                        }
-                    },
-                    insideMargin = PaddingValues(horizontal = Spacing.card, vertical = 10.dp),
-                    onClick = { onCategory(category) },
-                )
             }
         }
     }
+}
+
+@Composable
+internal fun PreferenceRule(modifier: Modifier = Modifier) {
+    Spacer(modifier.fillMaxWidth().height(1.dp).background(
+        StudioTheme.colorScheme.onSurfaceSecondary.copy(alpha = .16f),
+    ))
 }
 
 @Composable

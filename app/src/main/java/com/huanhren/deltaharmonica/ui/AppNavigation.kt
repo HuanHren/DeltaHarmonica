@@ -36,6 +36,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
@@ -117,16 +118,19 @@ fun AppNavigation(model: AppViewModel, activity: Activity) {
             capsuleVisible = true
         }
     }
-    DisposableEffect(lifecycle) {
+    LaunchedEffect(lifecycle, activity, model) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            // The model has loaded its initial state. Refresh external settings after drawing.
+            repeat(2) { withFrameNanos {} }
+            overlayGranted = Settings.canDrawOverlays(activity)
+            model.refreshBackends()
+            model.load()
+        }
+    }
+    DisposableEffect(lifecycle, model) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
-                overlayGranted = Settings.canDrawOverlays(activity)
-                model.refreshBackends()
-                model.load()
-            }
             if (event == Lifecycle.Event.ON_PAUSE) model.cancelTest()
         }
-        model.refreshBackends()
         lifecycle.addObserver(observer)
         onDispose { lifecycle.removeObserver(observer); model.cancelTest() }
     }
@@ -157,7 +161,7 @@ fun AppNavigation(model: AppViewModel, activity: Activity) {
     val showNavigation = primary != null && !landscapePlayer
     val animate = !appearance.reducedEffects
     val settingsDirection = if (LocalLayoutDirection.current == LayoutDirection.Rtl) -1 else 1
-    val capsuleSpace = Spacing.touchTarget + if (appearance.showLabels) 34.dp else 22.dp
+    val capsuleSpace = Spacing.touchTarget + if (appearance.showLabels) 24.dp else 18.dp
     val bottomSpace by animateDpAsState(
         targetValue = if (showNavigation && capsuleVisible) capsuleSpace else 0.dp,
         animationSpec = if (animate) tween(if (capsuleVisible) MusicMotion.feedback else 96) else snap(),
@@ -176,7 +180,7 @@ fun AppNavigation(model: AppViewModel, activity: Activity) {
     } else null
     val workspace = model.midiWorkspace
     val surfaceTint = if (route == StudioTab.PLAYER.route && workspace.report != null)
-        lerp(canvas, coverAmbient(workspace.songId ?: workspace.name), if (canvas.luminance() < .2f) .28f else .13f) else canvas
+        lerp(canvas, coverAmbient(workspace.songId ?: workspace.name), if (canvas.luminance() < .2f) .12f else .06f) else canvas
     val ambient by animateColorAsState(surfaceTint, tween(if (animate) MusicMotion.page else 0), label = "player background")
     CompositionLocalProvider(LocalStudioGutters provides gutters) {
         Scaffold(containerColor = StudioTheme.colorScheme.background, contentWindowInsets = WindowInsets(0, 0, 0, 0)) {
@@ -185,10 +189,10 @@ fun AppNavigation(model: AppViewModel, activity: Activity) {
                 Box(Modifier.fillMaxSize().nestedScroll(scroll).then(if (backdrop == null) Modifier else Modifier.layerBackdrop(backdrop))) {
                     SharedTransitionLayout(Modifier.fillMaxSize()) {
                         NavHost(navController = nav, startDestination = StudioTab.LIBRARY.route, modifier = Modifier.fillMaxSize(),
-                            enterTransition = { if (animate) fadeIn(tween(MusicMotion.page)) + slideInVertically(tween(MusicMotion.page)) { it / 40 } else EnterTransition.None },
-                            exitTransition = { if (animate) fadeOut(tween(MusicMotion.page)) else ExitTransition.None },
+                            enterTransition = { if (animate) fadeIn(tween(MusicMotion.feedback)) else EnterTransition.None },
+                            exitTransition = { if (animate) fadeOut(tween(MusicMotion.feedback)) else ExitTransition.None },
                             popEnterTransition = { if (animate) fadeIn(tween(MusicMotion.page)) else EnterTransition.None },
-                            popExitTransition = { if (animate) fadeOut(tween(MusicMotion.page)) + slideOutVertically(tween(MusicMotion.page)) { it / 40 } else ExitTransition.None }) {
+                            popExitTransition = { ExitTransition.None }) {
                             composable(StudioTab.HOME.route) {
                                 HomeScreen(state, model, onCalibrate = ::calibrate,
                                     onLibrary = { tab(StudioTab.LIBRARY) }, onPlayer = { tab(StudioTab.PLAYER) },
@@ -301,7 +305,7 @@ fun AppNavigation(model: AppViewModel, activity: Activity) {
                             slideOutVertically(tween(96)) { it / 2 } else ExitTransition.None) {
                         CompositionLocalProvider(LocalStudioBackdrop provides backdrop) {
                             FloatingStudioBar(appearance.tabs, primary, appearance.showLabels,
-                                Modifier.padding(horizontal = Spacing.page).padding(bottom = Spacing.item).widthIn(max = 448.dp)
+                                Modifier.padding(horizontal = Spacing.page).padding(bottom = 8.dp).widthIn(max = 448.dp)
                                     .fillMaxWidth(), ::tab)
                         }
                     }
@@ -351,7 +355,7 @@ private fun WithPlayerDock(model: AppViewModel, onOpen: (Boolean) -> Unit, conte
         AnimatedVisibility(workspace.songId != null && workspace.report != null,
             enter = if (animate) fadeIn(tween(MusicMotion.dock)) + expandVertically(tween(MusicMotion.dock)) else EnterTransition.None,
             exit = if (animate) fadeOut(tween(MusicMotion.feedback)) + shrinkVertically(tween(MusicMotion.dock)) else ExitTransition.None) {
-            MiniPlayer(workspace, onOpen, Modifier.widthIn(max = 620.dp).fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp))
+            MiniPlayer(workspace, onOpen, Modifier.widthIn(max = 620.dp).fillMaxWidth())
         }
     }
 }

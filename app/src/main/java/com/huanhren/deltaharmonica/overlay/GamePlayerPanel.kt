@@ -183,8 +183,8 @@ internal class GamePlayerPanel(
         localError = null
         render()
         if (changeSize && style.motion) view.getChildAt(0)?.apply {
-            alpha = .55f
-            animate().alpha(1f).setDuration(180L).start()
+            alpha = .86f
+            animate().alpha(1f).setDuration(140L).start()
         }
     }
 
@@ -206,7 +206,7 @@ internal class GamePlayerPanel(
         if (minimized) {
             view.background = null
             val bubble = FrameLayout(context).apply {
-                background = style.panelBackground()
+                background = style.panelBackground(capsule = true)
                 contentDescription = label(R.string.overlay_expand)
                 isFocusable = true
                 setOnClickListener { open(Page.PLAYER) }
@@ -304,6 +304,7 @@ internal class GamePlayerPanel(
     }
 
     private fun addPlayer(body: LinearLayout) {
+        addPlaybackStatus(body)
         addRow(body) {
             PlaybackRange.entries.forEach { value ->
                 val name = when (value) {
@@ -329,27 +330,10 @@ internal class GamePlayerPanel(
                 render()
             }
         }
-        val stateLine = LinearLayout(context).apply {
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(style.dp(3), style.dp(8), style.dp(3), style.dp(4))
-        }
-        note = style.text("", 14f, strong = true).also {
-            stateLine.addView(it, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = style.dp(8) })
-        }
-        status = style.text("", 12f).apply {
-            gravity = Gravity.END
-            maxLines = 3
-            ellipsize = TextUtils.TruncateAt.END
-        }.also { stateLine.addView(it, LinearLayout.LayoutParams(0, -2, 1f)) }
-        body.addView(stateLine)
-        progressBar = ProgressBar(context, null, android.R.attr.progressBarStyleHorizontal).apply {
-            max = 1000
-            progressTintList = ColorStateList.valueOf(style.accent)
-            progressBackgroundTintList = ColorStateList.valueOf(style.track)
-            contentDescription = label(R.string.overlay_progress)
-        }.also { body.addView(it, LinearLayout.LayoutParams(-1, style.dp(8))) }
         localError?.let { body.addView(style.text(label(R.string.overlay_failure_detail, it))) }
         if (layout() == null) body.addView(style.text(label(R.string.overlay_needs_layout)))
+        body.addView(View(context).apply { setBackgroundColor(style.divider) },
+            LinearLayout.LayoutParams(-1, style.dp(1)).apply { topMargin = style.dp(6) })
         addRow(body) {
             control(label(R.string.game_music_center), enabled = allowed(), weight = 1.4f) { open(Page.MUSIC) }
             control(label(R.string.overlay_sync_action), enabled = allowed()) { openSync(start = false) }
@@ -372,6 +356,28 @@ internal class GamePlayerPanel(
             control("+", action = { changeVolume(1) }).contentDescription = label(R.string.game_music_volume_up)
         }
         volumeValue = style.text(volumeLabel()).also { body.addView(it) }
+    }
+
+    private fun addPlaybackStatus(body: LinearLayout) {
+        val stateLine = LinearLayout(context).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(style.dp(3), 0, style.dp(3), style.dp(4))
+        }
+        note = style.text("", 14f, strong = true).apply {
+            fontFeatureSettings = "'tnum'"
+        }.also { stateLine.addView(it, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = style.dp(8) }) }
+        status = style.text("", 12f).apply {
+            gravity = Gravity.END
+            maxLines = 3
+            ellipsize = TextUtils.TruncateAt.END
+        }.also { stateLine.addView(it, LinearLayout.LayoutParams(0, -2, 1f)) }
+        body.addView(stateLine)
+        progressBar = ProgressBar(context, null, android.R.attr.progressBarStyleHorizontal).apply {
+            max = 1000
+            progressTintList = ColorStateList.valueOf(style.accent)
+            progressBackgroundTintList = ColorStateList.valueOf(style.track)
+            contentDescription = label(R.string.overlay_progress)
+        }.also { body.addView(it, LinearLayout.LayoutParams(-1, style.dp(8))) }
     }
 
     private fun openSync(start: Boolean) {
@@ -530,7 +536,7 @@ internal class GamePlayerPanel(
             weight: Float = 1f,
             action: () -> Unit,
         ): View {
-            val button = style.button(label, selected, primary, stop = stopAction, action = action).apply {
+            val button = style.button(label, selected, primary, stop = stopAction, quiet = true, action = action).apply {
                 isEnabled = enabled
             }
             row.addView(button, LinearLayout.LayoutParams(0, -2, weight).apply {

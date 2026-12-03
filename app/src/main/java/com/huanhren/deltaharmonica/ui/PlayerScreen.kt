@@ -141,8 +141,8 @@ fun PlayerScreen(activity: Activity, state: AppUiState, model: AppViewModel, onL
             BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().padding(bottom = gutters.calculateBottomPadding()).clipToBounds(),
                 contentAlignment = Alignment.TopCenter) {
                 val wide = maxWidth >= 580.dp
-                val coverSize = if (wide) (maxHeight - 4.dp).coerceIn(112.dp, 290.dp)
-                    else (maxHeight - 365.dp).coerceIn(138.dp, 286.dp).coerceAtMost((maxWidth - 48.dp).coerceAtLeast(96.dp))
+                val coverSize = if (wide) (maxHeight - 12.dp).coerceIn(108.dp, 276.dp)
+                    else (maxHeight * .43f).coerceIn(132.dp, 278.dp).coerceAtMost((maxWidth - 48.dp).coerceAtLeast(96.dp))
                 val plannedCount = workspace.range.count(script.events.size)
                 val plannedMs = workspace.dryRun?.estimatedTotalMs ?: script.events.getOrNull(plannedCount - 1)?.let {
                     ((it.startTimeMs + it.durationMs - script.events.first().startTimeMs) / workspace.speed).toLong()
@@ -161,16 +161,21 @@ fun PlayerScreen(activity: Activity, state: AppUiState, model: AppViewModel, onL
                         PlaybackStatus.COMPLETED -> R.string.player_restart
                         else -> R.string.studio_play
                     }
-                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         MusicIconButton(if (isPlaying || isPausing) ProductIcon.Pause else ProductIcon.Play, stringResource(mainAction),
                             ::performMainAction, Modifier.testTag("player/start"),
                             enabled = isPlaying || progress.phase == PlaybackStatus.PAUSED || (editable && model.rootUiAllowed && !state.loading),
                             background = colors.primary, foreground = colors.onPrimary,
-                            extent = maxOf(if (wide) 56.dp else 64.dp, Spacing.touchTarget), glyphSize = 29.dp, animateGlyph = true)
-                        MusicIconButton(ProductIcon.Stop, stringResource(R.string.overlay_stop), { PlaybackPreparation.stopPlayback() },
-                            Modifier.align(Alignment.CenterEnd).testTag("player/stop"), enabled = controls.canStop,
-                            background = if (controls.canStop) colors.errorContainer else colors.onSurface.copy(alpha = .06f),
-                            foreground = if (controls.canStop) colors.onErrorContainer else colors.onSurface)
+                            extent = maxOf(if (wide) 54.dp else 62.dp, Spacing.touchTarget), glyphSize = 28.dp, animateGlyph = true)
+                        if (controls.canStop) {
+                            MusicIconButton(ProductIcon.Stop, stringResource(R.string.overlay_stop), { PlaybackPreparation.stopPlayback() },
+                                Modifier.testTag("player/stop"), foreground = colors.onErrorContainer,
+                                background = colors.errorContainer)
+                        } else {
+                            MusicIconButton(ProductIcon.Stop, stringResource(R.string.overlay_stop), {},
+                                Modifier.testTag("player/stop"), enabled = false)
+                        }
                     }
                     if (layout == null && model.rootUiAllowed) SupportingText(stringResource(R.string.player_not_calibrated))
                     val rangeLabels = PlaybackRange.entries.map { stringResource(it.rangeLabel()) }
@@ -178,12 +183,12 @@ fun PlayerScreen(activity: Activity, state: AppUiState, model: AppViewModel, onL
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             SupportingText(stringResource(R.string.player_range_title))
-                            Choices(PlaybackRange.entries, workspace.range, { rangeLabels[it.ordinal] },
+                            TransportChoices(PlaybackRange.entries, workspace.range, { rangeLabels[it.ordinal] },
                                 { value -> model.changePlan { range = value } }, enabled = editable)
                         }
                         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             SupportingText(stringResource(R.string.player_speed_title))
-                            Choices(listOf(1.0, 2.0), workspace.speed, { if (it == 1.0) speedLabels.first() else speedLabels.last() },
+                            TransportChoices(listOf(1.0, 2.0), workspace.speed, { if (it == 1.0) speedLabels.first() else speedLabels.last() },
                                 { value -> model.changePlan { speed = value } }, enabled = editable)
                         }
                     }
@@ -195,10 +200,10 @@ fun PlayerScreen(activity: Activity, state: AppUiState, model: AppViewModel, onL
                 Column(Modifier.widthIn(max = 900.dp).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = Spacing.page)
                     .padding(top = 8.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                     if (wide) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(28.dp)) {
-                        MusicArtwork(id, Modifier.size(coverSize), 24.dp, "player")
+                        MusicArtwork(id, Modifier.size(coverSize), 10.dp, "player")
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp), content = controlsBody)
                     } else {
-                        MusicArtwork(id, Modifier.size(coverSize).align(Alignment.CenterHorizontally), 24.dp, "player")
+                        MusicArtwork(id, Modifier.size(coverSize), 10.dp, "player")
                         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp), content = controlsBody)
                     }
                     if (exportNotice != 0) {

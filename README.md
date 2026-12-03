@@ -30,7 +30,7 @@ Android 游戏口琴演奏助手。支持搜索和下载公开曲谱，也可以
 
 ## 构建
 
-使用 JDK 21、Android SDK Platform 37.2 和 Build Tools 37.0.0。在 `local.properties` 配置 SDK 路径，或设置 `ANDROID_HOME`。Gradle Wrapper 固定在 9.9.1，项目使用 AGP 9.5.1、Kotlin 2.4.21、Compose 1.13.0-rc01 和 Miuix 0.9.5-rc03。隔离测试脚本还会用 Build Tools 35.0.0 核验 APK。
+使用 JDK 21、Android SDK Platform 37.2 和 Build Tools 37.0.0。在 `local.properties` 配置 SDK 路径，或设置 `ANDROID_HOME`。Gradle Wrapper 固定在 9.9.1，项目使用 AGP 9.5.1、Kotlin 2.5.0、Compose 1.13.0 和 Miuix 0.9.5-rc04。隔离测试脚本还会用 Build Tools 35.0.0 核验 APK。
 
 当前 Gradle 配置在初始化时读取 Gradle 用户目录的 `gradle.properties`。签名配置项为 `DH_RELEASE_STORE_FILE`、`DH_RELEASE_STORE_PASSWORD`、`DH_RELEASE_KEY_ALIAS` 和 `DH_RELEASE_KEY_PASSWORD`。配置和值应保存在仓库外。正式应用的覆盖更新需要沿用原签名证书。
 

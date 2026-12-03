@@ -171,18 +171,21 @@ internal fun LibraryScreen(model: AppViewModel, onImport: () -> Unit, onPlayer: 
                 StatusCard(stringResource(R.string.library_record_error), stringResource(R.string.library_read_retry), error = true)
             }
             if (!searching && !favoritesOnly && history.isNotEmpty()) item(key = "history") {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(bottom = 20.dp, top = 8.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(bottom = 10.dp, top = 6.dp)) {
                     SectionTitle(stringResource(R.string.library_sort_recent))
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                         items(history, key = SongLibraryItem::id) { item ->
-                            Column(Modifier.width(120.dp).clip(RoundedCornerShape(12.dp))
+                            Row(Modifier.fillParentMaxWidth(.47f).heightIn(min = Spacing.touchTarget)
                                 .clickable(enabled = (canEdit || workspace.songId == item.id) && item.id !in problems,
                                     role = Role.Button) { select(item, "recent") },
-                                verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                                MusicArtwork(item.id, Modifier.fillMaxWidth().aspectRatio(1f), 14.dp, "recent")
-                                Text(item.displayName, Modifier.coverTransition(item.id, "recent", "title"),
-                                    style = StudioTypography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                SupportingText(stringResource(sourceLabel(item.sourceType)), maxLines = 1)
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                MusicArtwork(item.id, Modifier.size(48.dp), 6.dp, "recent")
+                                Column(Modifier.weight(1f)) {
+                                    Text(item.displayName, Modifier.coverTransition(item.id, "recent", "title"),
+                                        style = StudioTypography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    SupportingText(stringResource(sourceLabel(item.sourceType)), maxLines = 1)
+                                }
                             }
                         }
                     }
@@ -327,7 +330,7 @@ private fun LibraryRow(item: SongLibraryItem, current: Boolean, unavailable: Boo
         Row(Modifier.weight(1f).clip(RoundedCornerShape(12.dp))
             .clickable(enabled = (editable || current) && !unavailable, role = Role.Button, onClick = onSelect)
             .padding(vertical = 7.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            MusicArtwork(item.id, Modifier.size(49.dp), origin = "list")
+            MusicArtwork(item.id, Modifier.size(46.dp), 5.dp, "list")
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(item.displayName, Modifier.coverTransition(item.id, "list", "title"),
                     style = StudioTypography.titleMedium, color = if (current) colors.primary else colors.onSurface,

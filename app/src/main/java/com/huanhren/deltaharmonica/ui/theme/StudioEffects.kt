@@ -92,7 +92,7 @@ internal fun StudioDetailScaffold(
     val effects = effectiveSurfaceEffects()
     val canvas = StudioTheme.colorScheme.background
     // Keep the toolbar outside the one captured scrolling layer.
-    val backdrop = if (effects.glass && effects.blur) rememberLayerBackdrop() else null
+    val backdrop = if (effects.glass && effects.blur && scrolled) rememberLayerBackdrop() else null
     Scaffold(
         modifier = modifier,
         containerColor = canvas,

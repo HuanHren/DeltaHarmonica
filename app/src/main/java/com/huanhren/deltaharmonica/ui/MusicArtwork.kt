@@ -7,7 +7,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -15,15 +14,10 @@ import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import kotlin.random.Random
 
 internal object MusicMotion {
     const val feedback = 150
@@ -71,69 +65,45 @@ internal fun Modifier.coverTransition(id: String, origin: String, part: String =
 }
 
 @Composable
-internal fun MusicArtwork(id: String, modifier: Modifier, corner: Dp = 10.dp, origin: String? = null) {
+internal fun MusicArtwork(id: String, modifier: Modifier, corner: Dp = 7.dp, origin: String? = null) {
     val palette = palettes[coverIndex(id)]
-    val pattern = id.hashCode().ushr(5) % 4
-    val texture = remember(id) {
-        val random = Random(id.hashCode())
-        List(200) { Offset(random.nextFloat(), random.nextFloat()) }
-    }
+    val seed = id.hashCode()
+    val angle = if (seed and 1 == 0) -18f else 72f
     val artwork = if (origin == null) modifier else modifier.coverTransition(id, origin)
     Box(artwork.clip(RoundedCornerShape(corner)).drawWithCache {
-        val side = size.minDimension
-        val base = Brush.linearGradient(listOf(palette.shadow, palette.field), Offset.Zero, Offset(size.width, size.height))
-        val glow = Brush.radialGradient(
-            listOf(palette.ink.copy(alpha = .27f), Color.Transparent),
-            Offset(size.width * .78f, size.height * .22f), side * .84f,
+        val unit = size.minDimension
+        val plate = Offset((size.width - unit * .75f) / 2f, (size.height - unit * .52f) / 2f)
+        val plateSize = Size(unit * .75f, unit * .52f)
+        val gaskets = listOf(
+            Offset(.075f, .09f), Offset(.675f, .09f),
+            Offset(.075f, .43f), Offset(.675f, .43f),
         )
+        val tongues = FloatArray(10) { index ->
+            unit * (.072f + (index % 5) * .006f + ((seed ushr (index * 2)) and 3) * .007f)
+        }
         onDrawBehind {
-            drawRect(base)
-            drawRect(glow)
-            val pen = palette.ink
-            when (pattern) {
-                0 -> {
-                    val spindle = Offset(side * .64f, side * .57f)
-                    for (ring in 1..12) {
-                        drawCircle(pen.copy(alpha = if (ring % 4 == 0) .72f else .25f),
-                            radius = side * (.16f + .035f * ring), center = spindle, style = Stroke(side * .005f))
-                    }
-                    drawCircle(pen.copy(alpha = .83f), side * .105f, spindle)
-                    drawCircle(palette.shadow, side * .014f, spindle)
+            drawRect(palette.shadow)
+            rotate(angle) {
+                drawRoundRect(palette.ink, plate, plateSize, CornerRadius(unit * .045f))
+                drawRoundRect(palette.field, plate + Offset(unit * .014f, unit * .014f),
+                    Size(plateSize.width - unit * .028f, plateSize.height - unit * .028f), CornerRadius(unit * .037f))
+                drawRect(palette.shadow.copy(alpha = .3f), plate + Offset(unit * .06f, unit * .247f),
+                    Size(unit * .63f, unit * .026f))
+                gaskets.forEach { point ->
+                    val center = plate + point * unit
+                    drawCircle(palette.shadow, unit * .032f, center)
+                    drawLine(palette.ink, center - Offset(unit * .011f, unit * .011f),
+                        center + Offset(unit * .011f, unit * .011f), unit * .009f)
                 }
-                1 -> {
-                    for (line in 0..15) {
-                        val y = side * (.045f * line + .19f)
-                        val curve = Path().apply {
-                            moveTo(-side * .1f, y + side * .25f)
-                            cubicTo(side * .32f, y - side * .43f, side * .64f, y + side * .30f, side * 1.1f, y - side * .16f)
-                        }
-                        drawPath(curve, pen.copy(alpha = if (line % 5 == 0) .87f else .38f),
-                            style = Stroke(side * if (line % 5 == 0) .012f else .004f, cap = StrokeCap.Round))
-                    }
+                tongues.forEachIndexed { index, length ->
+                    val x = unit * (.15f + index % 5 * .10f)
+                    val y = unit * if (index < 5) .077f else .296f
+                    val slot = plate + Offset(x, y)
+                    drawRoundRect(palette.shadow, slot, Size(unit * .065f, unit * .147f), CornerRadius(unit * .014f))
+                    drawRoundRect(palette.ink,
+                        slot + Offset(unit * .015f, unit * .013f), Size(unit * .035f, length),
+                        CornerRadius(unit * .008f))
                 }
-                2 -> {
-                    rotate(-32f) {
-                        for (band in 0..8) {
-                            val height = side * (.31f + (band % 4) * .105f)
-                            val width = side * .055f
-                            drawRoundRect(pen.copy(alpha = .28f + band * .06f),
-                                Offset(side * (.15f + band * .085f), (side - height) / 2f),
-                                Size(width, height), CornerRadius(width / 2))
-                        }
-                    }
-                }
-                else -> {
-                    val orbit = Offset(side * .32f, side * .67f)
-                    for (ring in 0..8) {
-                        val radius = side * (.11f + ring * .061f)
-                        drawArc(pen.copy(alpha = .80f - ring * .06f), -130f + ring * 7f, 245f, false,
-                            Offset(orbit.x - radius, orbit.y - radius), Size(radius * 2, radius * 2),
-                            style = Stroke(side * .012f, cap = StrokeCap.Round))
-                    }
-                }
-            }
-            if (side >= 96.dp.toPx()) texture.forEach { dot ->
-                drawCircle(pen.copy(alpha = .16f), side * .0016f, Offset(dot.x * side, dot.y * side))
             }
         }
     })

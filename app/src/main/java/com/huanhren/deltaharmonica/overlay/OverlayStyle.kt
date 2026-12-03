@@ -6,6 +6,7 @@ import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.LayerDrawable
 import android.graphics.drawable.RippleDrawable
 import android.graphics.drawable.StateListDrawable
 import android.os.Build
@@ -46,6 +47,7 @@ internal class OverlayStyle(val context: Context, appearance: StudioAppearance) 
     val foreground get() = ink
     val secondaryForeground get() = muted
     val accent = accentColor.toArgb()
+    val divider = lerp(surface, Color(ink), .17f).toArgb()
     val track = lerp(canvas, accentColor, if (dark) .21f else .16f).toArgb()
     private val tint = lerp(surface, accentColor, if (dark) .26f else .16f).toArgb()
     private val onAccent = (if (dark) tokens.DarkCanvas else Color.White).toArgb()
@@ -61,17 +63,12 @@ internal class OverlayStyle(val context: Context, appearance: StudioAppearance) 
         cornerRadius = dp(radius).toFloat()
     }
 
-    // A View added with WindowManager has no Window to set a local background-blur radius on.
-    // Keep the highlight confined to the panel without dimming or blurring the game window.
+    // An opaque panel keeps text contrast independent of the game beneath the window.
     fun panelBackground(capsule: Boolean = false): GradientDrawable {
-        val radius = if (capsule) 100 else 24
-        if (!effects.glass) return rounded(surface.toArgb(), radius)
-        val highlight = lerp(surface, accentColor, if (dark) .16f else .07f).copy(alpha = .97f)
-        val base = surface.copy(alpha = .98f)
-        return GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(highlight.toArgb(), base.toArgb())).apply {
-            cornerRadius = dp(radius).toFloat()
-            val rim = lerp(surface, if (dark) Color.White else accentColor, if (dark) .26f else .18f)
-            setStroke(dp(1).coerceAtLeast(1), rim.toArgb())
+        val radius = if (capsule) 100 else 16
+        return rounded(surface.toArgb(), radius).apply {
+            val rim = if (effects.glass) lerp(surface, accentColor, .36f).toArgb() else divider
+            setStroke(dp(1).coerceAtLeast(1), rim)
         }
     }
 
@@ -89,6 +86,7 @@ internal class OverlayStyle(val context: Context, appearance: StudioAppearance) 
         stop: Boolean = false,
         capsule: Boolean = false,
         size: Float = 13f,
+        quiet: Boolean = capsule,
         action: () -> Unit,
     ) = Button(context).apply {
         text = label
@@ -109,20 +107,29 @@ internal class OverlayStyle(val context: Context, appearance: StudioAppearance) 
             stop && primary -> stopColor
             primary -> accent
             selected -> tint
+            quiet -> Color.Transparent.toArgb()
             else -> canvas.toArgb()
         }
-        val radius = if (capsule) 100 else 15
+        val radius = if (capsule) 100 else 8
+        val drawSelection = quiet && selected && !primary
+        val selectedBackground = if (drawSelection) {
+            LayerDrawable(arrayOf(rounded(fill, radius), rounded(accent, 2))).apply {
+                setLayerGravity(1, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL)
+                setLayerSize(1, dp(14), deviceDp(2))
+                setLayerInsetBottom(1, dp(3))
+            }
+        } else rounded(fill, radius)
         val disabled = intArrayOf(-android.R.attr.state_enabled)
         setTextColor(ColorStateList(arrayOf(disabled, intArrayOf()), intArrayOf(muted, if (primary) onAccent else ink)))
         backgroundTintList = null
         background = StateListDrawable().apply {
-            addState(disabled, rounded(if (selected) tint else surface.toArgb(), radius))
+            addState(disabled, rounded(if (selected) tint else Color.Transparent.toArgb(), radius))
             addState(intArrayOf(), RippleDrawable(
                 ColorStateList.valueOf((accent and 0x00ffffff) or 0x33000000),
-                rounded(fill, radius), null,
+                selectedBackground, rounded(Color.White.toArgb(), radius),
             ))
         }
-        setPadding(dp(5), dp(2), dp(5), dp(2))
+        setPadding(dp(5), dp(2), dp(5), dp(if (drawSelection) 6 else 2))
         setOnClickListener { action() }
     }
 }

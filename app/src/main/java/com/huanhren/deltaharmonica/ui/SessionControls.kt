@@ -15,6 +15,8 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.progressSemantics
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
@@ -35,6 +37,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.animation.core.animateFloatAsState
@@ -45,6 +48,28 @@ import com.huanhren.deltaharmonica.playback.PlaybackProgress
 import com.huanhren.deltaharmonica.playback.PlaybackStatus
 import com.huanhren.deltaharmonica.ui.theme.*
 import top.yukonga.miuix.kmp.basic.Text
+
+@Composable
+internal fun <T> TransportChoices(
+    options: List<T>, selected: T, label: (T) -> String, onSelect: (T) -> Unit, enabled: Boolean,
+) {
+    val colors = StudioTheme.colorScheme
+    Row(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+        options.forEach { option ->
+            val active = selected == option
+            val tint = if (active) colors.primary else colors.onSurfaceSecondary
+            Box(Modifier.sizeIn(minWidth = Spacing.touchTarget, minHeight = Spacing.touchTarget)
+                .selectable(active, enabled = enabled, role = Role.RadioButton) { onSelect(option) }
+                .padding(horizontal = 7.dp), contentAlignment = Alignment.Center) {
+                Text(label(option), color = tint.copy(alpha = if (enabled || active) 1f else .58f),
+                    style = StudioTypography.labelLarge.copy(fontFeatureSettings = "tnum"),
+                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal)
+                if (active) Box(Modifier.align(Alignment.BottomCenter).width(22.dp).height(2.dp)
+                    .background(colors.primary))
+            }
+        }
+    }
+}
 
 @Composable
 internal fun rememberControlsProgress(): State<PlaybackProgress> {
@@ -96,11 +121,12 @@ internal fun MusicIconButton(
     val reduced = LocalAppearance.current.reducedEffects
     val scale by animateFloatAsState(if (pressed && !reduced) .91f else 1f, tween(MusicMotion.feedback), label = "control press")
     val shape = RoundedCornerShape(if (extent > 56.dp) 24.dp else 14.dp)
-    val ink = if (enabled) foreground else foreground.copy(alpha = .4f)
+    val ink = if (enabled) foreground else StudioTheme.colorScheme.onSurfaceSecondary.copy(alpha = .46f)
+    val fill = if (enabled) background else background.copy(alpha = background.alpha * .14f)
     Box(modifier.size(extent).semantics { contentDescription = description }
         .clip(shape).clickable(interactionSource = interaction, indication = null, enabled = enabled, role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center) {
-        Box(Modifier.fillMaxSize().graphicsLayer { scaleX = scale; scaleY = scale }.background(background, shape),
+        Box(Modifier.fillMaxSize().graphicsLayer { scaleX = scale; scaleY = scale }.background(fill, shape),
             contentAlignment = Alignment.Center) {
             if (animateGlyph && !reduced) {
                 AnimatedContent(icon, transitionSpec = {
@@ -150,15 +176,16 @@ internal fun MiniPlayer(workspace: MidiWorkspace, onOpen: (start: Boolean) -> Un
         active -> R.string.session_pause
         else -> R.string.studio_play
     }
-    Column(modifier.testTag("mini/player").clip(ShapeTokens.card).background(colors.surface)) {
-        Row(Modifier.fillMaxWidth().padding(5.dp), verticalAlignment = Alignment.CenterVertically) {
-            Row(Modifier.weight(1f).clip(RoundedCornerShape(14.dp)).testTag("mini/open")
+    Column(modifier.testTag("mini/player").background(colors.surface)) {
+        MiniTimeline()
+        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.weight(1f).heightIn(min = Spacing.touchTarget).testTag("mini/open")
                 .clickable(role = Role.Button, onClickLabel = stringResource(R.string.session_expand)) { onOpen(false) }
-                .padding(horizontal = 5.dp, vertical = 3.dp),
+                .padding(horizontal = 6.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                MusicArtwork(id, Modifier.size(44.dp), origin = "mini")
+                MusicArtwork(id, Modifier.size(36.dp), 5.dp, "mini")
                 Column(Modifier.weight(1f)) {
-                    Text(workspace.name, Modifier.coverTransition(id, "mini", "title"), style = StudioTypography.titleMedium,
+                    Text(workspace.name, Modifier.coverTransition(id, "mini", "title"), style = StudioTypography.labelLarge,
                         overflow = TextOverflow.Ellipsis, maxLines = 1)
                     SupportingText(stringResource(sessionStatus(progress)), error = progress.phase == PlaybackStatus.FAILED, maxLines = 1)
                 }
@@ -176,12 +203,11 @@ internal fun MiniPlayer(workspace: MidiWorkspace, onOpen: (start: Boolean) -> Un
                     Modifier.testTag("mini/stop"), foreground = colors.onErrorContainer, background = colors.errorContainer)
             }
         }
-        MiniTimeline()
     }
 }
 
 @Composable
 private fun MiniTimeline() {
     val progress by PlaybackPreparation.progress.collectAsStateWithLifecycle()
-    SessionProgressLine(sessionFraction(progress), Modifier.padding(horizontal = 10.dp).padding(bottom = 5.dp), 2.dp)
+    SessionProgressLine(sessionFraction(progress), thickness = 2.dp)
 }

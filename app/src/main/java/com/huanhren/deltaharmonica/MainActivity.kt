@@ -9,7 +9,7 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.graphics.toArgb
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -31,14 +31,14 @@ class MainActivity : ComponentActivity() {
         setContent {
             val appearance by app.preferences.appearance.collectAsStateWithLifecycle()
             val dark = appearance.theme.forcedDark ?: isSystemInDarkTheme()
-            SideEffect {
+            LaunchedEffect(dark) {
                 val transparent = android.graphics.Color.TRANSPARENT
                 val style = if (dark) SystemBarStyle.dark(transparent) else SystemBarStyle.light(transparent, transparent)
                 enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
             }
             DeltaTheme(appearance) {
                 val canvas = StudioTheme.colorScheme.background.toArgb()
-                SideEffect { window.setBackgroundDrawable(ColorDrawable(canvas)) }
+                LaunchedEffect(canvas) { window.setBackgroundDrawable(ColorDrawable(canvas)) }
                 AppNavigation(model, this)
             }
         }
