@@ -2,6 +2,7 @@ package com.huanhren.deltaharmonica.input
 
 import android.os.SystemClock
 import android.system.Os
+import android.util.Log
 import android.view.InputDevice
 import android.view.InputEvent
 import android.view.MotionEvent
@@ -21,6 +22,8 @@ import java.util.concurrent.locks.LockSupport
 
 /** Privileged process entry point. Reads commands while one worker owns the active touches. */
 object RootTouchMain {
+    private const val TOUCH_TRACE_TAG = "DeltaRootTouch"
+
     @JvmStatic
     fun main(args: Array<String>) {
         check(Os.getuid() == 0)
@@ -32,6 +35,9 @@ object RootTouchMain {
             sessionId, SystemClock::uptimeMillis, System.`in`.bufferedReader(), System.out,
             RootMotionInjector(targetUid)::emit,
             terminate = { android.os.Process.killProcess(android.os.Process.myPid()) },
+            traceLogger = if (Log.isLoggable(TOUCH_TRACE_TAG, Log.DEBUG)) {
+                { message -> Log.d(TOUCH_TRACE_TAG, message) }
+            } else null,
         ).run(identity, args.getOrNull(2) == "volume")
     }
 }
@@ -44,6 +50,7 @@ internal class RootHelperSession(
     private val inject: (RootTouchKind, Int, Map<Int, RootStroke>, Long, Long) -> Boolean,
     private val terminate: () -> Unit,
     private val watchdog: RootDispatcherWatchdog = RootDispatcherWatchdog(now, sessionId = sessionId),
+    traceLogger: ((String) -> Unit)? = null,
 ) {
     private val dispatcherId = UUID.randomUUID().toString()
     private val work = ArrayBlockingQueue<Runnable>(1)
@@ -57,6 +64,23 @@ internal class RootHelperSession(
     private val paused = AtomicBoolean()
     private val currentSequence = AtomicLong()
     private val currentOperation = AtomicLong()
+    private val trace = traceLogger?.let { log ->
+        object : RootDispatchTrace {
+            private var event = 0L
+
+            override fun begin(attempt: RootDispatchAttempt) {
+                event++
+                log("session=$sessionId dispatcher=$dispatcherId op=${currentOperation.get()} event=$event " +
+                    "pointer=${attempt.pointerId} target=${attempt.target} action=${attempt.action} " +
+                    "plannedMs=${attempt.plannedAtMs} dispatchMs=${attempt.dispatchedAtMs}")
+            }
+
+            override fun end(evidence: RootDispatchEvidence, returnedAtMs: Long) {
+                log("session=$sessionId dispatcher=$dispatcherId op=${currentOperation.get()} event=$event " +
+                    "result=$evidence returnedMs=$returnedAtMs")
+            }
+        }
+    }
     private val volumeMonitor = AtomicReference<RootVolumeKeyMonitor?>()
     @Volatile private var volumeSetup: Thread? = null
     private var lastOperation = 0L
@@ -332,6 +356,7 @@ internal class RootHelperSession(
             maxDownLatenessMs = maxDownLatenessMs,
             sequential = scheduledStartMs != null,
             settlingSlackMs = ROOT_STROKE_DISPATCH_MARGIN_MS,
+            trace = trace,
             emit = ::emit,
         )
         if (outcome.status != "UNCONFIRMED" && watchdog.releasesConfirmed()) return outcome

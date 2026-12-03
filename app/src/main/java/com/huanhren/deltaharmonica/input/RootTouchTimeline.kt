@@ -25,6 +25,21 @@ internal data class RootTouchOutcome(
     val completed get() = status == "OK"
 }
 
+internal enum class RootDispatchEvidence { DISPATCHER_ACCEPTED, REJECTED, SUPPRESSED, UNKNOWN }
+
+internal data class RootDispatchAttempt(
+    val action: RootTouchKind,
+    val pointerId: Int,
+    val target: RootInputTarget?,
+    val plannedAtMs: Long?,
+    val dispatchedAtMs: Long,
+)
+
+internal interface RootDispatchTrace {
+    fun begin(attempt: RootDispatchAttempt)
+    fun end(evidence: RootDispatchEvidence, returnedAtMs: Long)
+}
+
 /** Each stroke keeps its own deadline based on the timestamp of its actual DOWN. */
 internal object RootTouchTimeline {
     fun play(
@@ -35,6 +50,7 @@ internal object RootTouchTimeline {
         maxDownLatenessMs: Long = Long.MAX_VALUE,
         sequential: Boolean = false,
         settlingSlackMs: Long = 0L,
+        trace: RootDispatchTrace? = null,
         emit: (RootTouchKind, Int, Map<Int, RootStroke>, Long, Long) -> Boolean,
     ): RootTouchOutcome {
         val typed = strokes.any { it.target != null }
@@ -51,9 +67,34 @@ internal object RootTouchTimeline {
         var noteUp: Long? = null
         var nextClearDown = start
 
+        fun dispatch(kind: RootTouchKind, id: Int, time: Long): Boolean {
+            if (trace == null) return emit(kind, id, active, downTime, time)
+            val stroke = strokes[id]
+            val planned = when (kind) {
+                RootTouchKind.DOWN -> start + stroke.startMs
+                RootTouchKind.UP -> start + stroke.endMs
+                RootTouchKind.CANCEL -> null
+            }
+            trace.begin(RootDispatchAttempt(kind, id, stroke.target, planned, time))
+            var evidence = RootDispatchEvidence.UNKNOWN
+            try {
+                return emit(kind, id, active, downTime, time).also {
+                    if (it) evidence = RootDispatchEvidence.DISPATCHER_ACCEPTED
+                }
+            } catch (denied: RootDispatchDenied) {
+                evidence = RootDispatchEvidence.REJECTED
+                throw denied
+            } catch (suppressed: RootDispatchSuppressed) {
+                evidence = RootDispatchEvidence.SUPPRESSED
+                throw suppressed
+            } finally {
+                trace.end(evidence, now())
+            }
+        }
+
         fun up(id: Int, time: Long) {
             pendingUp = id
-            check(emit(RootTouchKind.UP, id, active, downTime, time))
+            check(dispatch(RootTouchKind.UP, id, time))
             pendingUp = null
             if (id == note) noteUp = time
             active.remove(id)
@@ -86,7 +127,7 @@ internal object RootTouchTimeline {
 
         fun release(status: String): RootTouchOutcome {
             val cancelled = active.isEmpty() || runCatching {
-                emit(RootTouchKind.CANCEL, active.keys.first(), active, downTime, now())
+                dispatch(RootTouchKind.CANCEL, active.keys.first(), now())
             }.getOrDefault(false)
             if (!cancelled) return RootTouchOutcome("UNCONFIRMED", noteDown, noteUp, active.keys.toSet())
             active.clear()
@@ -131,7 +172,7 @@ internal object RootTouchTimeline {
                     active[id] = stroke
                     deadlines[id] = time + stroke.durationMs
                     try {
-                        check(emit(RootTouchKind.DOWN, id, active, downTime, time))
+                        check(dispatch(RootTouchKind.DOWN, id, time))
                     } catch (e: RootDispatchDenied) {
                         active.remove(id)
                         deadlines.remove(id)
