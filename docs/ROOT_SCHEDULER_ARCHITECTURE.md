@@ -41,3 +41,9 @@ STOP 与传输中断进入监督器控制路径。监督器拒绝后续 DOWN，�
 2. 用模拟时钟调用生产执行循环，导出计划、派发和确认时间，运行样本和固定种子压力用例。
 3. 在 Helper、通道和释放日志的边界验证 STOP、PAUSE、RESUME 与 CLEANUP 的失败路径。
 4. 运行 JVM、隔离模拟器、Lint、依赖解析与 Debug、Release 构建，核对正式签名证书。
+
+## rc.2 诊断和恢复补充
+
+独立恢复快照要求 Dispatcher 已启用、未冻结、队列空闲且无相关触点。若服务不可用或状态字段缺失，释放守卫保留。探针还会在相邻样本重新核对旧 Helper 的 PID 和启动时刻。
+
+Helper 在启用 Android `DeltaRootTouch` DEBUG 日志时记录触点尝试。BEGIN 和结果记录以 Session、Dispatcher、操作和事件 ID 关联，并区分计划、事件和返回时刻。原生调用结果不明时保留 UNKNOWN；Dispatcher 受理可与窗口消费记录、游戏发声分别对照。[恢复](RC2_RECOVERY_REPORT.md) · [Root 输入](RC2_ROOT_INPUT_REPORT.md)
