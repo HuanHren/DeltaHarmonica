@@ -13,23 +13,34 @@ internal object RootSequencePlanner {
     ): List<RootSequenceStep> {
         val timing = requireNotNull(plan.rootTiming)
         require(plan.fatalErrors.isEmpty() && plan.events.isNotEmpty())
+        var previous: RootSequenceStep? = null
         return plan.events.mapIndexed { index, item ->
             if (index % 1024 == 0) checkActive()
             val note = requireNotNull(points[item.event.noteKeyId]) { "音键校准缺失" }
-            val controls = buildList<ScreenPoint> {
-                if (item.regionSwitch) add(requireNotNull(points["REGION_${item.event.pitchRegion.name}"]) { "音区校准缺失" })
-                if (item.semitoneSwitch) add(requireNotNull(points["SEMITONE_TOGGLE"]) { "半音校准缺失" })
+            val key = item.noteKeyIndex ?: item.event.noteKeyId.removePrefix("NOTE_").toIntOrNull()?.minus(1)
+            val strokes = buildList {
+                fun control(id: String, target: RootInputTarget) {
+                    val point = requireNotNull(points[id]) { "$id 校准缺失" }
+                    add(RootStroke(point.x, point.y, size * timing.controlSlotMs, timing.controlHoldMs,
+                        target, lastIndex.takeIf { it >= 0 }))
+                }
+                if (item.regionSwitch) control("REGION_${item.event.pitchRegion.name}",
+                    RootInputTarget.region(item.event.pitchRegion))
+                if (item.semitoneSwitch) control("SEMITONE_TOGGLE", RootInputTarget.SEMITONE)
+                add(RootStroke(note.x, note.y, size * timing.controlSlotMs, item.predictedEndMs - item.predictedStartMs,
+                    RootInputTarget.note(requireNotNull(key) { "音键槽位缺失" }), lastIndex.takeIf { it >= 0 }))
             }
-            require((controls + note).toSet().size == controls.size + 1) { "控制点和音键重合" }
-            val setup = controls.size * timing.controlSlotMs
-            val strokes = controls.mapIndexed { controlIndex, point ->
-                RootStroke(point.x, point.y, controlIndex * timing.controlSlotMs, timing.controlHoldMs)
-            } + RootStroke(note.x, note.y, setup, item.predictedEndMs - item.predictedStartMs)
+            val setup = strokes.last().startMs
             val gap = if (index == 0) 0L else timing.gapBeforeControls(
                 plan.events[index - 1].event.noteKeyId == item.event.noteKeyId,
-                setup - controls.size * ROOT_STROKE_DISPATCH_MARGIN_MS,
+                setup - strokes.lastIndex * ROOT_STROKE_DISPATCH_MARGIN_MS,
             )
-            RootSequenceStep(item.predictedStartMs, strokes, gap, timing.maxDownLatenessMs)
+            RootSequenceStep(item.predictedStartMs, strokes, gap, timing.maxDownLatenessMs, item.sourceIndex).also {
+                require(RootInputConstraints.accepts(strokes) && RootInputConstraints.follows(it, previous)) {
+                    "Root 触控时间线冲突（音符 ${item.sourceIndex + 1}）"
+                }
+                previous = it
+            }
         }
     }
 }

@@ -93,7 +93,7 @@ internal class RootRecoveryProbe(
                 touches { print }
                 /^[[:space:]]+CursorStatesByDisplay:/ { touches = 0; next }
                 /^[[:space:]]*Connections:/ { print }
-                !touches && /^[[:space:]]+(PendingEvent|InboundQueue|CommandQueue|OutboundQueue|WaitQueue):/ { print }
+                !touches && /^[[:space:]]+(DispatchEnabled|DispatchFrozen|PendingEvent|InboundQueue|CommandQueue|OutboundQueue|WaitQueue):/ { print }
                 END { if (live && !touches) print "DELTA_SNAPSHOT_END" }
             '
         """.trimIndent()
@@ -107,7 +107,11 @@ internal fun dispatcherIsQuiescent(output: String): Boolean {
     ) return false
     val connections = lines.singleOrNull { it.startsWith("Connections:") }
     if (connections != "Connections:" && connections != "Connections: <none>") return false
-    for (entry in listOf("PendingEvent: <none>", "InboundQueue: <empty>", "CommandQueue: <empty>")) {
+    val required = listOf(
+        "DispatchEnabled: true", "DispatchFrozen: false", "PendingEvent: <none>",
+        "InboundQueue: <empty>", "CommandQueue: <empty>",
+    )
+    for (entry in required) {
         if (lines.filter { it.startsWith(entry.substringBefore(' ')) } != listOf(entry)) return false
     }
     if (lines.any {

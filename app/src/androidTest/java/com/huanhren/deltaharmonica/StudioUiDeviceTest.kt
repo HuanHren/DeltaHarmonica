@@ -138,6 +138,9 @@ class StudioUiDeviceTest {
             } else {
                 onActivity { onBackPressedDispatcher.onBackPressed() }
             }
+            compose.waitUntil(6_000) {
+                compose.onAllNodesWithTag("studio/settings/page/$category").fetchSemanticsNodes().isEmpty()
+            }
             compose.waitForTag("studio/settings-scroll", displayed = true)
             tab("settings").assertIsSelected()
         }
@@ -654,7 +657,9 @@ class StudioUiDeviceTest {
     }
 
     private fun openSettingsCategory(category: String) {
-        compose.onNodeWithTag("studio/settings/category/$category").performScrollTo().performClick()
+        val categoryRow = compose.waitForTag("studio/settings/category/$category")
+        if (!categoryRow.isDisplayed()) categoryRow.performScrollTo()
+        categoryRow.assertIsDisplayed().performClick()
         compose.waitForTag("studio/settings/page/$category", displayed = true)
     }
 

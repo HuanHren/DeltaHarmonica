@@ -7,11 +7,35 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class RootDispatcherWatchdogTest {
+    @Test fun returningFromAnOperationDoesNotDiscardAConfirmedDown() {
+        val watchdog = RootDispatcherWatchdog({ 1L })
+        assertTrue(watchdog.start(1))
+        watchdog.beginNative(RootTouchKind.DOWN, 0, setOf(0))
+        assertTrue(watchdog.endNative(RootTouchKind.DOWN, 0, accepted = true, denied = false))
+        assertTrue(watchdog.finish(1))
+        assertFalse(watchdog.canConfirmRelease())
+        assertFalse(watchdog.start(2))
+    }
+
+    @Test fun ambiguousUpCannotBeTreatedAsAnAcknowledgedRelease() {
+        val watchdog = RootDispatcherWatchdog({ 1L })
+        assertTrue(watchdog.start(1))
+        watchdog.beginNative(RootTouchKind.DOWN, 0, setOf(0))
+        watchdog.endNative(RootTouchKind.DOWN, 0, accepted = true, denied = false)
+        watchdog.beginNative(RootTouchKind.UP, 0, setOf(0))
+        watchdog.endNative(RootTouchKind.UP, 0, accepted = false, denied = false)
+        assertTrue(watchdog.finish(1))
+        assertFalse(watchdog.canConfirmRelease())
+        assertFalse(watchdog.start(2))
+    }
+
     @Test fun nativeCallExpiresIndependentlyWithItsPossiblePointers() {
         var now = 100L
         val watchdog = RootDispatcherWatchdog({ now }, nativeBudgetMs = 100, stopBudgetMs = 20)
         assertTrue(watchdog.start(1))
-        watchdog.beginNative(RootTouchKind.DOWN, setOf(0, 2))
+        watchdog.beginNative(RootTouchKind.DOWN, 0, setOf(0))
+        watchdog.endNative(RootTouchKind.DOWN, 0, accepted = true, denied = false)
+        watchdog.beginNative(RootTouchKind.DOWN, 2, setOf(0, 2))
         now = 199
         assertNull(watchdog.fault(workerAlive = true))
         now = 200
@@ -26,7 +50,7 @@ class RootDispatcherWatchdogTest {
         var now = 0L
         val watchdog = RootDispatcherWatchdog({ now }, nativeBudgetMs = 100, stopBudgetMs = 20)
         assertTrue(watchdog.start(7))
-        watchdog.beginNative(RootTouchKind.DOWN, setOf(0))
+        watchdog.beginNative(RootTouchKind.DOWN, 0, setOf(0))
         watchdog.endNative(RootTouchKind.DOWN, 0, accepted = true, denied = false)
         watchdog.requestStop(InterruptedException())
         now = 19
@@ -42,11 +66,11 @@ class RootDispatcherWatchdogTest {
         var now = 0L
         val watchdog = RootDispatcherWatchdog({ now }, nativeBudgetMs = 100, stopBudgetMs = 20)
         assertTrue(watchdog.start(7))
-        watchdog.beginNative(RootTouchKind.DOWN, setOf(0))
+        watchdog.beginNative(RootTouchKind.DOWN, 0, setOf(0))
         watchdog.endNative(RootTouchKind.DOWN, 0, accepted = true, denied = false)
         watchdog.requestStop(InterruptedException())
         now = 10
-        watchdog.beginNative(RootTouchKind.CANCEL, setOf(0))
+        watchdog.beginNative(RootTouchKind.CANCEL, 0, setOf(0))
         watchdog.endNative(RootTouchKind.CANCEL, 0, accepted = true, denied = false)
         assertTrue(watchdog.finish(7))
         assertNull(watchdog.fault(workerAlive = true))
@@ -76,7 +100,7 @@ class RootDispatcherWatchdogTest {
         val watchdog = RootDispatcherWatchdog({ 0L })
         assertTrue(watchdog.canConfirmRelease())
         assertTrue(watchdog.start(1))
-        watchdog.beginNative(RootTouchKind.DOWN, setOf(0))
+        watchdog.beginNative(RootTouchKind.DOWN, 0, setOf(0))
         watchdog.endTransport()
         assertFalse(watchdog.canConfirmRelease())
         assertEquals(RootDispatcherFailure(1, RootDispatcherFault.WORKER_FAILED, setOf(0)),

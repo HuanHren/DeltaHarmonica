@@ -10,13 +10,18 @@ internal data class RootSequenceStep(
     val strokes: List<RootStroke>,
     val minGapMs: Long = 0,
     val maxLatenessMs: Long = 40,
+    val sourceIndex: Int? = null,
 ) {
     init {
         require(noteAtMs >= 0)
         require(strokes.size in 1..3)
         require(strokes.last().startMs <= noteAtMs)
         require(minGapMs in 0..500 && maxLatenessMs in 1..500)
+        require(sourceIndex == null || sourceIndex >= 0)
     }
+
+    val firstDownAtMs: Long get() = noteAtMs - strokes.last().startMs
+    val releaseAtMs: Long get() = firstDownAtMs + strokes.maxOf { it.endMs }
 }
 
 internal data class RootSequenceOutcome(val status: String, val completed: Int) {
@@ -51,11 +56,11 @@ internal object RootSequenceTimeline {
         var completed = 0
         var releasedAt: Long? = null
         var previousPlannedUp = 0L
-        val maxShift = ((steps.last().noteAtMs + steps.last().strokes.last().durationMs) / 50L)
+        val maxShift = (steps.last().releaseAtMs / 50L)
             .coerceIn(ROOT_RECOVERY_WINDOW_MS, ROOT_MAX_TIMELINE_SHIFT_MS)
         for ((index, step) in steps.withIndex()) {
             val lead = step.strokes.last().startMs
-            val plannedFirstDown = step.noteAtMs - lead
+            val plannedFirstDown = step.firstDownAtMs
             // Reclaim phase delay only from a rest left after mandatory touch spacing.
             val rest = (plannedFirstDown - previousPlannedUp - step.minGapMs - ROOT_STROKE_DISPATCH_MARGIN_MS)
                 .coerceAtLeast(0L)
@@ -100,7 +105,7 @@ internal object RootSequenceTimeline {
             onNote(index, outcome)
             if (!outcome.completed) return RootSequenceOutcome(outcome.status, completed)
             completed++
-            previousPlannedUp = step.noteAtMs + hold
+            previousPlannedUp = step.releaseAtMs
             val noteDelay = checkNotNull(down) - (plannedStart + lead)
             if (noteDelay > step.maxLatenessMs) {
                 // Preserve the phase after a recoverable stall instead of replaying stale events.

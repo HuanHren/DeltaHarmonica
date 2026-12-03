@@ -184,7 +184,7 @@ try {
         }
         $classes = @('IsolatedStorageDeviceTest','DocumentTransferDeviceTest','ImportLifecycleDeviceTest','MidiImportDeviceTest','WorkspaceProtectionDeviceTest','StageOneDeviceTest#rtlCanvasKeepsPhysicalScreenCoordinates','StageOneDeviceTest#dragSaveRecreateAndReload','ProductUiDeviceTest','StudioUiDeviceTest','OnlineLibraryUiDeviceTest')
         $expectedCount = 33
-        $rootTestCount = 5
+        $rootTestCount = 8
         $liveArguments = @()
         if ($LiveOnlineLibrary) {
             $classes += 'OnlineLibraryLiveDeviceSmokeTest'

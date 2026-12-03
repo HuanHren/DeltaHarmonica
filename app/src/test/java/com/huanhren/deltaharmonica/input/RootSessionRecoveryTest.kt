@@ -249,6 +249,35 @@ class RootSessionRecoveryTest {
         f.assertIdle()
     }
 
+    @Test fun cancellationDuringRecoveryKeepsTheJournalAndAllowsAProvenRetry() = runBlocking {
+        val f = Fixture()
+        f.backend.checkAccess()
+        val old = requireNotNull(f.backend.openTouch(1000))
+        f.dispatcherTimesOut = true
+        f.latest.finish()
+        assertEquals(RootCleanup.NO_ACK, f.backend.closeTouch(old))
+        val record = requireNotNull(f.journal.record)
+        val gate = CompletableDeferred<Unit>()
+        f.probeGate = gate
+        val attempt = async { f.backend.recover() }
+        withTimeout(2_000) { f.backend.sessionState.first { it.phase == RootSessionPhase.RECOVERING } }
+        assertNull(f.backend.openTouch(1000))
+        attempt.cancelAndJoin()
+        assertEquals(record, f.journal.record)
+        assertEquals(RootRecoveryResult.INTERRUPTED, f.backend.sessionState.value.recoveryResult)
+
+        gate.complete(Unit)
+        f.dispatcherTimesOut = false
+        assertTrue(f.backend.recover().available)
+        val fresh = requireNotNull(f.backend.openTouch(1000))
+        assertNotEquals(old.dispatcherId, fresh.dispatcherId)
+        assertEquals(TapResult.Completed, fresh.play(gesture))
+        assertEquals(RootCleanup.ACKNOWLEDGED, f.backend.closeTouch(fresh))
+        f.awaitResources(old)
+        f.awaitResources(fresh)
+        f.assertIdle()
+    }
+
     @Test fun aTerminalReleaseClosesTheLeaseEvenWithoutTheCallerFinally() = runBlocking {
         val f = Fixture()
         f.backend.checkAccess()

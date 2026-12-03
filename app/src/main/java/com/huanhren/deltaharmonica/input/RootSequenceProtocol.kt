@@ -12,13 +12,13 @@ internal enum class RootDispatcherFault {
 
 /** Private, versioned text framing shared by the app and the helper from the same APK. */
 internal object RootSequenceProtocol {
-    const val VERSION = 4
+    const val VERSION = 5
     const val MAX_NOTES = 100_000
     const val CHUNK_SIZE = 32
     const val BUFFER_SIZE = 256
     const val ACK_TIMEOUT_MS = 1_200L
-    private const val MAX_STROKES_TEXT = 200
-    private const val MAX_STEP_TEXT = MAX_STROKES_TEXT + 72
+    private const val MAX_STROKES_TEXT = 224
+    private const val MAX_STEP_TEXT = MAX_STROKES_TEXT + 84
 
     fun validSessionId(sessionId: String): Boolean =
         runCatching { UUID.fromString(sessionId).toString() == sessionId }.getOrDefault(false)
@@ -51,19 +51,27 @@ internal object RootSequenceProtocol {
             .getOrNull(19)?.toLongOrNull()?.takeIf { it > 0 } ?: return null
         return RootHelperIdentity(pid, startTicks)
     }
-    fun encode(step: RootSequenceStep): String =
-        "${step.noteAtMs},${step.minGapMs},${step.maxLatenessMs}|${encodeStrokes(step.strokes)}"
+    fun encode(step: RootSequenceStep): String = buildString {
+        append("${step.noteAtMs},${step.minGapMs},${step.maxLatenessMs}")
+        step.sourceIndex?.let { append(",$it") }
+        append('|').append(encodeStrokes(step.strokes))
+    }
 
     fun encodeStrokes(strokes: List<RootStroke>): String = strokes.joinToString(";") {
-        "${it.x},${it.y},${it.startMs},${it.durationMs}"
+        val coordinates = "${it.x},${it.y},${it.startMs},${it.durationMs}"
+        val target = it.target
+        if (target == null) coordinates else "$coordinates,${target.wireId},${it.afterReleaseOf ?: -1}"
     }
 
     fun decodeStrokes(text: String, sequence: Boolean = false): List<RootStroke>? = runCatching {
         require(text.length <= MAX_STROKES_TEXT)
         text.split(';', limit = 4).map { stroke ->
-            val values = stroke.split(',', limit = 5)
-            require(values.size == 4)
-            RootStroke(values[0].toFloat(), values[1].toFloat(), values[2].toLong(), values[3].toLong()).also {
+            val values = stroke.split(',', limit = 7)
+            require(values.size == 4 || (sequence && values.size == 6))
+            val target = values.getOrNull(4)?.let { requireNotNull(RootInputTarget.fromWire(it.toInt())) }
+            val predecessor = values.getOrNull(5)?.toInt()?.takeUnless { it == -1 }
+            RootStroke(values[0].toFloat(), values[1].toFloat(), values[2].toLong(), values[3].toLong(),
+                target, predecessor).also {
                 require(it.x.isFinite() && it.y.isFinite() && it.x >= 0 && it.y >= 0)
                 require(it.startMs in 0..MAX_GESTURE_DURATION_MS && it.durationMs in 1..MAX_GESTURE_DURATION_MS)
                 require(sequence || it.startMs <= MAX_GESTURE_DURATION_MS - it.durationMs)
@@ -75,24 +83,26 @@ internal object RootSequenceProtocol {
         require(text.length <= CHUNK_SIZE * (MAX_STEP_TEXT + 1))
         text.split('~', limit = CHUNK_SIZE + 1).also { require(it.size <= CHUNK_SIZE) }.map {
             val parts = it.split('|', limit = 2)
-            val fields = parts[0].split(',', limit = 4)
-            require(fields.size == 3)
+            val fields = parts[0].split(',', limit = 5)
+            require(fields.size in 3..4)
             val at = fields[0].toLong()
             val gap = fields[1].toLong()
             val lateness = fields[2].toLong()
             require(at in 0..Long.MAX_VALUE / 4)
             val strokes = checkNotNull(decodeStrokes(parts[1], sequence = true))
-            require(strokes.first().startMs == 0L)
-            require(strokes.zipWithNext().all { (previous, next) ->
-                previous.startMs + previous.durationMs <= next.startMs
-            })
-            RootSequenceStep(at, strokes, gap, lateness)
+            if (strokes.any { it.target != null }) {
+                require(RootInputConstraints.accepts(strokes))
+            } else {
+                require(fields.size == 3 && strokes.first().startMs == 0L)
+                require(strokes.zipWithNext().all { (previous, next) -> previous.endMs <= next.startMs })
+            }
+            RootSequenceStep(at, strokes, gap, lateness, fields.getOrNull(3)?.toInt())
         }
     }.getOrNull()
 }
 
 /** Commit transfers a complete index-ordered timeline to one worker without copying it. */
-internal class RootSequenceUpload(private val expected: Int) {
+internal class RootSequenceUpload(private val expected: Int, private val requireTyped: Boolean = false) {
     init { require(expected in 1..RootSequenceProtocol.MAX_NOTES) }
 
     private var steps: ArrayList<RootSequenceStep>? = ArrayList()
@@ -103,10 +113,14 @@ internal class RootSequenceUpload(private val expected: Int) {
         if (first != current.size) return false
         val chunk = RootSequenceProtocol.decodeChunk(payload) ?: return false
         if (chunk.size > expected - current.size) return false
-        var last = current.lastOrNull()?.noteAtMs ?: 0
+        var previous = current.lastOrNull()
         for (step in chunk) {
-            if (step.noteAtMs < last) return false
-            last = step.noteAtMs
+            val typed = step.strokes.last().target != null
+            if (requireTyped && (!typed || step.sourceIndex == null)) return false
+            if (previous != null && (previous.strokes.last().target != null) != typed) return false
+            if (typed && !RootInputConstraints.follows(step, previous)) return false
+            if (!typed && step.noteAtMs < (previous?.noteAtMs ?: 0)) return false
+            previous = step
         }
         current.addAll(chunk)
         return true

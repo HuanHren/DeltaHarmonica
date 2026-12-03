@@ -45,6 +45,21 @@ class RootRecoveryProbeTest {
         }
     }
 
+    @Test fun disabledFrozenOrMissingDispatcherStateCannotConfirmRecovery() = runTest {
+        val unavailable = listOf(
+            idle.replace("DispatchEnabled: true", "DispatchEnabled: false"),
+            idle.replace("DispatchFrozen: false", "DispatchFrozen: true"),
+            idle.replace("DispatchFrozen: false", ""),
+            idle.replace("DispatchEnabled: true", "DispatchEnabled: true\nDispatchEnabled: false"),
+        )
+        for (dump in unavailable) {
+            val probe = RootRecoveryProbe(RootCommandRunner { command, _ ->
+                RootCommandResult.Success(if (command.contains("/proc/77/stat")) "DELTA_GONE 77" else dump)
+            })
+            assertEquals(dump, RootRecoveryResult.DISPATCHER_UNCONFIRMED, probe.verify(record))
+        }
+    }
+
     @Test fun legacyMarkerNeedsPositiveHelperInventoryAndIdleDispatcher() = runTest {
         var inventory = "DELTA_PRESENT"
         val probe = RootRecoveryProbe(RootCommandRunner { command, _ ->
@@ -76,6 +91,8 @@ class RootRecoveryProbeTest {
     companion object {
         val idle = """
             Input Dispatcher State:
+              DispatchEnabled: true
+              DispatchFrozen: false
               TouchStatesByDisplay: <no displays touched>
               CursorStatesByDisplay: <no displays touched by cursor>
             Connections:
