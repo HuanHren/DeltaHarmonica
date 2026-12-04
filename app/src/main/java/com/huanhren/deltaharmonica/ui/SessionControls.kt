@@ -1,12 +1,8 @@
 package com.huanhren.deltaharmonica.ui
 
 import androidx.annotation.StringRes
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
-import androidx.compose.animation.togetherWith
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -29,6 +25,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
@@ -119,7 +116,8 @@ internal fun MusicIconButton(
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val reduced = LocalAppearance.current.reducedEffects
-    val scale by animateFloatAsState(if (pressed && !reduced) .91f else 1f, tween(MusicMotion.feedback), label = "control press")
+    val scale by animateFloatAsState(if (pressed && !reduced) .95f else 1f,
+        if (reduced) snap() else tween(MusicMotion.feedback), label = "control press")
     val shape = RoundedCornerShape(if (extent > 56.dp) 24.dp else 14.dp)
     val ink = if (enabled) foreground else StudioTheme.colorScheme.onSurfaceSecondary.copy(alpha = .46f)
     val fill = if (enabled) background else background.copy(alpha = background.alpha * .14f)
@@ -128,29 +126,49 @@ internal fun MusicIconButton(
         contentAlignment = Alignment.Center) {
         Box(Modifier.fillMaxSize().graphicsLayer { scaleX = scale; scaleY = scale }.background(fill, shape),
             contentAlignment = Alignment.Center) {
-            if (animateGlyph && !reduced) {
-                AnimatedContent(icon, transitionSpec = {
-                    (fadeIn(tween(MusicMotion.feedback)) + scaleIn(tween(MusicMotion.feedback), initialScale = .72f))
-                        .togetherWith(fadeOut(tween(95)) + scaleOut(tween(95), targetScale = .72f))
-                }, label = "playback control") { glyph ->
-                    ProductGlyph(glyph, ink, Modifier.size(glyphSize))
-                }
+            if (animateGlyph && (icon == ProductIcon.Play || icon == ProductIcon.Pause)) {
+                PlayPauseGlyph(icon == ProductIcon.Pause, reduced, ink, Modifier.size(glyphSize))
             } else ProductGlyph(icon, ink, Modifier.size(glyphSize))
         }
+    }
+}
+
+private val playLeft = floatArrayOf(.28f, .19f, .49f, .323f, .49f, .677f, .28f, .81f)
+private val playRight = floatArrayOf(.49f, .323f, .77f, .50f, .77f, .50f, .49f, .677f)
+private val pauseLeft = floatArrayOf(.26f, .19f, .42f, .19f, .42f, .81f, .26f, .81f)
+private val pauseRight = floatArrayOf(.58f, .19f, .74f, .19f, .74f, .81f, .58f, .81f)
+
+@Composable
+private fun PlayPauseGlyph(pausedGlyph: Boolean, reducedMotion: Boolean, ink: Color, modifier: Modifier) {
+    val morph = animateFloatAsState(if (pausedGlyph) 1f else 0f,
+        if (reducedMotion) snap() else tween(MusicMotion.transport, easing = FastOutSlowInEasing), label = "play pause shape")
+    val path = remember { Path() }
+    Canvas(modifier) {
+        val fraction = morph.value
+        fun appendContour(from: FloatArray, to: FloatArray) {
+            for (index in from.indices step 2) {
+                val x = (from[index] + (to[index] - from[index]) * fraction) * size.width
+                val y = (from[index + 1] + (to[index + 1] - from[index + 1]) * fraction) * size.height
+                if (index == 0) path.moveTo(x, y) else path.lineTo(x, y)
+            }
+            path.close()
+        }
+        path.rewind()
+        appendContour(playLeft, pauseLeft)
+        appendContour(playRight, pauseRight)
+        drawPath(path, ink)
     }
 }
 
 @Composable
 internal fun SessionProgressLine(fraction: Float, modifier: Modifier = Modifier, thickness: Dp = 4.dp) {
     val colors = StudioTheme.colorScheme
-    val reduced = LocalAppearance.current.reducedEffects
-    val animated = animateFloatAsState(fraction, tween(if (reduced) 0 else MusicMotion.feedback), label = "session progress")
     Canvas(modifier.fillMaxWidth().height(thickness).progressSemantics(fraction)) {
         val radius = size.height / 2f
         val end = (size.width - radius).coerceAtLeast(radius)
         val start = Offset(radius, radius)
         drawLine(colors.onSurface.copy(alpha = .12f), start, Offset(end, radius), size.height, StrokeCap.Round)
-        val progress = animated.value
+        val progress = fraction
         if (progress > 0f) drawLine(colors.primary, start, Offset(radius + (end - radius) * progress, radius), size.height, StrokeCap.Round)
     }
 }
@@ -176,31 +194,35 @@ internal fun MiniPlayer(workspace: MidiWorkspace, onOpen: (start: Boolean) -> Un
         active -> R.string.session_pause
         else -> R.string.studio_play
     }
-    Column(modifier.testTag("mini/player").background(colors.surface)) {
-        MiniTimeline()
-        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Row(Modifier.weight(1f).heightIn(min = Spacing.touchTarget).testTag("mini/open")
-                .clickable(role = Role.Button, onClickLabel = stringResource(R.string.session_expand)) { onOpen(false) }
-                .padding(horizontal = 6.dp, vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                MusicArtwork(id, Modifier.size(36.dp), 5.dp, "mini")
-                Column(Modifier.weight(1f)) {
-                    Text(workspace.name, Modifier.coverTransition(id, "mini", "title"), style = StudioTypography.labelLarge,
-                        overflow = TextOverflow.Ellipsis, maxLines = 1)
-                    SupportingText(stringResource(sessionStatus(progress)), error = progress.phase == PlaybackStatus.FAILED, maxLines = 1)
+    Box(modifier.testTag("mini/player")) {
+        Box(Modifier.coverTransition(id, "mini", "container").matchParentSize()
+            .background(colors.surface, RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp)))
+        Column(Modifier.fillMaxWidth()) {
+            MiniTimeline()
+            Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.weight(1f).heightIn(min = Spacing.touchTarget).testTag("mini/open")
+                    .clickable(role = Role.Button, onClickLabel = stringResource(R.string.session_expand)) { onOpen(false) }
+                    .padding(horizontal = 6.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    MusicArtwork(id, Modifier.size(36.dp), 5.dp, "mini")
+                    Column(Modifier.weight(1f)) {
+                        Text(workspace.name, Modifier.coverTransition(id, "mini", "title"), style = StudioTypography.labelLarge,
+                            overflow = TextOverflow.Ellipsis, maxLines = 1)
+                        SupportingText(stringResource(sessionStatus(progress)), error = progress.phase == PlaybackStatus.FAILED, maxLines = 1)
+                    }
                 }
-            }
-            MusicIconButton(glyph, stringResource(actionLabel), {
-                when {
-                    canCancel -> PlaybackPreparation.stopPlayback()
-                    active || paused -> PlaybackPreparation.togglePause()
-                    else -> onOpen(true)
+                MusicIconButton(glyph, stringResource(actionLabel), {
+                    when {
+                        canCancel -> PlaybackPreparation.stopPlayback()
+                        active || paused -> PlaybackPreparation.togglePause()
+                        else -> onOpen(true)
+                    }
+                }, Modifier.testTag("mini/control"), enabled = paused || canCancel || progress.phase == PlaybackStatus.PLAYING || controls.canStart,
+                    foreground = colors.primary, animateGlyph = true)
+                if (controls.canStop && !canCancel) {
+                    MusicIconButton(ProductIcon.Stop, stringResource(R.string.overlay_stop), { PlaybackPreparation.stopPlayback() },
+                        Modifier.testTag("mini/stop"), foreground = colors.onErrorContainer, background = colors.errorContainer)
                 }
-            }, Modifier.testTag("mini/control"), enabled = paused || canCancel || progress.phase == PlaybackStatus.PLAYING || controls.canStart,
-                foreground = colors.primary, animateGlyph = true)
-            if (controls.canStop && !canCancel) {
-                MusicIconButton(ProductIcon.Stop, stringResource(R.string.overlay_stop), { PlaybackPreparation.stopPlayback() },
-                    Modifier.testTag("mini/stop"), foreground = colors.onErrorContainer, background = colors.errorContainer)
             }
         }
     }

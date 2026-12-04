@@ -3,7 +3,10 @@ package com.huanhren.deltaharmonica.ui
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionScope
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
@@ -20,10 +23,15 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 internal object MusicMotion {
-    const val feedback = 150
+    const val feedback = 130
     const val page = 280
     const val cover = 380
     const val dock = 260
+    const val playerContainer = 360
+    const val transport = 180
+    const val navigation = 210
+    const val navigationReturn = 130L
+    const val navigationExit = 96
 }
 
 private data class CoverPalette(val shadow: Color, val field: Color, val ink: Color)
@@ -42,10 +50,14 @@ internal fun coverAmbient(id: String): Color = palettes[coverIndex(id)].field
 
 @OptIn(ExperimentalSharedTransitionApi::class)
 internal class CoverTransition(
-    val shared: SharedTransitionScope,
-    val visibility: AnimatedVisibilityScope,
-    val destinationOrigin: String,
-)
+    shared: SharedTransitionScope,
+    visibility: AnimatedVisibilityScope,
+    destinationOrigin: String,
+) {
+    val shared = shared
+    val visibility = visibility
+    val destinationOrigin = destinationOrigin
+}
 
 internal val LocalCoverTransition = staticCompositionLocalOf<CoverTransition?> { null }
 
@@ -54,13 +66,36 @@ internal val LocalCoverTransition = staticCompositionLocalOf<CoverTransition?> {
 internal fun Modifier.coverTransition(id: String, origin: String, part: String = "cover"): Modifier {
     val transition = LocalCoverTransition.current ?: return this
     val source = if (origin == "player") transition.destinationOrigin else origin
+    if (part == "container" && source != "mini") return this
     return with(transition.shared) {
         val state = rememberSharedContentState(key = Triple(id, source, part))
-        if (part == "cover") {
-            sharedElement(state, transition.visibility, boundsTransform = { _, _ -> tween(MusicMotion.cover) })
-        } else {
-            sharedBounds(state, transition.visibility, boundsTransform = { _, _ -> tween(MusicMotion.cover) })
+        when (part) {
+            "cover" -> sharedElement(state, transition.visibility,
+                boundsTransform = { _, _ -> tween(MusicMotion.cover, easing = FastOutSlowInEasing) }, zIndexInOverlay = 1f)
+            "container" -> sharedBounds(state, transition.visibility,
+                boundsTransform = { _, _ -> tween(MusicMotion.playerContainer, easing = FastOutSlowInEasing) },
+                renderInOverlayDuringTransition = false)
+            else -> sharedBounds(state, transition.visibility,
+                enter = fadeIn(tween(MusicMotion.feedback, delayMillis = 225)),
+                exit = fadeOut(tween(105)),
+                boundsTransform = { _, _ -> tween(MusicMotion.cover, easing = FastOutSlowInEasing) }, zIndexInOverlay = 1f)
         }
+    }
+}
+
+@Composable
+internal fun Modifier.playerControlsTransition(): Modifier {
+    val transition = LocalCoverTransition.current ?: return this
+    when (transition.destinationOrigin) {
+        "mini", "list", "recent" -> Unit
+        else -> return this
+    }
+    return with(transition.visibility) {
+        animateEnterExit(
+            enter = fadeIn(tween(MusicMotion.feedback, delayMillis = 200)),
+            exit = fadeOut(tween(100)),
+            label = "player controls",
+        )
     }
 }
 
@@ -69,7 +104,7 @@ internal fun MusicArtwork(id: String, modifier: Modifier, corner: Dp = 7.dp, ori
     val palette = palettes[coverIndex(id)]
     val seed = id.hashCode()
     val angle = if (seed and 1 == 0) -18f else 72f
-    val artwork = if (origin == null) modifier else modifier.coverTransition(id, origin)
+    val artwork = if (origin == null) modifier else Modifier.coverTransition(id, origin).then(modifier)
     Box(artwork.clip(RoundedCornerShape(corner)).drawWithCache {
         val unit = size.minDimension
         val plate = Offset((size.width - unit * .75f) / 2f, (size.height - unit * .52f) / 2f)

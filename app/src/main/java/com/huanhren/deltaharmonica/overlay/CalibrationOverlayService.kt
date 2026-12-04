@@ -2,7 +2,7 @@ package com.huanhren.deltaharmonica.overlay
 
 import android.app.Service
 import android.animation.ValueAnimator
-import android.view.animation.DecelerateInterpolator
+import android.view.animation.PathInterpolator
 import android.content.Intent
 import android.content.res.Configuration
 import android.view.ViewConfiguration
@@ -330,7 +330,8 @@ class CalibrationOverlayService : Service() {
         val lp = panelParams ?: return
         val size = gameDisplay ?: return
         cancelGameMotion()
-        if (!animate || app.preferences.appearance.value.reducedEffects || !ValueAnimator.areAnimatorsEnabled()) {
+        if (!animate || app.preferences.appearance.value.reducedEffects || !ValueAnimator.areAnimatorsEnabled() ||
+            (lp.width == width && lp.height == height && lp.x == target.x.roundToInt() && lp.y == target.y.roundToInt())) {
             updatePanelWindow(lp, view, width, height, target)
             return
         }
@@ -339,8 +340,8 @@ class CalibrationOverlayService : Service() {
         val startWidth = lp.width
         val startHeight = lp.height
         gameMotion = ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = 230L
-            interpolator = DecelerateInterpolator(1.65f)
+            duration = if (startWidth == width && startHeight == height) 220L else 260L
+            interpolator = PathInterpolator(.20f, 0f, 0f, 1f)
             addUpdateListener { animation ->
                 val f = animation.animatedValue as Float
                 val w = (startWidth + (width - startWidth) * f).roundToInt()
@@ -376,7 +377,8 @@ class CalibrationOverlayService : Service() {
     }
 
     private fun attachPlayerDrag(view: View, onClick: (() -> Unit)?) {
-        attachPanelDrag(view, onClick, beforeDrag = ::cancelGameMotion, margin = { gamePanel?.screenMargin ?: 0 }) { release ->
+        attachPanelDrag(view, onClick, beforeDrag = ::cancelGameMotion, keepPositionOnCancel = true,
+            margin = { gamePanel?.screenMargin ?: 0 }) { release ->
             val game = gamePanel ?: return@attachPanelDrag
             val size = gameDisplay ?: return@attachPanelDrag
             val lp = panelParams ?: return@attachPanelDrag

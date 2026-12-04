@@ -15,6 +15,9 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
@@ -416,6 +419,8 @@ private fun ExpandablePreferences(
     var expanded by rememberSaveable { mutableStateOf(false) }
     val state = stringResource(if (expanded) R.string.settings_expanded else R.string.settings_collapsed)
     val animate = !LocalAppearance.current.reducedEffects
+    val rotation by animateFloatAsState(if (expanded) 180f else 0f,
+        if (animate) tween(MusicMotion.navigation) else snap(), label = "preference disclosure")
     PreferenceGroup {
         BasicComponent(
             title = stringResource(title),
@@ -425,13 +430,15 @@ private fun ExpandablePreferences(
                 .heightIn(min = Spacing.touchTarget).semantics { stateDescription = state },
             endActions = {
                 ProductGlyph(ProductIcon.Down, StudioTheme.colorScheme.onSurfaceSecondary,
-                    Modifier.size(18.dp).rotate(if (expanded) 180f else 0f))
+                    Modifier.size(18.dp).rotate(rotation))
             },
         )
         AnimatedVisibility(
             expanded,
-            enter = if (animate) expandVertically() + fadeIn() else EnterTransition.None,
-            exit = if (animate) shrinkVertically() + fadeOut() else ExitTransition.None,
+            enter = if (animate) expandVertically(tween(MusicMotion.navigation), expandFrom = Alignment.Top) +
+                fadeIn(tween(MusicMotion.feedback)) else EnterTransition.None,
+            exit = if (animate) shrinkVertically(tween(MusicMotion.navigation), shrinkTowards = Alignment.Top) +
+                fadeOut(tween(MusicMotion.feedback)) else ExitTransition.None,
         ) {
             Column(Modifier.fillMaxWidth(), content = content)
         }

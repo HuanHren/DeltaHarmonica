@@ -1,8 +1,9 @@
 package com.huanhren.deltaharmonica.ui
 
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -47,11 +48,9 @@ internal fun FloatingStudioBar(tabs: List<StudioTab>, selected: StudioTab?, show
     val activeIndex = tabs.indexOf(selected)
     var dragSlot by remember(tabs) { mutableIntStateOf(-1) }
     val indicator = if (dragSlot >= 0) dragSlot else activeIndex
-    val position by animateFloatAsState(indicator.coerceAtLeast(0).toFloat(), if (animate) spring(.83f, 345f) else snap(), label = "studio-tab")
-    val scale by animateFloatAsState(if (dragSlot >= 0) .975f else 1f, if (animate) spring(.76f, 450f) else snap(), label = "studio-drag")
+    val position by animateFloatAsState(indicator.coerceAtLeast(0).toFloat(), if (animate) tween(MusicMotion.navigation) else snap(), label = "studio-tab")
     val deck = androidx.compose.foundation.shape.RoundedCornerShape(18.dp)
     BoxWithConstraints(modifier.testTag("studio/capsule")
-        .graphicsLayer { scaleX = scale; scaleY = scale }
         .shadow(1.dp, deck)
         .studioSurface(deck).clip(deck)
         .pointerInput(tabs, rtl) {
@@ -81,8 +80,10 @@ internal fun FloatingStudioBar(tabs: List<StudioTab>, selected: StudioTab?, show
                 val label = stringResource(tab.labelRes())
                 val interaction = remember { MutableInteractionSource() }
                 val pressed by interaction.collectIsPressedAsState()
-                val pressScale by animateFloatAsState(if (pressed) .90f else 1f, if (animate) spring(.74f, 500f) else snap(), label = "studio-press")
-                val tint = if (index == indicator) palette.primary else palette.onSurfaceSecondary
+                val pressScale by animateFloatAsState(if (pressed && animate) .95f else 1f,
+                    if (animate) tween(MusicMotion.feedback) else snap(), label = "studio-press")
+                val tint by animateColorAsState(if (index == indicator) palette.primary else palette.onSurfaceSecondary,
+                    if (animate) tween(MusicMotion.navigation) else snap(), label = "studio-tab color")
                 Column(Modifier.weight(1f).height(height).testTag("nav/${tab.route}").clip(deck)
                     .selectable(tab == selected, interactionSource = interaction, indication = null,
                         role = Role.Tab, onClick = { select(tab) })

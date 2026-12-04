@@ -24,6 +24,7 @@ import com.huanhren.deltaharmonica.midi.ScriptCodec
 import com.huanhren.deltaharmonica.midi.ScriptEvent
 import com.huanhren.deltaharmonica.model.Region
 import com.huanhren.deltaharmonica.playback.PlaybackProgress
+import com.huanhren.deltaharmonica.playback.PlaybackPreparation
 import com.huanhren.deltaharmonica.playback.PlaybackStatus
 import com.huanhren.deltaharmonica.ui.AppNavigation
 import com.huanhren.deltaharmonica.ui.AppViewModel
@@ -161,6 +162,20 @@ class ProductUiDeviceTest {
         compose.onNodeWithTag("player/collapse").performClick()
         compose.waitForTag("mini/open", displayed = true).assertExists()
         captureStudioFrame(compose, "library-mini-player")
+        val beforeExpand = PlaybackPreparation.progress.value
+        compose.mainClock.autoAdvance = false
+        try {
+            compose.onNodeWithTag("mini/open").performClick()
+            compose.mainClock.advanceTimeBy(144)
+            captureStudioFrame(compose, "mini-player-expanding")
+            compose.onNodeWithTag("player/collapse").performClick()
+            compose.mainClock.advanceTimeBy(480)
+            compose.onNodeWithTag("mini/open").assertIsDisplayed()
+            compose.onNodeWithTag("player/collapse").assertDoesNotExist()
+            assertEquals(beforeExpand, PlaybackPreparation.progress.value)
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
         compose.onNodeWithTag("mini/open").performClick()
         compose.waitForTag("player/current-note")
         instrumentation.runOnMainSync { app.preferences.setTheme(ThemeMode.DARK) }

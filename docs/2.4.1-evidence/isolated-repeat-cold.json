@@ -1,0 +1,13 @@
+{
+  "package": "com.huanhren.deltaharmonica.instrumented",
+  "allMs": [
+    652,
+    669,
+    670,
+    641,
+    644,
+    647,
+    671
+  ],
+  "medianMs": 658
+}

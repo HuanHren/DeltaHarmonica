@@ -1,0 +1,15 @@
+{
+  "phase": "rc03",
+  "device": "Xiaomi 23127PN0CC",
+  "androidApi": 37,
+  "firstMs": 708,
+  "launchMs": [
+    674,
+    656,
+    674,
+    670,
+    687,
+    676
+  ],
+  "medianMs": 674
+}

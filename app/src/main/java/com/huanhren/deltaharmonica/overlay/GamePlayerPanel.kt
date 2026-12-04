@@ -178,13 +178,16 @@ internal class GamePlayerPanel(
         if (page == Page.CONFIRM && next != Page.CONFIRM) cancelOwnedConfirmation()
         if (page == Page.MUSIC && next != Page.MUSIC) musicCenter?.hide()
         if (next == Page.BUBBLE) preflightJob?.cancel()
-        val changeSize = minimized != (next == Page.BUBBLE)
+        val expanding = minimized && next != Page.BUBBLE
         page = next
         localError = null
         render()
-        if (changeSize && style.motion) view.getChildAt(0)?.apply {
-            alpha = .86f
-            animate().alpha(1f).setDuration(140L).start()
+        if (expanding && style.motion) {
+            // The window moves immediately. Reveal the newly available controls within its live bounds.
+            (view.getChildAt(0) as? LinearLayout)?.getChildAt(1)?.apply {
+                alpha = .65f
+                animate().alpha(1f).setDuration(160L).start()
+            }
         }
     }
 

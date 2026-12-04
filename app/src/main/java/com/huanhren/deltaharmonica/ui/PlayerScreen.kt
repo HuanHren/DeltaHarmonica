@@ -6,6 +6,8 @@ import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -42,7 +44,7 @@ import top.yukonga.miuix.kmp.preference.SwitchPreference
 @Composable
 fun PlayerScreen(activity: Activity, state: AppUiState, model: AppViewModel, onLibrary: () -> Unit,
                  onCalibrate: () -> Unit, onOverlay: () -> Unit, onCollapse: () -> Unit = onLibrary,
-                 startRequested: Boolean = false, consumeStartRequest: () -> Unit = {}) {
+                 startRequested: Boolean = false, consumeStartRequest: () -> Boolean = { false }) {
     val workspace = model.midiWorkspace
     val progress by rememberControlsProgress()
     val runtime by PlaybackPreparation.runtimeState.collectAsStateWithLifecycle()
@@ -112,114 +114,120 @@ fun PlayerScreen(activity: Activity, state: AppUiState, model: AppViewModel, onL
         }
     }
     LaunchedEffect(startRequested) {
-        if (startRequested) {
-            consumeStartRequest()
-            performMainAction()
-        }
+        if (startRequested && consumeStartRequest()) performMainAction()
     }
     val colors = StudioTheme.colorScheme
     val id = workspace.songId ?: workspace.name
     val gutters = LocalStudioGutters.current
-    Column(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            MusicIconButton(ProductIcon.Down, stringResource(R.string.session_collapse), onCollapse, Modifier.testTag("player/collapse"))
-            Text(stringResource(R.string.nav_player), Modifier.weight(1f).padding(horizontal = 6.dp),
-                color = colors.onSurface, style = StudioTypography.titleMedium)
-            if (script != null) MusicIconButton(ProductIcon.More, stringResource(R.string.player_more_details),
-                { details = true }, Modifier.testTag("player/details"))
+    Box(Modifier.fillMaxSize()) {
+        if (script != null && LocalCoverTransition.current?.destinationOrigin == "mini") {
+            Box(Modifier.coverTransition(id, "player", "container").matchParentSize()
+                .background(colors.surface.copy(alpha = .28f), RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp)))
         }
-        if (script == null) {
-            Column(Modifier.fillMaxWidth().padding(Spacing.page), horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                Spacer(Modifier.height(24.dp))
-                MusicArtwork("DeltaHarmonica", Modifier.size(100.dp), 20.dp)
-                SectionTitle(stringResource(R.string.player_pick))
-                SupportingText(stringResource(R.string.player_pick_detail))
-                PrimaryButton(stringResource(R.string.player_open_library), onLibrary)
+        Column(Modifier.fillMaxSize()) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                MusicIconButton(ProductIcon.Down, stringResource(R.string.session_collapse), onCollapse, Modifier.testTag("player/collapse"))
+                Text(stringResource(R.string.nav_player), Modifier.weight(1f).padding(horizontal = 6.dp),
+                    color = colors.onSurface, style = StudioTypography.titleMedium)
+                if (script != null) MusicIconButton(ProductIcon.More, stringResource(R.string.player_more_details),
+                    { details = true }, Modifier.testTag("player/details"))
             }
-        } else {
-            BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().padding(bottom = gutters.calculateBottomPadding()).clipToBounds(),
-                contentAlignment = Alignment.TopCenter) {
-                val wide = maxWidth >= 580.dp
-                val coverSize = if (wide) (maxHeight - 12.dp).coerceIn(108.dp, 276.dp)
-                    else (maxHeight * .43f).coerceIn(132.dp, 278.dp).coerceAtMost((maxWidth - 48.dp).coerceAtLeast(96.dp))
-                val plannedCount = workspace.range.count(script.events.size)
-                val plannedMs = workspace.dryRun?.estimatedTotalMs ?: script.events.getOrNull(plannedCount - 1)?.let {
-                    ((it.startTimeMs + it.durationMs - script.events.first().startTimeMs) / workspace.speed).toLong()
-                } ?: 0L
-                val controlsBody: @Composable ColumnScope.() -> Unit = {
-                    Text(workspace.name, Modifier.coverTransition(id, "player", "title"), style = StudioTypography.headlineMedium,
-                        color = colors.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    val count = pluralStringResource(R.plurals.music_note_count, script.events.size, script.events.size)
-                    SupportingText(stringResource(R.string.library_track_meta, workspace.sourceFormat, count))
-                    NowPlayingTimeline(plannedCount, plannedMs)
-                    val isPausing = progress.phase == PlaybackStatus.PAUSING
-                    val isPlaying = progress.phase == PlaybackStatus.PLAYING
-                    val mainAction = when (progress.phase) {
-                        PlaybackStatus.PLAYING, PlaybackStatus.PAUSING -> R.string.session_pause
-                        PlaybackStatus.PAUSED -> R.string.session_resume
-                        PlaybackStatus.COMPLETED -> R.string.player_restart
-                        else -> R.string.studio_play
-                    }
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        MusicIconButton(if (isPlaying || isPausing) ProductIcon.Pause else ProductIcon.Play, stringResource(mainAction),
-                            ::performMainAction, Modifier.testTag("player/start"),
-                            enabled = isPlaying || progress.phase == PlaybackStatus.PAUSED || (editable && model.rootUiAllowed && !state.loading),
-                            background = colors.primary, foreground = colors.onPrimary,
-                            extent = maxOf(if (wide) 54.dp else 62.dp, Spacing.touchTarget), glyphSize = 28.dp, animateGlyph = true)
-                        if (controls.canStop) {
-                            MusicIconButton(ProductIcon.Stop, stringResource(R.string.overlay_stop), { PlaybackPreparation.stopPlayback() },
-                                Modifier.testTag("player/stop"), foreground = colors.onErrorContainer,
-                                background = colors.errorContainer)
-                        } else {
-                            MusicIconButton(ProductIcon.Stop, stringResource(R.string.overlay_stop), {},
-                                Modifier.testTag("player/stop"), enabled = false)
-                        }
-                    }
-                    if (layout == null && model.rootUiAllowed) SupportingText(stringResource(R.string.player_not_calibrated))
-                    val rangeLabels = PlaybackRange.entries.map { stringResource(it.rangeLabel()) }
-                    val speedLabels = listOf(stringResource(R.string.player_speed, 1), stringResource(R.string.player_speed, 2))
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            SupportingText(stringResource(R.string.player_range_title))
-                            TransportChoices(PlaybackRange.entries, workspace.range, { rangeLabels[it.ordinal] },
-                                { value -> model.changePlan { range = value } }, enabled = editable)
-                        }
-                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            SupportingText(stringResource(R.string.player_speed_title))
-                            TransportChoices(listOf(1.0, 2.0), workspace.speed, { if (it == 1.0) speedLabels.first() else speedLabels.last() },
-                                { value -> model.changePlan { speed = value } }, enabled = editable)
-                        }
-                    }
-                    SwitchPreference(workspace.skipSemitone, model::setSkipSemitone,
-                        stringResource(R.string.player_skip_semitone), summary = stringResource(R.string.player_skip_semitone_summary),
-                        enabled = editable, modifier = Modifier.testTag("player/skip-semitone"))
-                    if (model.rootUiAllowed) TextAction(onClick = onOverlay) { Text(stringResource(R.string.player_open_game_controls)) }
+            if (script == null) {
+                Column(Modifier.fillMaxWidth().padding(Spacing.page), horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Spacer(Modifier.height(24.dp))
+                    MusicArtwork("DeltaHarmonica", Modifier.size(100.dp), 20.dp)
+                    SectionTitle(stringResource(R.string.player_pick))
+                    SupportingText(stringResource(R.string.player_pick_detail))
+                    PrimaryButton(stringResource(R.string.player_open_library), onLibrary)
                 }
-                Column(Modifier.widthIn(max = 900.dp).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = Spacing.page)
-                    .padding(top = 8.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                    if (wide) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(28.dp)) {
-                        MusicArtwork(id, Modifier.size(coverSize), 10.dp, "player")
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp), content = controlsBody)
-                    } else {
-                        MusicArtwork(id, Modifier.size(coverSize), 10.dp, "player")
-                        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp), content = controlsBody)
+            } else {
+                BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().padding(bottom = gutters.calculateBottomPadding()).clipToBounds(),
+                    contentAlignment = Alignment.TopCenter) {
+                    val wide = maxWidth >= 580.dp
+                    val coverSize = if (wide) (maxHeight - 12.dp).coerceIn(108.dp, 276.dp)
+                        else (maxHeight * .43f).coerceIn(132.dp, 278.dp).coerceAtMost((maxWidth - 48.dp).coerceAtLeast(96.dp))
+                    val plannedCount = workspace.range.count(script.events.size)
+                    val plannedMs = workspace.dryRun?.estimatedTotalMs ?: script.events.getOrNull(plannedCount - 1)?.let {
+                        ((it.startTimeMs + it.durationMs - script.events.first().startTimeMs) / workspace.speed).toLong()
+                    } ?: 0L
+                    val controlsBody: @Composable ColumnScope.() -> Unit = {
+                        Text(workspace.name, Modifier.coverTransition(id, "player", "title"), style = StudioTypography.headlineMedium,
+                            color = colors.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        Column(Modifier.fillMaxWidth().playerControlsTransition(),
+                            verticalArrangement = Arrangement.spacedBy(if (wide) 6.dp else 10.dp)) {
+                            val count = pluralStringResource(R.plurals.music_note_count, script.events.size, script.events.size)
+                            SupportingText(stringResource(R.string.library_track_meta, workspace.sourceFormat, count))
+                            NowPlayingTimeline(plannedCount, plannedMs)
+                            val isPausing = progress.phase == PlaybackStatus.PAUSING
+                            val isPlaying = progress.phase == PlaybackStatus.PLAYING
+                            val mainAction = when (progress.phase) {
+                                PlaybackStatus.PLAYING, PlaybackStatus.PAUSING -> R.string.session_pause
+                                PlaybackStatus.PAUSED -> R.string.session_resume
+                                PlaybackStatus.COMPLETED -> R.string.player_restart
+                                else -> R.string.studio_play
+                            }
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                MusicIconButton(if (isPlaying || isPausing) ProductIcon.Pause else ProductIcon.Play, stringResource(mainAction),
+                                    ::performMainAction, Modifier.testTag("player/start"),
+                                    enabled = isPlaying || progress.phase == PlaybackStatus.PAUSED || (editable && model.rootUiAllowed && !state.loading),
+                                    background = colors.primary, foreground = colors.onPrimary,
+                                    extent = maxOf(if (wide) 54.dp else 62.dp, Spacing.touchTarget), glyphSize = 28.dp, animateGlyph = true)
+                                if (controls.canStop) {
+                                    MusicIconButton(ProductIcon.Stop, stringResource(R.string.overlay_stop), { PlaybackPreparation.stopPlayback() },
+                                        Modifier.testTag("player/stop"), foreground = colors.onErrorContainer,
+                                        background = colors.errorContainer)
+                                } else {
+                                    MusicIconButton(ProductIcon.Stop, stringResource(R.string.overlay_stop), {},
+                                        Modifier.testTag("player/stop"), enabled = false)
+                                }
+                            }
+                            if (layout == null && model.rootUiAllowed) SupportingText(stringResource(R.string.player_not_calibrated))
+                            val rangeLabels = PlaybackRange.entries.map { stringResource(it.rangeLabel()) }
+                            val speedLabels = listOf(stringResource(R.string.player_speed, 1), stringResource(R.string.player_speed, 2))
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    SupportingText(stringResource(R.string.player_range_title))
+                                    TransportChoices(PlaybackRange.entries, workspace.range, { rangeLabels[it.ordinal] },
+                                        { value -> model.changePlan { range = value } }, enabled = editable)
+                                }
+                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    SupportingText(stringResource(R.string.player_speed_title))
+                                    TransportChoices(listOf(1.0, 2.0), workspace.speed, { if (it == 1.0) speedLabels.first() else speedLabels.last() },
+                                        { value -> model.changePlan { speed = value } }, enabled = editable)
+                                }
+                            }
+                            SwitchPreference(workspace.skipSemitone, model::setSkipSemitone,
+                                stringResource(R.string.player_skip_semitone), summary = stringResource(R.string.player_skip_semitone_summary),
+                                enabled = editable, modifier = Modifier.testTag("player/skip-semitone"))
+                            if (model.rootUiAllowed) TextAction(onClick = onOverlay) { Text(stringResource(R.string.player_open_game_controls)) }
+                        }
                     }
-                    if (exportNotice != 0) {
-                        if (exportNotice == R.string.player_export_error) {
-                            val reason = exportFailure?.let { musicDiagnostic(it) } ?: stringResource(R.string.music_unknown)
-                            SupportingText(stringResource(R.string.player_export_error, reason), error = true)
-                        } else SupportingText(stringResource(exportNotice), error = exportNotice == R.string.player_profile_changed)
-                    }
-                    if (advanced) {
-                        TextAction({ advanced = false }) { Text(stringResource(R.string.player_hide_advanced)) }
-                        PlaybackDiagnostics(model, progress, editable)
-                        SecondaryAction(enabled = editable && !exporting, onClick = {
-                            if (ScriptConverter.matchesProfile(script, layout?.profile ?: DefaultProfiles.delta(), layout))
-                                export.launch("harmonica-script.json")
-                            else exportNotice = R.string.player_profile_changed
-                        }) { Text(stringResource(R.string.player_export)) }
+                    Column(Modifier.widthIn(max = 900.dp).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = Spacing.page)
+                        .padding(top = 8.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                        if (wide) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(28.dp)) {
+                            MusicArtwork(id, Modifier.size(coverSize), 10.dp, "player")
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp), content = controlsBody)
+                        } else {
+                            MusicArtwork(id, Modifier.size(coverSize), 10.dp, "player")
+                            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp), content = controlsBody)
+                        }
+                        if (exportNotice != 0) {
+                            if (exportNotice == R.string.player_export_error) {
+                                val reason = exportFailure?.let { musicDiagnostic(it) } ?: stringResource(R.string.music_unknown)
+                                SupportingText(stringResource(R.string.player_export_error, reason), error = true)
+                            } else SupportingText(stringResource(exportNotice), error = exportNotice == R.string.player_profile_changed)
+                        }
+                        if (advanced) {
+                            TextAction({ advanced = false }) { Text(stringResource(R.string.player_hide_advanced)) }
+                            PlaybackDiagnostics(model, progress, editable)
+                            SecondaryAction(enabled = editable && !exporting, onClick = {
+                                if (ScriptConverter.matchesProfile(script, layout?.profile ?: DefaultProfiles.delta(), layout))
+                                    export.launch("harmonica-script.json")
+                                else exportNotice = R.string.player_profile_changed
+                            }) { Text(stringResource(R.string.player_export)) }
+                        }
                     }
                 }
             }

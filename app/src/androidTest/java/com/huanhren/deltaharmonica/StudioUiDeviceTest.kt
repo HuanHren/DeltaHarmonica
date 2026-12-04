@@ -224,7 +224,7 @@ class StudioUiDeviceTest {
         compose.onNodeWithTag("nav/library").assertDoesNotExist()
         compose.onNodeWithTag("nav/player").assertDoesNotExist()
         assertEquals(setOf(StudioTab.SETTINGS), PlayerPreferences(app).appearance.value.navigation)
-        compose.onNodeWithTag("studio/menu").performScrollTo().performClick()
+        compose.onNodeWithTag("studio/menu").assertIsDisplayed().performClick()
         compose.waitForTag("studio/menu/library", displayed = true).performClick()
         compose.onNodeWithTag("library/list").assertIsDisplayed()
         compose.onNodeWithTag("nav/library").assertDoesNotExist()

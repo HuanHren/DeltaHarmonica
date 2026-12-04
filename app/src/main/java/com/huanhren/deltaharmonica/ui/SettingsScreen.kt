@@ -1,14 +1,20 @@
 package com.huanhren.deltaharmonica.ui
 
 import androidx.annotation.StringRes
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
@@ -22,6 +28,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.huanhren.deltaharmonica.R
 import com.huanhren.deltaharmonica.ui.theme.*
 import top.yukonga.miuix.kmp.basic.IconButton
+import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
+import top.yukonga.miuix.kmp.basic.Scaffold
+import top.yukonga.miuix.kmp.basic.TopAppBar
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import kotlin.math.roundToInt
 
@@ -55,41 +64,71 @@ internal fun SettingsScreen(
     model: AppViewModel,
     overlayGranted: Boolean,
     onMenu: () -> Unit,
+    onHeaderScroll: (Offset, NestedScrollSource) -> Unit,
     onCategory: (SettingsPage) -> Unit,
 ) {
     val speed = model.preferences?.speed?.collectAsStateWithLifecycle()?.value ?: 1.0
-    Page(stringResource(R.string.nav_settings), modifier = Modifier.testTag("studio/settings-scroll"), actions = {
-        MusicIconButton(ProductIcon.More, stringResource(R.string.studio_routes), onMenu, Modifier.testTag("studio/menu"))
-    }) {
-        SettingsPage.categoryGroups.forEach { group ->
-            Column(Modifier.fillMaxWidth()) {
-                PreferenceRule()
-                group.forEachIndexed { index, category ->
-                    if (index > 0) PreferenceRule(Modifier.padding(start = 36.dp))
-                    val current = when (category) {
-                        SettingsPage.PLAYBACK -> stringResource(
-                            R.string.settings_playback_summary, selectedBackendLabel(state, model.rootUiAllowed),
-                            speed.roundToInt(),
-                        )
-                        SettingsPage.OVERLAY -> overlayStatus(model.rootUiAllowed, overlayGranted)
-                        SettingsPage.CALIBRATION -> settingsCalibrationStatus(state)
-                        SettingsPage.LIBRARY -> settingsLibraryStatus(model)
-                        SettingsPage.SYSTEM -> accessibilityStatus(state)
-                        SettingsPage.UPDATES -> stringResource(R.string.update_stable_channel)
-                        SettingsPage.ABOUT -> versionSummary()
-                        SettingsPage.APPEARANCE -> stringResource(LocalAppearance.current.theme.labelRes())
+    val canvas = StudioTheme.colorScheme.background
+    val reduced = LocalAppearance.current.reducedEffects
+    val header = if (reduced) null else MiuixScrollBehavior(snapAnimationSpec = tween(MusicMotion.navigation), flingAnimationSpec = null)
+    val headerScroll = remember(header, onHeaderScroll) {
+        header?.nestedScrollConnection?.let { connection ->
+            object : NestedScrollConnection by connection {
+                override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset =
+                    connection.onPreScroll(available, source).also { onHeaderScroll(it, source) }
+
+                override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset =
+                    connection.onPostScroll(consumed, available, source).also { onHeaderScroll(it, source) }
+            }
+        }
+    }
+    Box(Modifier.fillMaxSize().background(canvas), contentAlignment = Alignment.TopCenter) {
+        Scaffold(
+            modifier = Modifier.widthIn(max = Spacing.contentWidth).fillMaxSize(),
+            containerColor = canvas,
+            contentWindowInsets = WindowInsets(0, 0, 0, 0),
+            topBar = {
+                TopAppBar(stringResource(R.string.nav_settings), expandable = !reduced, color = canvas,
+                    scrollBehavior = header, defaultWindowInsetsPadding = false, actions = {
+                        MusicIconButton(ProductIcon.More, stringResource(R.string.studio_routes), onMenu, Modifier.testTag("studio/menu"))
+                    })
+            },
+        ) { padding ->
+            Column(Modifier.fillMaxSize().testTag("studio/settings-scroll")
+                .then(if (headerScroll == null) Modifier else Modifier.nestedScroll(headerScroll))
+                .verticalScroll(rememberScrollState()).padding(padding).padding(horizontal = Spacing.page)
+                .padding(bottom = Spacing.item), verticalArrangement = Arrangement.spacedBy(Spacing.card)) {
+                SettingsPage.categoryGroups.forEach { group ->
+                    Column(Modifier.fillMaxWidth()) {
+                        PreferenceRule()
+                        group.forEachIndexed { index, category ->
+                            if (index > 0) PreferenceRule(Modifier.padding(start = 36.dp))
+                            val current = when (category) {
+                                SettingsPage.PLAYBACK -> stringResource(
+                                    R.string.settings_playback_summary, selectedBackendLabel(state, model.rootUiAllowed),
+                                    speed.roundToInt(),
+                                )
+                                SettingsPage.OVERLAY -> overlayStatus(model.rootUiAllowed, overlayGranted)
+                                SettingsPage.CALIBRATION -> settingsCalibrationStatus(state)
+                                SettingsPage.LIBRARY -> settingsLibraryStatus(model)
+                                SettingsPage.SYSTEM -> accessibilityStatus(state)
+                                SettingsPage.UPDATES -> stringResource(R.string.update_stable_channel)
+                                SettingsPage.ABOUT -> versionSummary()
+                                SettingsPage.APPEARANCE -> stringResource(LocalAppearance.current.theme.labelRes())
+                            }
+                            ArrowPreference(
+                                title = stringResource(category.title),
+                                summary = current,
+                                modifier = Modifier.testTag("studio/settings/category/${category.path}")
+                                    .heightIn(min = Spacing.touchTarget),
+                                startAction = {
+                                    ProductGlyph(category.icon, StudioTheme.colorScheme.primary, Modifier.size(20.dp))
+                                },
+                                insideMargin = PaddingValues(horizontal = 4.dp, vertical = 10.dp),
+                                onClick = { onCategory(category) },
+                            )
+                        }
                     }
-                    ArrowPreference(
-                        title = stringResource(category.title),
-                        summary = current,
-                        modifier = Modifier.testTag("studio/settings/category/${category.path}")
-                            .heightIn(min = Spacing.touchTarget),
-                        startAction = {
-                            ProductGlyph(category.icon, StudioTheme.colorScheme.primary, Modifier.size(20.dp))
-                        },
-                        insideMargin = PaddingValues(horizontal = 4.dp, vertical = 10.dp),
-                        onClick = { onCategory(category) },
-                    )
                 }
             }
         }
