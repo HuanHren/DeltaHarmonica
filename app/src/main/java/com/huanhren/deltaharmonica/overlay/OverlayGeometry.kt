@@ -25,20 +25,28 @@ object OverlayGeometry {
         listOf(point, ScreenPoint(point.x.roundToInt().toFloat(), point.y.roundToInt().toFloat()))
     }.distinct()
 
-    fun controlBarOrigin(screen: ScreenSize, width: Int, height: Int, targets: List<ScreenPoint>): ScreenPoint? {
-        if (width > screen.width || height > screen.height) return null
-        val right = (screen.width - width).toFloat()
-        val bottom = (screen.height - height).toFloat()
-        fun offsets(points: List<Float>, extent: Int, limit: Float): List<Float> =
-            (listOf(0f, limit) + points.flatMap {
+    internal fun controlBarOrigin(
+        screen: ScreenSize,
+        width: Int,
+        height: Int,
+        targets: List<ScreenPoint>,
+        insets: OverlayInsets = OverlayInsets(),
+    ): ScreenPoint? {
+        if (width > insets.availableWidth(screen) || height > insets.availableHeight(screen)) return null
+        val left = insets.left.toFloat()
+        val top = insets.top.toFloat()
+        val right = (screen.width - insets.right - width).toFloat()
+        val bottom = (screen.height - insets.bottom - height).toFloat()
+        fun offsets(points: List<Float>, extent: Int, start: Float, end: Float): List<Float> =
+            (listOf(start, end) + points.flatMap {
                 listOf(floor(it) + 1f, floor(it - extent))
-            }).filter { it in 0f..limit }.distinct()
+            }).filter { it in start..end }.distinct()
 
-        val xs = offsets(targets.map(ScreenPoint::x), width, right).sortedDescending()
-        val ys = offsets(targets.map(ScreenPoint::y), height, bottom).sorted()
-        val candidates = listOf(ScreenPoint(right, 0f), ScreenPoint(0f, 0f), ScreenPoint(right, bottom), ScreenPoint(0f, bottom)) +
-            xs.flatMap { x -> listOf(ScreenPoint(x, 0f), ScreenPoint(x, bottom)) } +
-            ys.flatMap { y -> listOf(ScreenPoint(right, y), ScreenPoint(0f, y)) }
+        val xs = offsets(targets.map(ScreenPoint::x), width, left, right).sortedDescending()
+        val ys = offsets(targets.map(ScreenPoint::y), height, top, bottom).sorted()
+        val candidates = listOf(ScreenPoint(right, top), ScreenPoint(left, top), ScreenPoint(right, bottom), ScreenPoint(left, bottom)) +
+            xs.flatMap { x -> listOf(ScreenPoint(x, top), ScreenPoint(x, bottom)) } +
+            ys.flatMap { y -> listOf(ScreenPoint(right, y), ScreenPoint(left, y)) }
         return candidates.firstOrNull { origin ->
             targets.none { it.x >= origin.x && it.x < origin.x + width && it.y >= origin.y && it.y < origin.y + height }
         }
@@ -61,28 +69,42 @@ object OverlayGeometry {
     }
 }
 
+internal data class OverlayInsets(val left: Int = 0, val top: Int = 0, val right: Int = 0, val bottom: Int = 0) {
+    fun availableWidth(display: ScreenSize) = (display.width - left - right).coerceAtLeast(1)
+    fun availableHeight(display: ScreenSize) = (display.height - top - bottom).coerceAtLeast(1)
+}
+
 /** The available travel of a window, after subtracting the entire window and an edge margin. */
-internal data class OverlayFootprint(val display: ScreenSize, val width: Int, val height: Int, val margin: Int) {
-    private val horizontalSpace = (display.width - width).coerceAtLeast(0)
-    private val verticalSpace = (display.height - height).coerceAtLeast(0)
-    private val left = margin.coerceAtMost(horizontalSpace / 2).toFloat()
-    private val top = margin.coerceAtMost(verticalSpace / 2).toFloat()
-    private val right = horizontalSpace - left
-    private val bottom = verticalSpace - top
+internal data class OverlayFootprint(
+    val display: ScreenSize,
+    val width: Int,
+    val height: Int,
+    val margin: Int,
+    val insets: OverlayInsets = OverlayInsets(),
+) {
+    private val horizontalSpace = (insets.availableWidth(display) - width).coerceAtLeast(0)
+    private val verticalSpace = (insets.availableHeight(display) - height).coerceAtLeast(0)
+    private val horizontalMargin = margin.coerceAtMost(horizontalSpace / 2)
+    private val verticalMargin = margin.coerceAtMost(verticalSpace / 2)
+    private val left = (insets.left + horizontalMargin).toFloat()
+    private val top = (insets.top + verticalMargin).toFloat()
+    private val right = (insets.left + horizontalSpace - horizontalMargin).toFloat()
+    private val bottom = (insets.top + verticalSpace - verticalMargin).toFloat()
 
     fun clamp(point: ScreenPoint) = ScreenPoint(point.x.coerceIn(left, right), point.y.coerceIn(top, bottom))
 
     fun originOf(anchor: NormalizedPoint, capsule: OverlayFootprint = this): ScreenPoint =
         clamp(ScreenPoint(left + (right - left) * anchor.x, capsule.top + (capsule.bottom - capsule.top) * anchor.y))
 
-    fun anchorAt(point: ScreenPoint, active: OverlayFootprint = this, previousSide: Float = 1f): NormalizedPoint {
-        val midpoint = active.horizontalSpace / 2f
+    fun anchorAt(point: ScreenPoint, active: OverlayFootprint = this, previous: NormalizedPoint? = null): NormalizedPoint {
+        val midpoint = (active.left + active.right) / 2f
         val side = when {
             point.x < midpoint -> 0f
             point.x > midpoint -> 1f
-            else -> previousSide
+            else -> previous?.x ?: 1f
         }
-        return NormalizedPoint(side, ((point.y - top) / (bottom - top).coerceAtLeast(1f)).coerceIn(0f, 1f))
+        val keepY = previous != null && point.y.roundToInt() == active.originOf(previous, this).y.roundToInt()
+        return NormalizedPoint(side, if (keepY) requireNotNull(previous).y else verticalAnchorAt(point.y))
     }
 
     fun freeAnchorAt(point: ScreenPoint, active: OverlayFootprint, previous: NormalizedPoint): NormalizedPoint {
@@ -91,12 +113,19 @@ internal data class OverlayFootprint(val display: ScreenSize, val width: Int, va
             if (point.x.roundToInt() == oldOrigin.x.roundToInt()) previous.x
             else ((point.x - active.left) / (active.right - active.left).coerceAtLeast(1f)).coerceIn(0f, 1f),
             if (point.y.roundToInt() == oldOrigin.y.roundToInt()) previous.y
-            else ((point.y - top) / (bottom - top).coerceAtLeast(1f)).coerceIn(0f, 1f),
+            else verticalAnchorAt(point.y),
         )
     }
 
+    fun anchorAfterPlayerDrag(
+        point: ScreenPoint, active: OverlayFootprint, previous: NormalizedPoint, cancelled: Boolean,
+    ): NormalizedPoint =
+        if (cancelled) freeAnchorAt(point, active, previous) else anchorAt(point, active, previous)
+
+    private fun verticalAnchorAt(y: Float) = ((y - top) / (bottom - top).coerceAtLeast(1f)).coerceIn(0f, 1f)
+
     fun legacyAnchor(x: Float, y: Float): NormalizedPoint {
-        val oldY = (y.takeIf(Float::isFinite)?.coerceIn(0f, 1f) ?: .24f) * verticalSpace
+        val oldY = (y.takeIf(Float::isFinite)?.coerceIn(0f, 1f) ?: .24f) * (display.height - height).coerceAtLeast(0)
         return anchorAt(ScreenPoint(0f, oldY)).copy(x = if (x < .5f) 0f else 1f)
     }
 }

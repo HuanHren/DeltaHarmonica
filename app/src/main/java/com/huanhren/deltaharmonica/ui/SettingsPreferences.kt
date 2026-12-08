@@ -1,5 +1,6 @@
 package com.huanhren.deltaharmonica.ui
 
+import android.animation.ValueAnimator
 import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.ClipData
@@ -7,6 +8,7 @@ import android.content.ClipboardManager
 import android.content.Intent
 import android.os.Build
 import android.provider.Settings
+import android.widget.Toast
 import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
@@ -15,15 +17,15 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -33,6 +35,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -52,9 +55,13 @@ import com.huanhren.deltaharmonica.input.RootInputReadiness
 import com.huanhren.deltaharmonica.input.RootPlaybackLockState
 import com.huanhren.deltaharmonica.input.RootRecoveryResult
 import com.huanhren.deltaharmonica.input.RootSessionPhase
+import com.huanhren.deltaharmonica.input.RootSessionState
 import com.huanhren.deltaharmonica.playback.PlaybackPreparation
+import com.huanhren.deltaharmonica.playback.PlaybackInput
 import com.huanhren.deltaharmonica.ui.theme.*
 import top.yukonga.miuix.kmp.basic.BasicComponent
+import top.yukonga.miuix.kmp.basic.Card
+import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.Slider
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.preference.ArrowPreference
@@ -71,43 +78,46 @@ internal fun PlaybackPreferences(state: AppUiState, model: AppViewModel) {
     val volumePause = preferences?.volumePause?.collectAsStateWithLifecycle()?.value ?: false
     val idle = settingsPlaybackIdle()
     PreferenceGroup(R.string.performance_settings) {
-        StudioDropdown(PlaybackRange.entries, range, { stringResource(it.rangeLabel()) }, R.string.studio_default_range,
-            "studio/range", idle, model::setDefaultRange)
-        StudioDropdown(listOf(1.0, 2.0), speed, { "${it.toInt()}×" }, R.string.default_speed, "studio/speed",
-            idle, model::setDefaultSpeed)
+        StudioDropdown(PlaybackRange.entries, range, { stringResource(it.rangeLabel()) }, SettingsEntry.DEFAULT_RANGE,
+            idle, onChange = model::setDefaultRange)
+        StudioDropdown(listOf(1.0, 2.0), speed, { stringResource(R.string.player_speed, it.toInt()) }, SettingsEntry.DEFAULT_SPEED,
+            idle, onChange = model::setDefaultSpeed)
+        SwitchPreference(model.midiWorkspace.skipSemitone, model::setSkipSemitone, stringResource(R.string.player_skip_semitone),
+            summary = stringResource(R.string.player_skip_semitone_summary), enabled = idle,
+            modifier = Modifier.settingsAnchor(SettingsEntry.SKIP_SEMITONE))
     }
     PreferenceGroup {
         val choices = settingsBackends(state, model.rootUiAllowed)
         val selected = choices.indexOfFirst { it.first == state.preferredBackend }
         if (selected >= 0) {
             OverlayDropdownPreference(choices.map { (name, _) -> backendLabel(name) }, selected, stringResource(R.string.backend),
+                modifier = Modifier.settingsAnchor(SettingsEntry.BACKEND),
                 onSelectedIndexChange = { index -> model.selectBackend(choices[index].first) }, enabled = idle)
             state.selectedBackendStatus?.let { status ->
                 SupportingText(backendSummary(state.selectedBackend, status), Modifier.padding(horizontal = Spacing.card))
             }
         } else {
-            SupportingText(stringResource(R.string.settings_no_backend), Modifier.padding(Spacing.card))
+            BasicComponent(title = stringResource(R.string.backend), summary = stringResource(R.string.settings_no_backend),
+                modifier = Modifier.settingsAnchor(SettingsEntry.BACKEND))
         }
     }
     PreferenceGroup(R.string.settings_volume_shortcuts) {
         SwitchPreference(volumeStop, { preferences?.setVolumeStop(it) }, stringResource(R.string.volume_stop),
-            summary = stringResource(R.string.volume_stop_summary), enabled = idle)
+            summary = stringResource(R.string.volume_stop_summary), enabled = idle,
+            modifier = Modifier.settingsAnchor(SettingsEntry.VOLUME_STOP))
         SwitchPreference(volumePause, { preferences?.setVolumePause(it) }, stringResource(R.string.volume_pause),
-            summary = stringResource(R.string.volume_pause_summary), enabled = idle, modifier = Modifier.testTag("studio/volume-pause"))
+            summary = stringResource(R.string.volume_pause_summary), enabled = idle,
+            modifier = Modifier.settingsAnchor(SettingsEntry.VOLUME_PAUSE))
     }
 }
 
 @Composable
 internal fun OverlayPreferences(rootAllowed: Boolean, overlayGranted: Boolean, onControls: () -> Unit, onPermission: () -> Unit) {
     PreferenceGroup {
-        if (rootAllowed) {
+        if (rootAllowed && overlayGranted) {
             ArrowPreference(stringResource(R.string.player_open_game_controls), onClick = onControls)
-            ArrowPreference(stringResource(R.string.manage_overlay),
-                summary = stringResource(if (overlayGranted) R.string.overlay_granted else R.string.overlay_missing),
-                onClick = onPermission)
-        } else {
-            SupportingText(overlayStatus(rootAllowed, overlayGranted), Modifier.padding(Spacing.card))
         }
+        OverlayPermissionStatus(rootAllowed, overlayGranted, onPermission, Modifier.settingsAnchor(SettingsEntry.OVERLAY_PERMISSION))
     }
 }
 
@@ -122,10 +132,12 @@ internal fun CalibrationPreferences(
     val idle = settingsPlaybackIdle()
     PreferenceGroup {
         ArrowPreference(stringResource(R.string.calibrate), summary = state.loadError ?: settingsCalibrationStatus(state),
+            modifier = Modifier.settingsAnchor(SettingsEntry.CALIBRATION),
             enabled = idle && !state.loading && !state.saving && state.loadError == null, onClick = onCalibrate)
         if (state.loadError != null) ArrowPreference(stringResource(R.string.retry_read), onClick = model::load)
         if (model.rootUiAllowed) ArrowPreference(stringResource(R.string.calibration_overlay), enabled = idle, onClick = onCalibrationOverlay)
-        ArrowPreference(stringResource(R.string.calibration_test), enabled = idle && state.saved != null, onClick = onTest)
+        ArrowPreference(stringResource(R.string.calibration_test), enabled = idle && state.saved != null, onClick = onTest,
+            modifier = Modifier.settingsAnchor(SettingsEntry.CALIBRATION_TEST))
     }
 }
 
@@ -133,34 +145,63 @@ internal fun CalibrationPreferences(
 internal fun LibraryPreferences(model: AppViewModel, onLibrary: () -> Unit, onImport: () -> Unit) {
     PreferenceGroup {
         ArrowPreference(stringResource(R.string.open_library), summary = settingsLibraryStatus(model), onClick = onLibrary)
-        ArrowPreference(stringResource(R.string.library_import_track), modifier = Modifier.testTag("studio/settings/import"),
-            summary = stringResource(R.string.import_music), onClick = onImport)
+        ArrowPreference(stringResource(R.string.library_import_track), modifier = Modifier.settingsAnchor(SettingsEntry.IMPORT),
+            onClick = onImport)
     }
 }
 
 @Composable
-internal fun SystemPreferences(state: AppUiState, model: AppViewModel, onAppearance: () -> Unit) {
+internal fun SystemPreferences(
+    state: AppUiState,
+    model: AppViewModel,
+    overlayGranted: Boolean,
+    onOverlayPermission: () -> Unit,
+) {
     val context = LocalContext.current
-    val appearance = LocalAppearance.current
-    val idle = settingsPlaybackIdle()
+    val progress by rememberControlsProgress()
+    val idle = playbackControls(progress, PlaybackPreparation.activeRunner != null, PlaybackPreparation.cancelPendingStart != null).canStart
     var accessibilityError by rememberSaveable { mutableStateOf(false) }
     PreferenceGroup(R.string.permissions) {
-        ArrowPreference(stringResource(R.string.accessibility_settings), summary = accessibilityStatus(state), onClick = {
-            accessibilityError = try {
-                context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-                false
-            } catch (_: ActivityNotFoundException) {
-                true
-            }
-        })
+        val access = accessibilitySetting(model.rootUiAllowed, state.accessibilityAvailability())
+        PermissionStateRow(R.string.settings_accessibility_title, access.status, access.reason, access.problem,
+            Modifier.settingsAnchor(SettingsEntry.ACCESSIBILITY))
+        if (access == AccessibilitySetting.DISCONNECTED || access == AccessibilitySetting.UNCHECKED) {
+            ArrowPreference(stringResource(R.string.refresh_state), onClick = model::refreshBackends)
+        }
+        if (access != AccessibilitySetting.UNSUPPORTED) {
+            ArrowPreference(stringResource(R.string.settings_accessibility_action), onClick = {
+                accessibilityError = try {
+                    context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                    false
+                } catch (_: ActivityNotFoundException) {
+                    true
+                }
+            })
+        }
         if (accessibilityError) SupportingText(stringResource(R.string.accessibility_settings_error), Modifier.padding(horizontal = Spacing.card), error = true)
-        if (state.accessibilityGrantMessage.isNotEmpty()) SupportingText(state.accessibilityGrantMessage, Modifier.padding(horizontal = Spacing.card))
+        if (state.accessibilityGrantMessage.isNotEmpty()) SupportingText(
+            musicDiagnostic(state.accessibilityGrantMessage), Modifier.padding(horizontal = Spacing.card),
+        )
+        PreferenceRule(Modifier.padding(horizontal = Spacing.card))
+        OverlayPermissionStatus(model.rootUiAllowed, overlayGranted, onOverlayPermission)
+        if (!model.rootUiAllowed) {
+            PreferenceRule(Modifier.padding(horizontal = Spacing.card))
+            PermissionStateRow(R.string.root_authorization, R.string.settings_build_unsupported, R.string.settings_root_build_reason)
+        }
+    }
+    PreferenceGroup(R.string.settings_input_status) {
+        val selected = state.selectedBackend.takeIf { state.selectedBackendStatus?.available == true }
+        BasicComponent(title = stringResource(R.string.root_current_backend), summary =
+            selected?.let { backendLabel(it) } ?: stringResource(R.string.root_no_usable_backend),
+            modifier = Modifier.settingsAnchor(SettingsEntry.INPUT_STATUS))
+        val input = PlaybackPreparation.activeInput
+        BasicComponent(title = stringResource(R.string.settings_input_activity), summary = when (input) {
+            PlaybackInput.ROOT -> stringResource(R.string.settings_input_active, backendLabel("Root"), stringResource(sessionStatus(progress)))
+            PlaybackInput.ACCESSIBILITY -> stringResource(R.string.settings_input_active, backendLabel("Accessibility"), stringResource(sessionStatus(progress)))
+            null -> stringResource(R.string.settings_input_idle)
+        })
     }
     if (model.rootUiAllowed) RootAuthorizationPreferences(state, model, idle)
-    PreferenceGroup {
-        ArrowPreference(stringResource(R.string.appearance), summary = stringResource(appearance.theme.labelRes()),
-            modifier = Modifier.testTag("studio/settings/appearance"), onClick = onAppearance)
-    }
     if (model.rootUiAllowed && state.backends.any { it.first == "Root" && it.second.available }) {
         ExpandablePreferences(R.string.settings_advanced) {
             ArrowPreference(stringResource(if (state.enablingAccessibility) R.string.enabling_accessibility_root else R.string.enable_accessibility_root),
@@ -170,11 +211,48 @@ internal fun SystemPreferences(state: AppUiState, model: AppViewModel, onAppeara
 }
 
 @Composable
+private fun PermissionStateRow(
+    @StringRes title: Int, @StringRes status: Int, @StringRes reason: Int,
+    problem: Boolean = false, modifier: Modifier = Modifier,
+) {
+    BoxWithConstraints(modifier.fillMaxWidth().padding(horizontal = Spacing.card, vertical = Spacing.item)) {
+        val inline = maxWidth >= 290.dp && LocalDensity.current.fontScale <= 1.15f
+        val statusWidth = maxWidth * .42f
+        val tint = if (problem) StudioTheme.colorScheme.error else StudioTheme.colorScheme.onSurfaceSecondary
+        Column(verticalArrangement = Arrangement.spacedBy(Spacing.fine)) {
+            if (inline) {
+                Row(horizontalArrangement = Arrangement.spacedBy(Spacing.item), verticalAlignment = Alignment.CenterVertically) {
+                    Text(stringResource(title), Modifier.weight(1f), style = StudioTypography.titleMedium)
+                    Text(stringResource(status), Modifier.widthIn(max = statusWidth),
+                        style = StudioTypography.labelLarge, color = tint)
+                }
+            } else {
+                Text(stringResource(title), style = StudioTypography.titleMedium)
+                Text(stringResource(status), style = StudioTypography.labelLarge, color = tint)
+            }
+            SupportingText(stringResource(reason))
+        }
+    }
+}
+
+@Composable
+private fun OverlayPermissionStatus(
+    supported: Boolean, granted: Boolean, onPermission: () -> Unit, modifier: Modifier = Modifier,
+) {
+    PermissionStateRow(R.string.settings_overlay_permission_title, when {
+        !supported -> R.string.settings_build_unsupported
+        granted -> R.string.settings_permission_granted
+        else -> R.string.settings_permission_required
+    }, if (supported) R.string.settings_overlay_permission_reason else R.string.settings_overlay_build_reason,
+        problem = supported && !granted, modifier = modifier)
+    if (supported) ArrowPreference(stringResource(R.string.settings_overlay_permission_action), onClick = onPermission)
+}
+
+@Composable
 private fun RootAuthorizationPreferences(state: AppUiState, model: AppViewModel, idle: Boolean) {
     val context = LocalContext.current
     val root by model.rootAuthorization.collectAsStateWithLifecycle()
     val session by model.rootSession.collectAsStateWithLifecycle()
-    val readyBackend = state.selectedBackend.takeIf { state.selectedBackendStatus?.available == true }
     val canChange = idle && !state.checkingRoot
     PreferenceGroup(R.string.root_preferences) {
         BasicComponent(
@@ -223,6 +301,50 @@ private fun RootAuthorizationPreferences(state: AppUiState, model: AppViewModel,
                 RootSessionPhase.RECOVERING -> R.string.root_session_recovering
             }),
         )
+    }
+    ExpandablePreferences(R.string.settings_diagnostics, tag = "studio/settings/root-diagnostics") {
+        SelectionContainer { RootSessionDetails(session) }
+    }
+    PreferenceGroup {
+        ArrowPreference(
+            title = stringResource(R.string.root_detect_environment),
+            enabled = canChange,
+            onClick = model::detectRootEnvironment,
+        )
+        ArrowPreference(
+            title = stringResource(R.string.root_request_authorization),
+            modifier = Modifier.settingsAnchor(SettingsEntry.ROOT),
+            enabled = canChange,
+            onClick = model::checkRoot,
+        )
+        ArrowPreference(
+            title = stringResource(R.string.root_recover_input),
+            enabled = canChange && (session.phase == RootSessionPhase.IDLE || session.phase == RootSessionPhase.RECOVERY_REQUIRED),
+            onClick = model::recoverRootInput,
+        )
+        val copyDiagnosticsLabel = stringResource(R.string.root_copy_diagnostics)
+        ArrowPreference(
+            title = copyDiagnosticsLabel,
+            enabled = session.id != null || session.recoveryRequired,
+            onClick = {
+                context.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(
+                    ClipData.newPlainText(copyDiagnosticsLabel, model.rootDiagnosticReport()),
+                )
+            },
+        )
+        OverlayDropdownPreference(
+            listOf(backendLabel("Root"), backendLabel("Accessibility")),
+            if (state.preferredBackend == "Root") 0 else 1,
+            stringResource(R.string.root_preferred_backend),
+            onSelectedIndexChange = { model.selectBackend(if (it == 0) "Root" else "Accessibility") },
+            enabled = canChange,
+        )
+    }
+}
+
+@Composable
+private fun RootSessionDetails(session: RootSessionState) {
+    Column(Modifier.fillMaxWidth()) {
         val none = stringResource(R.string.root_session_none)
         val unconfirmed = stringResource(R.string.root_session_unconfirmed)
         BasicComponent(title = stringResource(R.string.root_session_id), summary = session.id ?: none)
@@ -270,40 +392,6 @@ private fun RootAuthorizationPreferences(state: AppUiState, model: AppViewModel,
             title = stringResource(R.string.root_session_recovery_attempts),
             summary = session.recoveryAttempts.toString(),
         )
-        BasicComponent(title = stringResource(R.string.root_current_backend), summary =
-            if (readyBackend != null) backendLabel(readyBackend) else stringResource(R.string.root_no_usable_backend))
-        ArrowPreference(
-            title = stringResource(R.string.root_detect_environment),
-            enabled = canChange,
-            onClick = model::detectRootEnvironment,
-        )
-        ArrowPreference(
-            title = stringResource(R.string.root_request_authorization),
-            enabled = canChange,
-            onClick = model::checkRoot,
-        )
-        ArrowPreference(
-            title = stringResource(R.string.root_recover_input),
-            enabled = canChange && (session.phase == RootSessionPhase.IDLE || session.phase == RootSessionPhase.RECOVERY_REQUIRED),
-            onClick = model::recoverRootInput,
-        )
-        val copyDiagnosticsLabel = stringResource(R.string.root_copy_diagnostics)
-        ArrowPreference(
-            title = copyDiagnosticsLabel,
-            enabled = session.id != null || session.recoveryRequired,
-            onClick = {
-                context.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(
-                    ClipData.newPlainText(copyDiagnosticsLabel, model.rootDiagnosticReport()),
-                )
-            },
-        )
-        OverlayDropdownPreference(
-            listOf(backendLabel("Root"), backendLabel("Accessibility")),
-            if (state.preferredBackend == "Root") 0 else 1,
-            stringResource(R.string.root_preferred_backend),
-            onSelectedIndexChange = { model.selectBackend(if (it == 0) "Root" else "Accessibility") },
-            enabled = canChange,
-        )
     }
 }
 
@@ -311,6 +399,8 @@ private fun RootAuthorizationPreferences(state: AppUiState, model: AppViewModel,
 internal fun AboutPreferences(state: AppUiState, model: AppViewModel) {
     val context = LocalContext.current
     val idle = settingsPlaybackIdle()
+    val version = versionSummary()
+    val rowInsets = PaddingValues(horizontal = Spacing.card, vertical = Spacing.item)
     var linkError by rememberSaveable { mutableStateOf(false) }
     fun openProjectLink(url: String) {
         linkError = try {
@@ -321,24 +411,54 @@ internal fun AboutPreferences(state: AppUiState, model: AppViewModel) {
         }
     }
     PreferenceGroup {
-        BasicComponent(title = versionSummary())
-        ArrowPreference(stringResource(R.string.studio_project_source), onClick = {
+        BasicComponent(title = version, insideMargin = rowInsets)
+        PreferenceRule(Modifier.padding(horizontal = Spacing.card))
+        ArrowPreference(stringResource(R.string.studio_project_source), insideMargin = rowInsets, onClick = {
             openProjectLink("https://github.com/HuanHren/DeltaHarmonica")
         })
-        ArrowPreference(stringResource(R.string.studio_miuix_license), summary = "Apache 2.0", onClick = {
+        PreferenceRule(Modifier.padding(horizontal = Spacing.card))
+        ArrowPreference(stringResource(R.string.studio_miuix_license), summary = "Apache 2.0", insideMargin = rowInsets, onClick = {
             openProjectLink("https://github.com/compose-miuix-ui/miuix/blob/main/LICENSE")
         })
-        if (linkError) SupportingText(stringResource(R.string.studio_no_browser), Modifier.padding(horizontal = Spacing.card), error = true)
+        if (linkError) SupportingText(stringResource(R.string.studio_no_browser),
+            Modifier.padding(horizontal = Spacing.card).padding(bottom = Spacing.item), error = true)
     }
-    ExpandablePreferences(R.string.settings_diagnostics, selectedBackendLabel(state, model.rootUiAllowed), "studio/settings/diagnostics") {
-        settingsBackends(state, model.rootUiAllowed).forEach { (name, status) ->
-            BasicComponent(title = backendLabel(name), summary = backendSummary(name, status))
+    val backend = stringResource(R.string.input_diagnostics_backend, selectedBackendLabel(state, model.rootUiAllowed))
+    ExpandablePreferences(R.string.settings_diagnostics, backend, entry = SettingsEntry.DIAGNOSTICS) {
+        val statuses = settingsBackends(state, model.rootUiAllowed).map { (name, status) ->
+            backendLabel(name) to backendSummary(name, status)
         }
-        FlowRow(Modifier.padding(horizontal = Spacing.small)) {
+        val copyLabel = stringResource(R.string.input_diagnostics_copy)
+        val diagnosticsTitle = stringResource(R.string.settings_diagnostics)
+        SelectionContainer {
+            Column(Modifier.fillMaxWidth()) {
+                statuses.forEach { (label, summary) ->
+                    BasicComponent(title = label, summary = summary, insideMargin = rowInsets)
+                }
+            }
+        }
+        FlowRow(Modifier.padding(horizontal = Spacing.fine).padding(bottom = Spacing.fine)) {
             if (model.rootUiAllowed) TextAction(model::checkRoot, enabled = idle && !state.checkingRoot) {
                 Text(stringResource(if (state.checkingRoot) R.string.root_checking else R.string.root_check))
             }
             TextAction(model::refreshBackends) { Text(stringResource(R.string.refresh_state)) }
+            TextAction(modifier = Modifier.testTag("studio/settings/diagnostics/copy"), onClick = {
+                val clipboard = context.getSystemService(ClipboardManager::class.java) ?: return@TextAction
+                val report = buildString {
+                    appendLine(version)
+                    appendLine(diagnosticsTitle)
+                    appendLine(backend)
+                    statuses.forEach { (label, summary) ->
+                        appendLine()
+                        appendLine(label)
+                        appendLine(summary)
+                    }
+                }.trimEnd()
+                clipboard.setPrimaryClip(ClipData.newPlainText(diagnosticsTitle, report))
+                if (Build.VERSION.SDK_INT < 33) {
+                    Toast.makeText(context, R.string.input_diagnostics_copied, Toast.LENGTH_SHORT).show()
+                }
+            }) { Text(copyLabel) }
         }
     }
 }
@@ -349,21 +469,23 @@ internal fun AppearancePreferences(preferences: PlayerPreferences?) {
     val appearance = LocalAppearance.current
     var launcherError by rememberSaveable { mutableStateOf(false) }
     fun update(change: StudioAppearance.() -> StudioAppearance) { preferences?.updateAppearance(change) }
+    ThemePreviews(appearance.theme) { preferences?.setTheme(it) }
     PreferenceGroup {
-        StudioDropdown(ThemeMode.entries, appearance.theme, { stringResource(it.labelRes()) }, R.string.theme_mode, "studio/theme") {
+        StudioDropdown(ThemeMode.entries, appearance.theme, { stringResource(it.labelRes()) }, SettingsEntry.THEME,
+            leading = { ThemeSwatch(it) }) {
             preferences?.setTheme(it)
         }
-        StudioDropdown(StudioLanguage.entries, appearance.language, { stringResource(it.labelRes()) }, R.string.language, "studio/language") { value ->
+        StudioDropdown(StudioLanguage.entries, appearance.language, { stringResource(it.labelRes()) }, SettingsEntry.LANGUAGE) { value ->
             update { copy(language = value) }
             context.setStudioLocale(value)
             if (Build.VERSION.SDK_INT < 33) (context as? Activity)?.recreate()
         }
     }
     PreferenceGroup(R.string.studio_workspace_look) {
-        StudioDropdown(HomeLayout.entries, appearance.layout, { stringResource(it.labelRes()) }, R.string.home_layout, "studio/home-layout") {
+        StudioDropdown(HomeLayout.entries, appearance.layout, { stringResource(it.labelRes()) }, SettingsEntry.HOME_LAYOUT) {
             update { copy(layout = it) }
         }
-        StudioDropdown(LauncherStyle.entries, appearance.launcher, { stringResource(it.labelRes()) }, R.string.launcher_icon, "studio/launcher") { value ->
+        StudioDropdown(LauncherStyle.entries, appearance.launcher, { stringResource(it.labelRes()) }, SettingsEntry.LAUNCHER) { value ->
             if (value != appearance.launcher) {
                 if (runCatching { context.setLauncherStyle(value) }.isSuccess) update { copy(launcher = value) }
                 else launcherError = true
@@ -372,22 +494,28 @@ internal fun AppearancePreferences(preferences: PlayerPreferences?) {
         if (launcherError) SupportingText(stringResource(R.string.icon_update_error), error = true)
     }
     PreferenceGroup(R.string.dynamic_color) {
-        SeedPicker(appearance.seed) { seed -> update { copy(seed = seed) } }
+        SeedPicker(appearance.seed, Modifier.settingsAnchor(SettingsEntry.DYNAMIC_COLOR)) { seed -> update { copy(seed = seed) } }
     }
     PreferenceGroup(R.string.visual_effects) {
         SwitchPreference(appearance.blur, { update { copy(blur = it) } }, stringResource(R.string.blur_live),
-            modifier = Modifier.testTag("studio/blur"), summary = stringResource(R.string.blur_scope))
+            modifier = Modifier.settingsAnchor(SettingsEntry.BLUR), summary = stringResource(R.string.blur_scope))
         SwitchPreference(appearance.glass, { update { copy(glass = it) } }, stringResource(R.string.glass_effect),
-            modifier = Modifier.testTag("studio/glass"), summary = stringResource(R.string.glass_scope))
+            modifier = Modifier.settingsAnchor(SettingsEntry.GLASS), summary = stringResource(R.string.glass_scope))
         SwitchPreference(appearance.reducedEffects, { update { copy(reducedEffects = it) } }, stringResource(R.string.reduced_effects),
-            modifier = Modifier.testTag("studio/reduce-effects"))
+            modifier = Modifier.settingsAnchor(SettingsEntry.ANIMATION))
         if (Build.VERSION.SDK_INT < 33) SupportingText(stringResource(R.string.visual_fallback), Modifier.padding(horizontal = Spacing.card))
     }
     PreferenceGroup(R.string.navigation_layout) {
+        OverlayDropdownPreference(
+            listOf(stringResource(R.string.settings_navigation_docked), stringResource(R.string.settings_navigation_floating)),
+            appearance.navigationStyle.ordinal, stringResource(R.string.settings_navigation_style),
+            modifier = Modifier.settingsAnchor(SettingsEntry.NAVIGATION),
+            onSelectedIndexChange = { index -> update { copy(navigationStyle = NavigationStyle.entries[index]) } },
+        )
         SwitchPreference(appearance.showLabels, { update { copy(showLabels = it) } }, stringResource(R.string.show_labels),
-            modifier = Modifier.testTag("studio/labels"))
+            modifier = Modifier.settingsAnchor(SettingsEntry.NAV_LABELS))
         SwitchPreference(appearance.hideOnScroll, { update { copy(hideOnScroll = it) } }, stringResource(R.string.hide_nav_scroll),
-            modifier = Modifier.testTag("studio/hide-scroll"))
+            modifier = Modifier.settingsAnchor(SettingsEntry.NAV_SCROLL))
         StudioTab.entries.forEach { tab ->
             val isVisible = tab in appearance.tabs
             SwitchPreference(isVisible, { update { toggle(tab) } }, stringResource(tab.labelRes()),
@@ -396,14 +524,14 @@ internal fun AppearancePreferences(preferences: PlayerPreferences?) {
         SupportingText(stringResource(R.string.nav_visible_hint), Modifier.padding(horizontal = Spacing.card))
         SwitchPreference(appearance.predictiveBack, { update { copy(predictiveBack = it) } },
             stringResource(R.string.predictive_back), summary = stringResource(R.string.predictive_detail),
-            modifier = Modifier.testTag("studio/predictive-back"), enabled = Build.VERSION.SDK_INT >= 34)
+            modifier = Modifier.settingsAnchor(SettingsEntry.BACK_GESTURE), enabled = Build.VERSION.SDK_INT >= 34)
     }
     PreferenceGroup(R.string.interface_scale) {
         Column(Modifier.padding(horizontal = Spacing.card), verticalArrangement = Arrangement.spacedBy(Spacing.small)) {
             Text(stringResource(R.string.scale_label, (appearance.scale * 100).roundToInt()), style = StudioTypography.titleMedium)
             SupportingText(stringResource(R.string.scale_detail))
             Slider(appearance.scale, { value -> update { resize(value) } }, Modifier.fillMaxWidth()
-                .heightIn(min = Spacing.touchTarget).testTag("studio/scale"), valueRange = .8f..1.1f)
+                .heightIn(min = Spacing.touchTarget).settingsAnchor(SettingsEntry.SCALE), valueRange = .8f..1.1f)
             TextAction({ update { resize(1f) } }) { Text(stringResource(R.string.reset_scale)) }
         }
     }
@@ -414,23 +542,30 @@ private fun ExpandablePreferences(
     @StringRes title: Int,
     summary: String? = null,
     tag: String? = null,
+    entry: SettingsEntry? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     var expanded by rememberSaveable { mutableStateOf(false) }
     val state = stringResource(if (expanded) R.string.settings_expanded else R.string.settings_collapsed)
-    val animate = !LocalAppearance.current.reducedEffects
-    val rotation by animateFloatAsState(if (expanded) 180f else 0f,
-        if (animate) tween(MusicMotion.navigation) else snap(), label = "preference disclosure")
+    val action = stringResource(if (expanded) R.string.diagnostics_collapse else R.string.diagnostics_expand)
+    val animate = !LocalAppearance.current.reducedEffects && ValueAnimator.areAnimatorsEnabled()
+    val anchor = when {
+        entry != null -> Modifier.settingsAnchor(entry)
+        tag != null -> Modifier.testTag(tag)
+        else -> Modifier
+    }
     PreferenceGroup {
         BasicComponent(
             title = stringResource(title),
             summary = summary,
             onClick = { expanded = !expanded },
-            modifier = (if (tag == null) Modifier else Modifier.testTag(tag))
-                .heightIn(min = Spacing.touchTarget).semantics { stateDescription = state },
+            onClickLabel = action,
+            role = Role.Button,
+            insideMargin = PaddingValues(horizontal = Spacing.card, vertical = Spacing.item),
+            modifier = anchor.heightIn(min = Spacing.touchTarget).semantics { stateDescription = state },
             endActions = {
-                ProductGlyph(ProductIcon.Down, StudioTheme.colorScheme.onSurfaceSecondary,
-                    Modifier.size(18.dp).rotate(rotation))
+                ProductGlyph(ProductIcon.Chevron, StudioTheme.colorScheme.onSurfaceSecondary,
+                    Modifier.size(20.dp).rotate(if (expanded) -90f else 90f))
             },
         )
         AnimatedVisibility(
@@ -440,7 +575,10 @@ private fun ExpandablePreferences(
             exit = if (animate) shrinkVertically(tween(MusicMotion.navigation), shrinkTowards = Alignment.Top) +
                 fadeOut(tween(MusicMotion.feedback)) else ExitTransition.None,
         ) {
-            Column(Modifier.fillMaxWidth(), content = content)
+            Column(Modifier.fillMaxWidth()) {
+                PreferenceRule(Modifier.padding(horizontal = Spacing.card))
+                content()
+            }
         }
     }
 }
@@ -463,7 +601,7 @@ internal fun selectedBackendLabel(state: AppUiState, rootAllowed: Boolean): Stri
 }
 
 @Composable
-private fun backendLabel(name: String): String =
+internal fun backendLabel(name: String): String =
     if (name == "Accessibility") stringResource(R.string.settings_backend_accessibility) else name
 
 @Composable
@@ -481,42 +619,89 @@ internal fun backendSummary(name: String, status: BackendStatus): String {
 }
 
 @Composable
-private fun <T> StudioDropdown(items: List<T>, value: T, label: @Composable (T) -> String, title: Int,
-                               tag: String, enabled: Boolean = true, onChange: (T) -> Unit) {
+private fun <T> StudioDropdown(items: List<T>, value: T, label: @Composable (T) -> String, entry: SettingsEntry,
+                               enabled: Boolean = true, leading: (@Composable (T) -> Unit)? = null,
+                               onChange: (T) -> Unit) {
     var picking by rememberSaveable { mutableStateOf(false) }
-    val heading = stringResource(title)
-    ArrowPreference(title = heading, summary = label(value), modifier = Modifier.testTag(tag).heightIn(min = Spacing.touchTarget),
+    val heading = stringResource(entry.title)
+    ArrowPreference(title = heading, summary = label(value), modifier = Modifier.settingsAnchor(entry).heightIn(min = Spacing.touchTarget),
         enabled = enabled, onClick = { picking = true })
     if (picking) ProductSheet(heading, { picking = false }) {
         Column(Modifier.heightIn(max = 300.dp).verticalScroll(rememberScrollState()).selectableGroup()) {
             items.forEachIndexed { index, item ->
-                ArrowPreference(title = label(item), modifier = Modifier.testTag("$tag/option/$index").semantics {
+                val preview: (@Composable () -> Unit)? = if (leading == null) null else { { leading(item) } }
+                ArrowPreference(title = label(item), modifier = Modifier.testTag("${entry.anchor}/option/$index").semantics {
                     this.selected = item == value
-                }.heightIn(min = Spacing.touchTarget), onClick = {
-                    picking = false
-                    onChange(item)
-                })
+                }.heightIn(min = Spacing.touchTarget), startAction = preview,
+                    onClick = {
+                        picking = false
+                        onChange(item)
+                    })
             }
         }
     }
 }
+
 @Composable
-internal fun PreferenceGroup(@StringRes title: Int? = null, body: @Composable ColumnScope.() -> Unit) {
-    Column(Modifier.fillMaxWidth()) {
-        PreferenceRule()
-        if (title != null) Text(
-            stringResource(title), Modifier.padding(start = Spacing.card, top = Spacing.item, bottom = Spacing.small),
-            style = StudioTypography.labelLarge, color = StudioTheme.colorScheme.primary,
-        )
-        body()
+private fun ThemePreviews(selected: ThemeMode, onSelect: (ThemeMode) -> Unit) {
+    val colors = StudioTheme.colorScheme
+    val shape = RoundedCornerShape(16.dp)
+    val modes = listOf(ThemeMode.SYSTEM, ThemeMode.LIGHT, ThemeMode.DARK)
+    Row(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(Spacing.small)) {
+        modes.forEach { mode ->
+            val active = mode == selected
+            val title = stringResource(when (mode) {
+                ThemeMode.LIGHT -> R.string.settings_theme_light
+                ThemeMode.DARK -> R.string.settings_theme_dark
+                else -> R.string.settings_theme_system
+            })
+            Column(Modifier.weight(1f).clip(shape).background(colors.surface)
+                .border(if (active) 2.dp else 1.dp, if (active) colors.primary else colors.outline.copy(alpha = .3f), shape)
+                .selectable(active, role = Role.RadioButton, onClick = { onSelect(mode) })
+                .testTag("studio/theme-preview/${mode.name}").padding(horizontal = 4.dp, vertical = 10.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(Spacing.small)) {
+                ThemeSwatch(mode, Modifier.widthIn(max = 72.dp).fillMaxWidth().height(40.dp))
+                Text(title, color = if (active) colors.primary else colors.onSurface,
+                    style = StudioTypography.labelLarge, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+            }
+        }
     }
 }
 
 @Composable
-private fun SeedPicker(seed: StudioSeed?, onSelect: (StudioSeed?) -> Unit) {
+private fun ThemeSwatch(mode: ThemeMode, modifier: Modifier = Modifier.size(52.dp, 34.dp)) {
+    val palette = appearanceThemeController(LocalAppearance.current, mode).currentColors()
+    val canvas = palette.background
+    val surface = palette.surface
+    val accent = palette.primary
+    val ink = palette.onSurfaceSecondary
+    val shape = RoundedCornerShape(8.dp)
+    Column(modifier.clip(shape).background(canvas)
+        .border(1.dp, ink.copy(alpha = .28f), shape).padding(5.dp),
+        verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Row(Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(5.dp)).background(surface).padding(3.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            Box(Modifier.size(8.dp).background(accent, RoundedCornerShape(3.dp)))
+            Box(Modifier.width(14.dp).height(2.dp).background(ink, ShapeTokens.pill))
+        }
+        Box(Modifier.width(24.dp).height(2.dp).background(accent, ShapeTokens.pill))
+    }
+}
+@Composable
+internal fun PreferenceGroup(@StringRes title: Int? = null, body: @Composable ColumnScope.() -> Unit) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Spacing.small)) {
+        if (title != null) SectionTitle(stringResource(title))
+        Card(Modifier.fillMaxWidth(), insideMargin = PaddingValues(0.dp),
+            colors = CardDefaults.defaultColors(color = StudioTheme.colorScheme.surface), content = body)
+    }
+}
+
+@Composable
+private fun SeedPicker(seed: StudioSeed?, modifier: Modifier = Modifier, onSelect: (StudioSeed?) -> Unit) {
     val colors = listOf(null) + StudioSeed.entries
     val automatic = stringResource(R.string.automatic_color)
-    Column(Modifier.padding(horizontal = Spacing.card), verticalArrangement = Arrangement.spacedBy(Spacing.small)) {
+    Column(modifier.padding(horizontal = Spacing.card), verticalArrangement = Arrangement.spacedBy(Spacing.small)) {
         SupportingText(stringResource(R.string.current_color, seed?.title ?: automatic))
         FlowRow(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             colors.forEach { value ->

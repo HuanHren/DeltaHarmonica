@@ -1,59 +1,84 @@
 package com.huanhren.deltaharmonica.ui
 
+import android.animation.ValueAnimator
 import androidx.annotation.StringRes
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
-import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.huanhren.deltaharmonica.R
+import com.huanhren.deltaharmonica.input.BackendAvailability
 import com.huanhren.deltaharmonica.ui.theme.*
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold
+import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.basic.TopAppBar
+import top.yukonga.miuix.kmp.basic.TopAppBarDefaults
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import kotlin.math.roundToInt
 
 internal enum class SettingsPage(
     val path: String,
     @StringRes val title: Int,
-    val icon: ProductIcon,
+    @StringRes val keywords: Int,
 ) {
-    PLAYBACK("playback", R.string.settings_playback, ProductIcon.Wave),
-    OVERLAY("overlay", R.string.settings_overlay, ProductIcon.Overlay),
-    CALIBRATION("calibration", R.string.settings_calibration, ProductIcon.Calibration),
-    LIBRARY("library", R.string.settings_library, ProductIcon.Library),
-    SYSTEM("system", R.string.settings_system, ProductIcon.Shield),
-    UPDATES("updates", R.string.update_title, ProductIcon.Info),
-    ABOUT("about", R.string.settings_about, ProductIcon.Info),
-    APPEARANCE("appearance", R.string.appearance, ProductIcon.Settings);
+    PLAYBACK("playback", R.string.settings_playback, R.string.settings_playback_keywords),
+    OVERLAY("overlay", R.string.settings_overlay, R.string.settings_overlay_description),
+    CALIBRATION("calibration", R.string.settings_calibration, R.string.settings_calibration_description),
+    LIBRARY("library", R.string.settings_library, R.string.settings_library_description),
+    SYSTEM("system", R.string.settings_system, R.string.settings_input_keywords),
+    UPDATES("updates", R.string.update_title, R.string.update_stable_channel),
+    ABOUT("about", R.string.settings_about, R.string.settings_about_description),
+    APPEARANCE("appearance", R.string.appearance, R.string.settings_appearance_keywords);
 
     val route: String get() = "settings/$path"
 
     companion object {
         val categoryGroups = listOf(
-            listOf(PLAYBACK, OVERLAY, CALIBRATION),
-            listOf(LIBRARY, APPEARANCE, SYSTEM, UPDATES, ABOUT),
+            R.string.settings_group_experience to listOf(PLAYBACK, OVERLAY, CALIBRATION),
+            R.string.settings_group_setup to listOf(LIBRARY, APPEARANCE, SYSTEM),
+            R.string.settings_group_application to listOf(UPDATES, ABOUT),
         )
     }
 }
@@ -63,74 +88,181 @@ internal fun SettingsScreen(
     state: AppUiState,
     model: AppViewModel,
     overlayGranted: Boolean,
+    updatesEnabled: Boolean,
+    isCurrentEntry: Boolean,
     onMenu: () -> Unit,
-    onHeaderScroll: (Offset, NestedScrollSource) -> Unit,
-    onCategory: (SettingsPage) -> Unit,
+    showBack: Boolean,
+    onBack: () -> Unit,
+    onCategory: (SettingsPage, SettingsEntry?) -> Unit,
 ) {
     val speed = model.preferences?.speed?.collectAsStateWithLifecycle()?.value ?: 1.0
-    val canvas = StudioTheme.colorScheme.background
-    val reduced = LocalAppearance.current.reducedEffects
-    val header = if (reduced) null else MiuixScrollBehavior(snapAnimationSpec = tween(MusicMotion.navigation), flingAnimationSpec = null)
-    val headerScroll = remember(header, onHeaderScroll) {
-        header?.nestedScrollConnection?.let { connection ->
-            object : NestedScrollConnection by connection {
-                override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset =
-                    connection.onPreScroll(available, source).also { onHeaderScroll(it, source) }
-
-                override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset =
-                    connection.onPostScroll(consumed, available, source).also { onHeaderScroll(it, source) }
-            }
+    val size = LocalWindowInfo.current.containerSize
+    val deviceDensity = LocalDeviceDensity.current
+    val inlineStatus = with(deviceDensity) { size.width.toDp() } >= 360.dp && LocalDensity.current.fontScale <= 1.15f
+    val colors = StudioTheme.colorScheme
+    var searching by rememberSaveable { mutableStateOf(false) }
+    var requestSearchFocus by rememberSaveable { mutableStateOf(false) }
+    val search = rememberTextFieldState()
+    val focus = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
+    val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+    val scroll = rememberScrollState()
+    val expanded = !LocalAppearance.current.reducedEffects && !searching &&
+        ValueAnimator.areAnimatorsEnabled() && with(deviceDensity) { size.height.toDp() } >= 480.dp
+    val header = MiuixScrollBehavior(snapAnimationSpec = tween(MusicMotion.navigation), flingAnimationSpec = null)
+    fun closeSearch() {
+        keyboard?.hide()
+        requestSearchFocus = false
+        searching = false
+        search.setTextAndPlaceCursorAtEnd("")
+    }
+    BackHandler(isCurrentEntry && (searching || !LocalAppearance.current.predictiveBack)) {
+        if (searching) {
+            if (imeVisible) keyboard?.hide() else closeSearch()
+        } else onBack()
+    }
+    LaunchedEffect(requestSearchFocus) {
+        if (requestSearchFocus) {
+            scroll.scrollTo(0)
+            focus.requestFocus()
+            keyboard?.show()
+            requestSearchFocus = false
         }
     }
-    Box(Modifier.fillMaxSize().background(canvas), contentAlignment = Alignment.TopCenter) {
+    val query = search.text.toString().trim()
+    fun open(page: SettingsPage, setting: SettingsEntry? = null) {
+        keyboard?.hide()
+        onCategory(page, setting)
+    }
+    Box(Modifier.fillMaxSize().background(colors.background), contentAlignment = Alignment.TopCenter) {
         Scaffold(
             modifier = Modifier.widthIn(max = Spacing.contentWidth).fillMaxSize(),
-            containerColor = canvas,
+            containerColor = colors.background,
             contentWindowInsets = WindowInsets(0, 0, 0, 0),
             topBar = {
-                TopAppBar(stringResource(R.string.nav_settings), expandable = !reduced, color = canvas,
-                    scrollBehavior = header, defaultWindowInsetsPadding = false, actions = {
-                        MusicIconButton(ProductIcon.More, stringResource(R.string.studio_routes), onMenu, Modifier.testTag("studio/menu"))
-                    })
+                CompositionLocalProvider(LocalDensity provides minimumToolbarDensity(TopAppBarDefaults.CollapsedHeight)) {
+                    TopAppBar(stringResource(R.string.nav_settings), expandable = expanded, color = colors.background,
+                        scrollBehavior = if (expanded) header else null, defaultWindowInsetsPadding = false,
+                        navigationIcon = {
+                            if (searching) SettingsBackButton(::closeSearch)
+                            else if (showBack) SettingsBackButton(onBack)
+                        },
+                        actions = {
+                            if (!searching) MusicIconButton(ProductIcon.More, stringResource(R.string.studio_routes), onMenu,
+                                Modifier.testTag("studio/menu"))
+                        })
+                }
             },
         ) { padding ->
-            Column(Modifier.fillMaxSize().testTag("studio/settings-scroll")
-                .then(if (headerScroll == null) Modifier else Modifier.nestedScroll(headerScroll))
-                .verticalScroll(rememberScrollState()).padding(padding).padding(horizontal = Spacing.page)
-                .padding(bottom = Spacing.item), verticalArrangement = Arrangement.spacedBy(Spacing.card)) {
-                SettingsPage.categoryGroups.forEach { group ->
-                    Column(Modifier.fillMaxWidth()) {
-                        PreferenceRule()
-                        group.forEachIndexed { index, category ->
-                            if (index > 0) PreferenceRule(Modifier.padding(start = 36.dp))
-                            val current = when (category) {
-                                SettingsPage.PLAYBACK -> stringResource(
-                                    R.string.settings_playback_summary, selectedBackendLabel(state, model.rootUiAllowed),
-                                    speed.roundToInt(),
-                                )
-                                SettingsPage.OVERLAY -> overlayStatus(model.rootUiAllowed, overlayGranted)
-                                SettingsPage.CALIBRATION -> settingsCalibrationStatus(state)
-                                SettingsPage.LIBRARY -> settingsLibraryStatus(model)
-                                SettingsPage.SYSTEM -> accessibilityStatus(state)
-                                SettingsPage.UPDATES -> stringResource(R.string.update_stable_channel)
-                                SettingsPage.ABOUT -> versionSummary()
-                                SettingsPage.APPEARANCE -> stringResource(LocalAppearance.current.theme.labelRes())
+            Column(Modifier.fillMaxSize().padding(padding).testTag("studio/settings-scroll")
+                .then(if (expanded) Modifier.nestedScroll(header.nestedScrollConnection) else Modifier)
+                .verticalScroll(scroll).padding(horizontal = Spacing.page)
+                .padding(top = Spacing.small, bottom = Spacing.section),
+                verticalArrangement = Arrangement.spacedBy(Spacing.section)) {
+                if (searching) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        TextField(state = search, modifier = Modifier.weight(1f).focusRequester(focus)
+                            .testTag("studio/settings/query"), lineLimits = TextFieldLineLimits.SingleLine,
+                            label = stringResource(R.string.settings_search))
+                        if (query.isNotEmpty()) MusicIconButton(
+                            ProductIcon.Close, stringResource(R.string.settings_search_clear),
+                            { search.setTextAndPlaceCursorAtEnd("") },
+                        )
+                    }
+                } else {
+                    Row(Modifier.fillMaxWidth().heightIn(min = Spacing.touchTarget).clip(RoundedCornerShape(16.dp))
+                        .background(colors.surfaceVariant).testTag("studio/settings/search")
+                        .clickable(role = Role.Button) {
+                            searching = true
+                            requestSearchFocus = true
+                        }.padding(horizontal = Spacing.card, vertical = Spacing.item),
+                        horizontalArrangement = Arrangement.spacedBy(Spacing.item), verticalAlignment = Alignment.CenterVertically) {
+                        ProductGlyph(ProductIcon.Search, colors.onSurfaceSecondary, Modifier.size(20.dp))
+                        Text(stringResource(R.string.settings_search), color = colors.onSurfaceSecondary,
+                            style = StudioTypography.bodyMedium)
+                    }
+                }
+                if (query.isNotEmpty()) {
+                    SettingsSearchResults(query, model.rootUiAllowed, updatesEnabled, onOpen = ::open)
+                } else {
+                    SettingsPage.categoryGroups.forEach { (groupTitle, categories) ->
+                        PreferenceGroup(groupTitle) {
+                            categories.forEachIndexed { index, category ->
+                                if (index > 0) PreferenceRule(Modifier.padding(horizontal = Spacing.card))
+                                val current = when (category) {
+                                    SettingsPage.PLAYBACK -> stringResource(R.string.player_speed, speed.roundToInt())
+                                    SettingsPage.OVERLAY -> stringResource(when {
+                                        !model.rootUiAllowed -> R.string.settings_permission_unavailable
+                                        overlayGranted -> R.string.settings_permission_granted
+                                        else -> R.string.settings_permission_required
+                                    })
+                                    SettingsPage.CALIBRATION -> settingsCalibrationStatus(state)
+                                    SettingsPage.LIBRARY -> settingsLibraryStatus(model)
+                                    SettingsPage.SYSTEM -> stringResource(
+                                        accessibilitySetting(model.rootUiAllowed, state.accessibilityAvailability()).status,
+                                    )
+                                    SettingsPage.UPDATES -> null
+                                    SettingsPage.ABOUT -> versionSummary()
+                                    SettingsPage.APPEARANCE -> stringResource(LocalAppearance.current.theme.labelRes())
+                                }
+                                SettingsCategoryRow(category, current, inlineStatus && category in inlineStatusPages) { open(category) }
                             }
-                            ArrowPreference(
-                                title = stringResource(category.title),
-                                summary = current,
-                                modifier = Modifier.testTag("studio/settings/category/${category.path}")
-                                    .heightIn(min = Spacing.touchTarget),
-                                startAction = {
-                                    ProductGlyph(category.icon, StudioTheme.colorScheme.primary, Modifier.size(20.dp))
-                                },
-                                insideMargin = PaddingValues(horizontal = 4.dp, vertical = 10.dp),
-                                onClick = { onCategory(category) },
-                            )
                         }
                     }
                 }
             }
+        }
+    }
+}
+
+private val inlineStatusPages = setOf(SettingsPage.PLAYBACK, SettingsPage.OVERLAY, SettingsPage.APPEARANCE)
+
+@Composable
+private fun SettingsCategoryRow(category: SettingsPage, current: String?,
+                                inline: Boolean, onClick: () -> Unit) {
+    ArrowPreference(
+        title = stringResource(category.title),
+        summary = current?.takeUnless { inline },
+        modifier = Modifier.testTag("studio/settings/category/${category.path}").heightIn(min = Spacing.touchTarget),
+        endActions = {
+            if (inline && current != null) Text(current, color = StudioTheme.colorScheme.onSurfaceSecondary,
+                style = StudioTypography.value, maxLines = 1)
+        },
+        insideMargin = PaddingValues(horizontal = Spacing.card, vertical = Spacing.item),
+        onClick = onClick,
+    )
+}
+
+@Composable
+private fun SettingsSearchResults(
+    query: String,
+    rootAllowed: Boolean,
+    updatesEnabled: Boolean,
+    onOpen: (SettingsPage, SettingsEntry?) -> Unit,
+) {
+    val resources = LocalResources.current
+    val entries = SettingsEntry.entries.filter {
+        (rootAllowed || it != SettingsEntry.ROOT) && (updatesEnabled || it.page != SettingsPage.UPDATES)
+    }
+    val matches = searchSettings(query, entries, resources::getString)
+    val categoryMatches = SettingsPage.entries.filter { page ->
+        resources.getString(page.title).contains(query, ignoreCase = true) ||
+            matches.isEmpty() && resources.getString(page.keywords).contains(query, ignoreCase = true)
+    }
+    if (matches.isEmpty() && categoryMatches.isEmpty()) {
+        SupportingText(stringResource(R.string.settings_search_empty))
+        return
+    }
+    PreferenceGroup {
+        matches.forEach { entry ->
+            ArrowPreference(
+                stringResource(entry.title), summary = stringResource(entry.page.title),
+                modifier = Modifier.heightIn(min = Spacing.touchTarget).testTag("studio/settings/result/${entry.name}"),
+                onClick = { onOpen(entry.page, entry) },
+            )
+        }
+        categoryMatches.forEach { page ->
+            SettingsCategoryRow(page, null, inline = false) { onOpen(page, null) }
         }
     }
 }
@@ -143,27 +275,37 @@ internal fun PreferenceRule(modifier: Modifier = Modifier) {
 }
 
 @Composable
-internal fun SettingsDetailPage(page: SettingsPage, onBack: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
-    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+internal fun SettingsDetailPage(
+    page: SettingsPage, highlight: SettingsHighlight?, onBack: () -> Unit, content: @Composable ColumnScope.() -> Unit,
+) {
     val scroll = rememberScrollState()
+    val target = remember(highlight?.entry, scroll) { highlight?.let { SettingsScrollTarget(it, scroll) } }
     Box(Modifier.fillMaxSize().background(StudioTheme.colorScheme.background), contentAlignment = Alignment.TopCenter) {
         StudioDetailScaffold(
             title = stringResource(page.title),
             scrolled = scroll.canScrollBackward,
             modifier = Modifier.widthIn(max = Spacing.contentWidth).fillMaxSize().testTag("studio/settings/page/${page.path}"),
-            navigationIcon = {
-                val label = stringResource(R.string.action_back)
-                IconButton(onClick = onBack, modifier = Modifier.size(Spacing.touchTarget)
-                    .testTag("studio/settings/back").semantics { contentDescription = label }) {
-                    ProductGlyph(ProductIcon.Back, StudioTheme.colorScheme.onSurface, Modifier.size(22.dp)
-                        .scale(scaleX = if (rtl) -1f else 1f, scaleY = 1f))
-                }
-            },
+            navigationIcon = { SettingsBackButton(onBack) },
         ) { padding ->
-            Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(padding)
-                .padding(horizontal = Spacing.page).padding(top = Spacing.small, bottom = Spacing.section),
-                verticalArrangement = Arrangement.spacedBy(Spacing.card), content = content)
+            CompositionLocalProvider(LocalSettingsScrollTarget provides target) {
+                Column(Modifier.fillMaxSize().padding(padding).onGloballyPositioned {
+                    target?.viewportTop?.value = it.positionInRoot().y
+                }.verticalScroll(scroll)
+                    .padding(horizontal = Spacing.page).padding(top = Spacing.small, bottom = Spacing.section),
+                    verticalArrangement = Arrangement.spacedBy(Spacing.card), content = content)
+            }
         }
+    }
+}
+
+@Composable
+private fun SettingsBackButton(onBack: () -> Unit) {
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val label = stringResource(R.string.action_back)
+    IconButton(onClick = onBack, modifier = Modifier.size(Spacing.touchTarget)
+        .testTag("studio/settings/back").semantics { contentDescription = label }) {
+        ProductGlyph(ProductIcon.Back, StudioTheme.colorScheme.onSurface, Modifier.size(22.dp)
+            .scale(scaleX = if (rtl) -1f else 1f, scaleY = 1f))
     }
 }
 
@@ -195,10 +337,14 @@ internal fun settingsLibraryStatus(model: AppViewModel): String {
 }
 
 @Composable
-internal fun accessibilityStatus(state: AppUiState) = stringResource(
-    if (state.backends.any { (name, status) -> name == "Accessibility" && status.available })
-        R.string.settings_accessibility_connected else R.string.settings_accessibility_disconnected
-)
+internal fun accessibilityStatus(state: AppUiState) = stringResource(when (
+    state.accessibilityAvailability()
+) {
+    BackendAvailability.AVAILABLE -> R.string.settings_accessibility_connected
+    BackendAvailability.NOT_ENABLED -> R.string.settings_accessibility_disabled
+    BackendAvailability.NOT_CONNECTED -> R.string.settings_accessibility_disconnected
+    else -> R.string.settings_accessibility_unknown
+})
 
 @Composable
 internal fun versionSummary(): String {

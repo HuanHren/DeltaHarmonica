@@ -6,7 +6,8 @@ import com.huanhren.deltaharmonica.model.InstrumentRuntimeState
 import kotlinx.coroutines.flow.MutableStateFlow
 
 data class PreparedPlayback(val script: PerformanceScript, val plan: PlaybackPlan, val region: Region,
-    val semitone: Boolean, val start: Int, val count: Int, val speed: Double, val warningsConfirmed: Boolean)
+    val semitone: Boolean, val start: Int, val count: Int, val speed: Double, val warningsConfirmed: Boolean,
+    val songId: String? = null)
 
 /** Only held in process memory; a process restart requires a new Dry-run. */
 enum class PlaybackStatus { READY, CHECKING, CONFIRMING, WAITING_FOR_GAME, PLAYING, PAUSING, PAUSED, STOPPING, COMPLETED, FAILED }
@@ -25,10 +26,12 @@ data class ActualTiming(val dispatchMs: Long, val callbackMs: Long?, val noteOff
 }
 object PlaybackPreparation {
     /** Ownership of the arming coroutine and, after handoff, its playback runner. Main thread only. */
-    internal class Session internal constructor(val cancelStart: () -> Unit) {
+    internal class Session internal constructor(val songId: String?, val cancelStart: () -> Unit) {
         var runner: PlaybackRunner? = null
             internal set
         var pendingStopOrigin: PlaybackStopOrigin? = null
+            internal set
+        var historyRecorded = false
             internal set
     }
 
@@ -43,9 +46,9 @@ object PlaybackPreparation {
     val runtimeState = MutableStateFlow(InstrumentRuntimeState())
     val actualTimings = mutableMapOf<Int, ActualTiming>()
 
-    internal fun beginSession(cancelStart: () -> Unit): Session? {
+    internal fun beginSession(songId: String? = null, cancelStart: () -> Unit): Session? {
         if (session != null) return null
-        return Session(cancelStart).also { session = it }
+        return Session(songId, cancelStart).also { session = it }
     }
 
     internal fun owns(owner: Session): Boolean = session === owner
@@ -91,6 +94,14 @@ object PlaybackPreparation {
             actualTimings.remove(actualTimings.keys.first())
         }
         actualTimings[index] = timing
+    }
+
+    /** Record from acknowledged input progress, independent of the observers of [progress]. */
+    internal fun recordConfirmedHistory(owner: Session, completed: Int, record: (String) -> Unit) {
+        if (!owns(owner) || owner.runner == null || completed <= 0 || owner.historyRecorded) return
+        val songId = owner.songId ?: return
+        owner.historyRecorded = true
+        record(songId)
     }
 
     fun stopPlayback(): Boolean = stopPlayback(PlaybackStopOrigin.USER_STOP)

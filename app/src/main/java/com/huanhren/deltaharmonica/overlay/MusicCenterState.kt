@@ -88,18 +88,19 @@ internal fun musicWindowOrigin(
     height: Int,
     protected: List<ScreenPoint>,
     bar: OverlayRect,
+    insets: OverlayInsets = OverlayInsets(),
 ): ScreenPoint? {
-    if (width <= 0 || height <= 0 || width > screen.width || height > screen.height) return null
-    val right = screen.width - width
-    val bottom = screen.height - height
-    val xs = (listOf(right, 0, bar.right, bar.x - width) + protected.flatMap {
+    if (width <= 0 || height <= 0 || width > insets.availableWidth(screen) || height > insets.availableHeight(screen)) return null
+    val right = screen.width - insets.right - width
+    val bottom = screen.height - insets.bottom - height
+    val xs = (listOf(right, insets.left, bar.right, bar.x - width) + protected.flatMap {
         val x = floor(it.x).toInt()
         listOf(x + 1, x - width)
-    }).filter { it in 0..right }.distinct()
-    val ys = (listOf(0, bottom, bar.bottom, bar.y - height) + protected.flatMap {
+    }).filter { it in insets.left..right }.distinct()
+    val ys = (listOf(insets.top, bottom, bar.bottom, bar.y - height) + protected.flatMap {
         val y = floor(it.y).toInt()
         listOf(y + 1, y - height)
-    }).filter { it in 0..bottom }.distinct()
+    }).filter { it in insets.top..bottom }.distinct()
     for (x in xs) for (y in ys) {
         val window = OverlayRect(x, y, width, height)
         if (!window.overlaps(bar) && protected.none(window::contains)) return ScreenPoint(x.toFloat(), y.toFloat())

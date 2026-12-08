@@ -34,4 +34,11 @@
     <string name="studio_workspace_look">Workspace and launcher</string>
     <string name="session_overlay_timing">%1$s · %2$s</string>
     <string name="studio_miuix_license">Miuix license</string>
+    <string name="library_loading_tracks">Reading the library…</string>
+    <string name="library_filter_source">Source</string>
+    <string name="library_filter_order">Sort by</string>
+    <string name="player_details_status">Current status</string>
+    <string name="player_details_actions">Before playing</string>
+    <string name="player_input_unavailable">Input backend unavailable</string>
+    <string name="player_spoken_progress">%1$s played of %2$s</string>
 </resources>

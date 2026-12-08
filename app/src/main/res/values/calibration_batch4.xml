@@ -1,0 +1,9 @@
+<resources>
+    <string name="calibration_panel_no_space">当前布局没有足够空间展开面板</string>
+    <string name="calibration_align_markers">拖动 %1$d 个标记，与游戏按键对齐。</string>
+    <string name="calibration_selected_target">选中标记 · %1$s</string>
+    <string name="calibration_advanced">高级坐标</string>
+    <string name="calibration_advanced_hide">收起高级坐标</string>
+    <string name="calibration_test_result">测试结果</string>
+    <string name="game_cal_align_markers">拖动标记，与对应的游戏按键对齐。</string>
+</resources>

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="overlay_bubble_ready">Ready</string>
+    <string name="overlay_bubble_waiting">Waiting</string>
+    <string name="overlay_bubble_playing">Playing</string>
+    <string name="overlay_bubble_paused">Paused</string>
+    <string name="overlay_bubble_finished">Finished</string>
+    <string name="overlay_bubble_failed">Issue</string>
+    <string name="overlay_volume_unavailable">Volume unavailable</string>
+    <string name="overlay_drag_handle">Move floating player</string>
+    <string name="overlay_playback_time">%1$s / %2$s</string>
+    <string name="overlay_unmapped_next">Unmapped notes: %1$d. Choose another track in Music center.</string>
+</resources>

@@ -1,14 +1,18 @@
 # DeltaHarmonica
 
-Android 游戏口琴演奏助手。支持搜索和下载公开曲谱，也可以导入 MIDI 或 JSON 演奏脚本。曲目保存在本地，使用已校准的 12 个目标通过 Root 或 Android 无障碍演奏。应用界面使用 Jetpack Compose 和 Miuix，支持游戏内浮窗选曲、试听和整曲演奏。
+Android 游戏口琴演奏助手。可搜索和下载公开曲谱，也可导入 MIDI、RMID、JSON 演奏脚本、DFHS1 或包含单首 MIDI 的 ZIP。曲目保存在本地，使用已校准的 12 个目标通过 Root 或 Android 无障碍演奏。应用界面使用 Jetpack Compose 和 Miuix，支持在游戏悬浮窗内选曲、试听和演奏。
+
+## 下载
+
+从 GitHub Releases 下载签名 APK。已有同签名版本可直接覆盖升级，保留本地曲目、校准和偏好。 [正式版下载](https://github.com/HuanHren/DeltaHarmonica/releases/latest) · [更新日志](CHANGELOG.md) · [2.5.0 发布验收](docs/RELEASE_2_5_0_REPORT.md)
 
 ## 使用
 
-1. 在「设置 → 演奏与输入」选择演奏后端。Root 授权可在「权限与系统」中检查和重新申请。无障碍和悬浮窗权限分别从「权限与系统」和「悬浮窗与游戏内控制」进入。
-2. 从首页打开「导入 MIDI / JSON」。MIDI 可选择旋律轨道、单音化策略和移调。JSON 演奏脚本可直接加入曲库。
-3. 从「设置 → 校准与布局」打开游戏内校准，再进入横屏口琴界面。点开悬浮胶囊，把 8 个音键、3 个音区控制点及半音控制点对准游戏界面，保存后确认坐标。
+1. 在「设置 → 播放与演奏」选择演奏后端。在「输入与权限」检查 Root 授权、无障碍服务、悬浮窗及实际输入状态。
+2. 从首页进入导入页并选择文件。MIDI 可选择旋律轨道、单音化策略和移调。符合格式的 JSON 演奏脚本可直接加入曲库。
+3. 从「设置 → 校准与布局」打开游戏内校准，再进入横屏口琴界面。点开悬浮胶囊，对准 8 个音键、3 个音区控制点和半音控制点后保存。
 4. 从曲库进入「演奏」，或打开游戏悬浮窗后直接选曲。选择 8 音、16 音或整曲，以及 1× 或 2×。确认游戏音区、半音和校准后开始演奏。
-5. 演奏时可使用屏幕上的停止按钮。「演奏与输入」中可以管理音量减停止和无障碍音量加暂停。
+5. 演奏时可使用屏幕上的停止按钮。「播放与演奏」中可以管理音量减停止和无障碍音量加暂停。
 
 [设置与游戏内校准指南](docs/settings-and-calibration.md)
 
@@ -22,7 +26,7 @@ Android 游戏口琴演奏助手。支持搜索和下载公开曲谱，也可以
 
 ## 游戏内音乐中心与正式版更新
 
-打开游戏悬浮窗后，进入「音乐中心」即可搜索公开曲谱、查看详情、下载、收藏和打开最近播放。演奏时，在校准布局留出空间的情况下可以直接浏览曲库。授权状态和版本更新分别在「权限与系统」和「版本更新」中查看。
+打开游戏悬浮窗后，进入「音乐中心」即可搜索公开曲谱、查看详情、下载、收藏和打开最近播放。演奏时，在校准布局留出空间的情况下可以直接浏览曲库。授权状态和版本更新分别在「输入与权限」和「版本更新」中查看。
 
 [游戏内音乐中心与验收说明](docs/IN_GAME_MUSIC_CENTER.md)
 
@@ -36,10 +40,11 @@ Android 游戏口琴演奏助手。支持搜索和下载公开曲谱，也可以
 
 ```powershell
 .\gradlew.bat assembleDebug testDebugUnitTest lintDebug
+.\gradlew.bat assembleRelease testReleaseUnitTest lintRelease
 .\gradlew.bat assembleInstrumented assembleInstrumentedAndroidTest
 ```
 
-Debug APK 位于 `app/build/outputs/apk/debug/app-debug.apk`。
+Debug APK 位于 `app/build/outputs/apk/debug/app-debug.apk`。配置签名后，Release APK 位于 `app/build/outputs/apk/release/app-release.apk`。
 
 ## 测试与数据
 

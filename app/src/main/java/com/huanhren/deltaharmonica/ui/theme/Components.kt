@@ -1,5 +1,7 @@
 package com.huanhren.deltaharmonica.ui.theme
 
+import android.animation.ValueAnimator
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -7,6 +9,7 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
@@ -15,30 +18,99 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import top.yukonga.miuix.kmp.basic.Button as MiuixButton
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card as MiuixCard
+import com.huanhren.deltaharmonica.R
+import com.huanhren.deltaharmonica.ui.ProductGlyph
+import com.huanhren.deltaharmonica.ui.ProductIcon
+import top.yukonga.miuix.kmp.basic.IconButton
+import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
+import top.yukonga.miuix.kmp.basic.Scaffold
+import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.basic.TopAppBar
+import top.yukonga.miuix.kmp.basic.TopAppBarDefaults
+import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 internal val LocalStudioGutters = androidx.compose.runtime.staticCompositionLocalOf { PaddingValues() }
 
 @Composable
-fun Page(title: String, modifier: Modifier = Modifier, onBack: (() -> Unit)? = null,
-         actions: (@Composable RowScope.() -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
+fun Page(
+    title: String,
+    modifier: Modifier = Modifier,
+    onBack: (() -> Unit)? = null,
+    actions: (@Composable RowScope.() -> Unit)? = null,
+    content: @Composable ColumnScope.() -> Unit,
+) {
     val gutters = LocalStudioGutters.current
-    Box(Modifier.fillMaxSize().background(StudioTheme.colorScheme.background), contentAlignment = Alignment.TopCenter) {
-        Column(modifier.widthIn(max = Spacing.contentWidth).fillMaxWidth().verticalScroll(rememberScrollState())
-            .padding(horizontal = Spacing.page).padding(top = Spacing.item + gutters.calculateTopPadding(), bottom = Spacing.item + gutters.calculateBottomPadding()), verticalArrangement = Arrangement.spacedBy(Spacing.card)) {
-            onBack?.let { TextAction(onClick = it) { Text(androidx.compose.ui.res.stringResource(com.huanhren.deltaharmonica.R.string.action_back)) } }
-            if (actions == null) PageTitle(title)
-            else Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.weight(1f)) { PageTitle(title) }
-                actions()
-            }
-            content()
+    val canvas = MiuixTheme.colorScheme.background
+    val expandable = !LocalAppearance.current.reducedEffects && ValueAnimator.areAnimatorsEnabled()
+    val scrollBehavior = if (expandable) MiuixScrollBehavior() else null
+    val barDensity = minimumToolbarDensity(TopAppBarDefaults.CollapsedHeight)
+    Box(
+        Modifier.fillMaxSize().background(canvas).padding(gutters),
+        contentAlignment = Alignment.TopCenter,
+    ) {
+        Scaffold(
+            modifier = Modifier.widthIn(max = Spacing.contentWidth).fillMaxSize(),
+            containerColor = canvas,
+            contentWindowInsets = WindowInsets(0, 0, 0, 0),
+            topBar = {
+                CompositionLocalProvider(LocalDensity provides barDensity) {
+                    TopAppBar(
+                        title = title,
+                        modifier = Modifier.testTag("page/top-app-bar"),
+                        color = canvas,
+                        expandable = expandable,
+                        scrollBehavior = scrollBehavior,
+                        defaultWindowInsetsPadding = false,
+                        navigationIcon = {
+                            if (onBack != null) {
+                                val label = stringResource(R.string.action_back)
+                                IconButton(
+                                    onClick = onBack,
+                                    modifier = Modifier.semantics { contentDescription = label },
+                                    minWidth = Spacing.touchTarget,
+                                    minHeight = Spacing.touchTarget,
+                                ) {
+                                    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+                                    ProductGlyph(
+                                        ProductIcon.Back,
+                                        MiuixTheme.colorScheme.onSurface,
+                                        Modifier.size(21.dp).graphicsLayer { scaleX = if (rtl) -1f else 1f },
+                                    )
+                                }
+                            }
+                        },
+                        actions = { actions?.invoke(this) },
+                    )
+                }
+            },
+        ) { padding ->
+            val headerScroll = if (scrollBehavior == null) Modifier else Modifier.nestedScroll(scrollBehavior.nestedScrollConnection)
+            Column(
+                modifier.fillMaxSize()
+                    .padding(padding)
+                    .then(headerScroll)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = Spacing.page, vertical = Spacing.item),
+                verticalArrangement = Arrangement.spacedBy(Spacing.item),
+                content = content,
+            )
         }
     }
 }
@@ -50,7 +122,12 @@ fun PageTitle(title: String) {
 
 @Composable
 fun SectionTitle(title: String) {
-    Text(title, style = StudioTheme.typography.titleLarge)
+    SmallTitle(
+        text = title,
+        modifier = Modifier.semantics { heading() },
+        textColor = MiuixTheme.colorScheme.onSurface,
+        insideMargin = PaddingValues(0.dp),
+    )
 }
 
 @Composable
@@ -63,9 +140,15 @@ fun ProductCard(modifier: Modifier = Modifier, color: Color = StudioTheme.colorS
 
 @Composable
 fun PrimaryButton(label: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
-    MiuixButton(onClick = onClick, modifier = modifier.heightIn(min = Spacing.touchTarget), enabled = enabled, colors = ButtonDefaults.buttonColorsPrimary()) {
-        Text(label, color = if (enabled) StudioTheme.colorScheme.onPrimary else StudioTheme.colorScheme.onSurfaceVariant,
-            style = StudioTheme.typography.labelLarge)
+    MiuixButton(
+        onClick = onClick,
+        modifier = modifier,
+        enabled = enabled,
+        minWidth = Spacing.touchTarget,
+        minHeight = Spacing.touchTarget,
+        colors = ButtonDefaults.buttonColorsPrimary(),
+    ) {
+        Text(label, style = MiuixTheme.textStyles.button)
     }
 }
 
@@ -116,7 +199,7 @@ fun ProductDialog(title: String, onClose: () -> Unit, confirm: String, onConfirm
         Column(verticalArrangement = Arrangement.spacedBy(Spacing.item)) {
             text()
             FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.small)) {
-                TextAction(onClick = onClose) { Text(androidx.compose.ui.res.stringResource(android.R.string.cancel)) }
+                TextAction(onClick = onClose) { Text(stringResource(android.R.string.cancel)) }
                 PrimaryButton(confirm, onConfirm, enabled = enabled)
             }
         }

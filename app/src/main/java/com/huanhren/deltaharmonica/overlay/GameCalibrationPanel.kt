@@ -78,13 +78,16 @@ internal class GameCalibrationPanel(
         private set
     private var tab = Tab.POSITION
     private var more = false
+    private var advanced = false
     private var state: State? = null
     private val bindings = mutableListOf<(State) -> Unit>()
-    val collapsedWidth get() = style.dp(174)
+    val collapsedWidth get() = maxOf(style.dp(174), style.touchSize * 3)
     val collapsedHeight get() = style.touchSize
     val preferredWidth get() = maxOf(style.dp(372), style.touchSize * 4 + style.dp(42))
     val maxHeight get() = style.dp(490)
     val screenMargin get() = style.dp(8)
+    val minimumWidth get() = style.touchSize * 4
+    val minimumHeight get() = style.touchSize * 2 + style.dp(19)
 
     init { render() }
 
@@ -99,6 +102,14 @@ internal class GameCalibrationPanel(
         bindings.forEach { it(value) }
     }
 
+    fun minimize() {
+        if (minimized) return
+        minimized = true
+        more = false
+        advanced = false
+        render()
+    }
+
     private fun text(@StringRes id: Int, vararg args: Any) = context.getString(id, *args)
 
     private fun render() {
@@ -107,7 +118,7 @@ internal class GameCalibrationPanel(
         if (minimized) {
             val capsule = row().apply {
                 gravity = Gravity.CENTER_VERTICAL
-                background = style.panelBackground(capsule = true)
+                background = style.gamePanelBackground(capsule = true)
                 setPadding(style.dp(10), 0, style.dp(10), 0)
                 isFocusable = true
                 contentDescription = text(R.string.game_cal_expand)
@@ -120,7 +131,11 @@ internal class GameCalibrationPanel(
             labels.addView(style.text(text(R.string.game_cal_title), 13f, strong = true).oneLine())
             labels.addView(boundText(11f) { readiness(it) }.oneLine())
             capsule.addView(labels, LinearLayout.LayoutParams(0, -2, 1f))
-            capsule.addView(style.text("›", 22f, strong = true))
+            capsule.addView(ImageView(context).apply {
+                setImageDrawable(style.gameIcon(GameOverlayIcon.CHEVRON_DOWN))
+                scaleType = ImageView.ScaleType.CENTER
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            }, LinearLayout.LayoutParams(style.dp(24), style.touchSize))
             drag(capsule) {
                 minimized = false
                 render()
@@ -129,7 +144,7 @@ internal class GameCalibrationPanel(
             view.addView(capsule, FrameLayout.LayoutParams(-1, -1))
         } else {
             val card = column().apply {
-                background = style.panelBackground()
+                background = style.gamePanelBackground()
                 setPadding(style.dp(12), style.dp(6), style.dp(12), style.dp(8))
             }
             val header = row().apply { gravity = Gravity.CENTER_VERTICAL }
@@ -142,35 +157,25 @@ internal class GameCalibrationPanel(
                 more = !more
                 render()
             }
-            addButton(header, "−", width = style.touchSize, size = 19f, description = text(R.string.game_cal_collapse)) {
-                minimized = true
-                more = false
-                render()
-            }
+            header.addView(style.gameIconButton(
+                GameOverlayIcon.CHEVRON_UP, text(R.string.game_cal_collapse), quiet = true, action = ::minimize,
+            ), LinearLayout.LayoutParams(style.touchSize, style.touchSize).apply { marginStart = style.dp(4) })
             card.addView(header)
-            card.addView(boundText(11f) { value ->
-                val target = value.targets.find { it.id == value.selected }?.let(::targetLabel)
-                    ?: text(R.string.game_cal_choose_target)
-                val register = value.runtime.pitchRegion?.let(::regionLabel) ?: text(R.string.game_cal_unknown)
-                val semitone = value.runtime.semitoneEnabled?.let(::semitoneLabel) ?: text(R.string.game_cal_semitone_unknown)
-                val saved = text(when {
-                    value.draft -> R.string.game_cal_draft
-                    value.hasReference -> R.string.game_cal_ready
-                    else -> R.string.game_cal_unsaved
-                })
-                text(R.string.game_cal_summary, target, register, semitone, saved)
-            }.apply { maxLines = 2; ellipsize = TextUtils.TruncateAt.END }, sectionParams())
-
             val scroll = ScrollView(context).apply { isVerticalScrollBarEnabled = true }
             val body = column()
-            body.addView(boundText(13f) { it.notice }.apply {
+            if (!more) {
+                body.addView(row().apply {
+                    addButton(this, text(R.string.game_cal_save), primary = true,
+                        enabled = { !it.busy && it.compatible }, action = actions.save)
+                    addButton(this, text(R.string.game_cal_tap), enabled = ::canTap, action = actions.testTap)
+                }, sectionParams())
+            }
+            body.addView(boundText(13f) { it.notice.ifBlank { if (more) "" else readiness(it) } }.apply {
                 accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
-                bind { visibility = if (it.notice.isBlank()) View.GONE else View.VISIBLE }
+                bind { visibility = if (text.isBlank()) View.GONE else View.VISIBLE }
             }, sectionParams())
             if (more) addMore(body) else {
                 body.addView(row().apply {
-                    addButton(this, text(R.string.game_cal_save), primary = true, enabled = { !it.busy && it.compatible }, action = actions.save)
-                    addButton(this, text(R.string.game_cal_tap), enabled = ::canTap, action = actions.testTap)
                     addButton(this, text(R.string.game_cal_recalibrate), enabled = { !it.busy }, action = actions.recalibrate)
                     val markers = addButton(this, text(R.string.game_cal_hide), enabled = { !it.busy }, action = actions.toggleMarkers)
                     bind { markers.text = text(if (it.shown) R.string.game_cal_hide else R.string.game_cal_show) }
@@ -200,29 +205,52 @@ internal class GameCalibrationPanel(
 
     private fun addPosition(body: LinearLayout) {
         addTargetPicker(body)
-        body.addView(boundText(12f) { state ->
-            val target = state.targets.find { it.id == state.selected }
-            val display = state.display
-            if (target == null || display == null) text(R.string.game_cal_choose_target)
-            else {
-                val point = Coordinates.toScreen(target.position, display)
-                text(R.string.game_cal_coordinates, point.x.roundToInt(), point.y.roundToInt(), target.position.x, target.position.y)
-            }
-        }, sectionParams())
+        body.addView(style.text(text(R.string.game_cal_align_markers), 12f), sectionParams())
         body.addView(row().apply {
-            val available: (State) -> Boolean = { !it.busy && it.compatible && it.selected != null }
-            addButton(this, "X −250", enabled = available, description = text(R.string.game_cal_nudge_x, -250)) { actions.nudge(-250, 0) }
-            addButton(this, "X +250", enabled = available, description = text(R.string.game_cal_nudge_x, 250)) { actions.nudge(250, 0) }
-            addButton(this, "Y −250", enabled = available, description = text(R.string.game_cal_nudge_y, -250)) { actions.nudge(0, -250) }
-            addButton(this, "Y +250", enabled = available, description = text(R.string.game_cal_nudge_y, 250)) { actions.nudge(0, 250) }
-        }, sectionParams())
-        body.addView(style.text(text(R.string.game_cal_position_tip), 12f), sectionParams())
-        body.addView(row().apply {
-            val confirm = addButton(this, text(R.string.game_cal_confirm), primary = true,
+            val confirm = addButton(this, text(R.string.game_cal_confirm),
                 enabled = { !it.busy && !it.draft && it.compatible && it.hasReference },
                 action = actions.confirmCoordinates)
             bind { confirm.text = text(if (it.coordinatesConfirmed) R.string.game_cal_confirmed else R.string.game_cal_confirm) }
         }, sectionParams())
+        val details = column().apply { visibility = if (advanced) View.VISIBLE else View.GONE }
+        body.addView(row().apply {
+            val disclosureLabel = if (advanced) R.string.calibration_advanced_hide else R.string.calibration_advanced
+            val disclosureIcon = if (advanced) GameOverlayIcon.CHEVRON_UP else GameOverlayIcon.CHEVRON_DOWN
+            lateinit var disclosure: Button
+            disclosure = addButton(this, text(disclosureLabel), icon = disclosureIcon) {
+                advanced = !advanced
+                details.visibility = if (advanced) View.VISIBLE else View.GONE
+                disclosure.text = text(if (advanced) R.string.calibration_advanced_hide else R.string.calibration_advanced)
+                val icon = if (advanced) GameOverlayIcon.CHEVRON_UP else GameOverlayIcon.CHEVRON_DOWN
+                disclosure.setCompoundDrawablesRelative(style.gameIcon(icon, 17), null, null, null)
+            }
+        }, sectionParams())
+        addAdvancedCoordinates(details)
+        body.addView(details)
+    }
+
+    private fun addAdvancedCoordinates(body: LinearLayout) {
+        body.addView(boundText(12f) { state ->
+            val target = state.targets.find { it.id == state.selected }
+            val display = state.display
+            if (target == null || display == null || !state.compatible) ""
+            else {
+                val point = Coordinates.toScreen(target.position, display)
+                text(R.string.game_cal_coordinates, point.x.roundToInt(), point.y.roundToInt(), target.position.x, target.position.y)
+            }
+        }.apply {
+            bind { state -> visibility = if (state.compatible && state.display != null && state.selected != null) View.VISIBLE else View.GONE }
+        }, sectionParams())
+        val available: (State) -> Boolean = { !it.busy && it.compatible && it.selected != null }
+        body.addView(row().apply {
+            addButton(this, "X −250", enabled = available, description = text(R.string.game_cal_nudge_x, -250)) { actions.nudge(-250, 0) }
+            addButton(this, "X +250", enabled = available, description = text(R.string.game_cal_nudge_x, 250)) { actions.nudge(250, 0) }
+        }, sectionParams())
+        body.addView(row().apply {
+            addButton(this, "Y −250", enabled = available, description = text(R.string.game_cal_nudge_y, -250)) { actions.nudge(0, -250) }
+            addButton(this, "Y +250", enabled = available, description = text(R.string.game_cal_nudge_y, 250)) { actions.nudge(0, 250) }
+        }, sectionParams())
+        body.addView(style.text(text(R.string.game_cal_position_tip), 12f), sectionParams())
     }
 
     private fun addTest(body: LinearLayout) {
@@ -320,8 +348,9 @@ internal class GameCalibrationPanel(
         }
         val field = FrameLayout(context)
         field.addView(picker, FrameLayout.LayoutParams(-1, -1))
-        field.addView(style.text("⌄", 18f, strong = true).apply {
-            gravity = Gravity.CENTER
+        field.addView(ImageView(context).apply {
+            setImageDrawable(style.gameIcon(GameOverlayIcon.CHEVRON_DOWN))
+            scaleType = ImageView.ScaleType.CENTER
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         }, FrameLayout.LayoutParams(style.dp(30), -1, Gravity.END))
         body.addView(field, sectionParams(style.touchSize))
@@ -396,12 +425,13 @@ internal class GameCalibrationPanel(
         primary: Boolean = false,
         size: Float = 12f,
         description: String? = null,
+        icon: GameOverlayIcon? = null,
         enabled: (State) -> Boolean = { true },
         action: () -> Unit,
-    ): Button = style.button(label, selected, primary, size = size, action = action).apply {
+    ): Button = style.button(label, selected, primary, size = size, icon = icon, action = action).apply {
         description?.let { contentDescription = it }
         val gap = if (row.childCount == 0) 0 else style.dp(4)
-        row.addView(this, LinearLayout.LayoutParams(width, style.touchSize, if (width == 0) 1f else 0f).apply {
+        row.addView(this, LinearLayout.LayoutParams(width, ViewGroup.LayoutParams.WRAP_CONTENT, if (width == 0) 1f else 0f).apply {
             marginStart = gap
         })
         bind { isEnabled = enabled(it) }

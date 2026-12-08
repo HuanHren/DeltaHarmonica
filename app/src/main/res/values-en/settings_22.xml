@@ -1,14 +1,14 @@
 <resources>
-    <string name="settings_playback">Playback and input</string>
+    <string name="settings_playback">Playback and performance</string>
     <string name="settings_playback_description">Default speed, range and input method</string>
-    <string name="settings_overlay">Overlay and game controls</string>
+    <string name="settings_overlay">In-game overlay</string>
     <string name="settings_overlay_description">In-game player and overlay access</string>
     <string name="settings_calibration">Calibration and layout</string>
     <string name="settings_calibration_description">Edit, save and test touch points</string>
     <string name="settings_library">Library and import</string>
     <string name="settings_library_description">Browse tracks or import MIDI and JSON</string>
-    <string name="settings_system">Permissions and system</string>
-    <string name="settings_system_description">Accessibility, themes and app layout</string>
+    <string name="settings_system">Input and permissions</string>
+    <string name="settings_system_description">Accessibility, root and overlay access</string>
     <string name="settings_appearance_description">Theme and language</string>
     <string name="settings_about">About and diagnostics</string>
     <string name="settings_about_description">App version, licenses and backend status</string>

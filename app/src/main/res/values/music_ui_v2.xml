@@ -34,4 +34,11 @@
     <string name="studio_workspace_look">工作台与启动器</string>
     <string name="session_overlay_timing">%1$s · %2$s</string>
     <string name="studio_miuix_license">Miuix 许可证</string>
+    <string name="library_loading_tracks">正在读取曲库…</string>
+    <string name="library_filter_source">来源</string>
+    <string name="library_filter_order">排序</string>
+    <string name="player_details_status">当前状态</string>
+    <string name="player_details_actions">演奏准备</string>
+    <string name="player_input_unavailable">输入后端不可用</string>
+    <string name="player_spoken_progress">已播放 %1$s，共 %2$s</string>
 </resources>

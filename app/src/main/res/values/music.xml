@@ -80,7 +80,7 @@
     <string name="player_confirm_prepare">确认并准备</string>
     <string name="player_confirm_meta">%1$s · 预计 %2$s · 确认后切回游戏口琴界面</string>
     <string name="player_confirm_calibrated">我已校准所有目标，并确认游戏处于口琴界面。</string>
-    <string name="player_phase_ready">等待播放</string>
+    <string name="player_phase_ready">准备就绪</string>
     <string name="player_phase_checking">正在检查脚本</string>
     <string name="player_phase_confirming">等待确认演奏</string>
     <string name="player_phase_waiting">等待游戏获得焦点</string>

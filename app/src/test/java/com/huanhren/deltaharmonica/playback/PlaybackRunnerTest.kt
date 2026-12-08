@@ -52,6 +52,47 @@ class PlaybackRunnerTest {
         }
     }
 
+    @Test fun confirmedPlaybackRecordsEachSessionOnceWithoutWaitingForAReadyState() {
+        val before = PlaybackPreparation.progress.value
+        val terminal = PlaybackProgress(total = 2, completed = 2, phase = PlaybackStatus.COMPLETED)
+        val played = mutableListOf<String>()
+        try {
+            for ((previousSessions, songId) in listOf("song-a", "song-b", "song-a").withIndex()) {
+                val owner = checkNotNull(PlaybackPreparation.beginSession(songId) {})
+                try {
+                    assertTrue(PlaybackPreparation.attachRunner(owner, PlaybackRunner()))
+                    PlaybackPreparation.recordConfirmedHistory(owner, 0) { played += it }
+                    assertEquals(previousSessions, played.size)
+                    PlaybackPreparation.recordConfirmedHistory(owner, 1) { played += it }
+                    PlaybackPreparation.recordConfirmedHistory(owner, 2) { played += it }
+                } finally {
+                    PlaybackPreparation.finishSession(owner, terminal)
+                }
+            }
+            assertEquals(listOf("song-a", "song-b", "song-a"), played)
+        } finally {
+            PlaybackPreparation.progress.value = before
+        }
+    }
+
+    @Test fun historyIgnoresStaleOwnersAndUnsavedSongs() {
+        val before = PlaybackPreparation.progress.value
+        val played = mutableListOf<String>()
+        val stale = checkNotNull(PlaybackPreparation.beginSession("old-song") {})
+        assertTrue(PlaybackPreparation.attachRunner(stale, PlaybackRunner()))
+        assertTrue(PlaybackPreparation.finishSession(stale, before))
+
+        val owner = checkNotNull(PlaybackPreparation.beginSession {})
+        try {
+            assertTrue(PlaybackPreparation.attachRunner(owner, PlaybackRunner()))
+            PlaybackPreparation.recordConfirmedHistory(stale, 1) { played += it }
+            PlaybackPreparation.recordConfirmedHistory(owner, 1) { played += it }
+            assertTrue(played.isEmpty())
+        } finally {
+            PlaybackPreparation.finishSession(owner, before)
+        }
+    }
+
     @Test fun stoppingDuringArmingPreventsTransferToTheRunner() {
         val before = PlaybackPreparation.progress.value
         var cancellations = 0

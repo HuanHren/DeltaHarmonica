@@ -1,5 +1,9 @@
 package com.huanhren.deltaharmonica.ui
 
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.huanhren.deltaharmonica.data.ImportPhase
 import com.huanhren.deltaharmonica.data.ImportUiState
 import com.huanhren.deltaharmonica.data.SongLibraryItem
@@ -10,6 +14,29 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 enum class SongSort(val label: String) { IMPORTED("导入时间"), NAME("曲名"), RECENT("最近演奏") }
+
+private val importedTitleExtensions = setOf("mid", "midi", "rmid", "json", "dfhs", "zip")
+
+internal fun libraryDisplayTitle(displayName: String, originalFileName: String): String {
+    if (displayName != originalFileName) return displayName
+    val separator = displayName.lastIndexOf('.')
+    if (separator < 1) return displayName
+    val title = displayName.substring(0, separator)
+    val extension = displayName.substring(separator + 1).lowercase(Locale.ROOT)
+    return if (title.isNotBlank() && extension in importedTitleExtensions) title else displayName
+}
+
+internal fun SongLibraryItem.displayTitle(): String = libraryDisplayTitle(displayName, originalFileName)
+
+@Composable
+internal fun currentSongTitle(model: AppViewModel): String {
+    val workspace = model.midiWorkspace
+    val name = workspace.name
+    val id = workspace.songId ?: return name
+    val songs by model.songs.items.collectAsStateWithLifecycle()
+    val item = remember(songs, id) { songs.firstOrNull { it.id == id } }
+    return item?.takeIf { it.displayName == name }?.displayTitle() ?: name
+}
 
 internal fun visibleSongs(songs: List<SongLibraryItem>, query: String, sort: SongSort, recent: Map<String, Long>): List<SongLibraryItem> {
     val order = when (sort) {

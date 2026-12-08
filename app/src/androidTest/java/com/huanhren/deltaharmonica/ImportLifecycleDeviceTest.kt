@@ -69,7 +69,7 @@ class ImportLifecycleDeviceTest {
             val reading = context.getString(R.string.import_detail_reading)
             compose.waitUntil(10_000) { compose.onAllNodesWithText(reading).fetchSemanticsNodes().isNotEmpty() }
             compose.onNodeWithTag("import/pick").assertIsNotEnabled()
-            compose.onNodeWithText(context.getString(R.string.action_back)).performClick()
+            compose.onNodeWithContentDescription(context.getString(R.string.action_back)).performClick()
             compose.onNodeWithTag("nav/settings").performClick()
             compose.waitForTag("nav/library").performClick()
             compose.waitForTag("library/import").performClick()
@@ -95,9 +95,10 @@ class ImportLifecycleDeviceTest {
             val saved = context.getString(R.string.import_detail_json_saved)
             compose.waitUntil(20_000) { compose.onAllNodesWithText(saved).fetchSemanticsNodes().isNotEmpty() }
             compose.onNodeWithText(context.getString(R.string.import_view_library)).performScrollTo().performClick()
-            compose.onNode(hasText(name) and hasAnyAncestor(hasTestTag("library/list"))).assertExists()
+            compose.onNode(hasText(name.removeSuffix(".json")) and hasAnyAncestor(hasTestTag("library/list"))).assertExists()
             val songs = (instrumentation.targetContext.applicationContext as DeltaHarmonicaApp).songs
-            assertEquals(1,songs.items.value.count { it.originalFileName == name })
+            val stored = songs.items.value.single { it.originalFileName == name }
+            assertEquals(name, stored.displayName)
         } finally {
             resolver.call(providerUri,"release",null,null)
             closeIsolatedActivities()

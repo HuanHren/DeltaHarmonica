@@ -183,7 +183,7 @@ try {
             Confirm-InstalledApk $apk.expected.applicationId $apk.digest
         }
         $classes = @('IsolatedStorageDeviceTest','DocumentTransferDeviceTest','ImportLifecycleDeviceTest','MidiImportDeviceTest','WorkspaceProtectionDeviceTest','StageOneDeviceTest#rtlCanvasKeepsPhysicalScreenCoordinates','StageOneDeviceTest#dragSaveRecreateAndReload','ProductUiDeviceTest','StudioUiDeviceTest','OnlineLibraryUiDeviceTest')
-        $expectedCount = 33
+        $expectedCount = 35
         $rootTestCount = 8
         $liveArguments = @()
         if ($LiveOnlineLibrary) {

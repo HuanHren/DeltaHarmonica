@@ -2,8 +2,11 @@ package com.huanhren.deltaharmonica.playback
 
 import com.huanhren.deltaharmonica.input.TapResult
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.sync.Mutex
@@ -39,6 +42,7 @@ class PlaybackRunner internal constructor(private val nowMs: () -> Long) {
     private data class StopRequest(val origin: PlaybackStopOrigin, val atMs: Long)
 
     private val stop = AtomicReference<StopRequest>()
+    private val stopSignal = CompletableDeferred<Unit>()
     private val mutex = Mutex()
     private val pause = AtomicBoolean(false)
     private var startedAt: Long? = null
@@ -56,13 +60,30 @@ class PlaybackRunner internal constructor(private val nowMs: () -> Long) {
     fun requestResume() { pause.set(false) }
     fun requestStop() = requestStop(PlaybackStopOrigin.USER_STOP)
     internal fun requestStop(origin: PlaybackStopOrigin) {
-        stop.compareAndSet(null, StopRequest(origin, nowMs()))
+        if (stop.compareAndSet(null, StopRequest(origin, nowMs()))) stopSignal.complete(Unit)
     }
     internal val pauseRequested: Boolean get() = pause.get()
     internal val stopRequestedAtMs: Long? get() = stop.get()?.atMs
     internal val stopOrigin: PlaybackStopOrigin? get() = stop.get()?.origin
     internal val stopRequested: Boolean get() = stop.get() != null
     internal fun continuousStarted(helperUptimeMs: Long) { startedAt = helperUptimeMs }
+
+    private suspend fun verifyWindows(verify: suspend () -> Unit): Boolean =
+        withTimeoutOrNull(WINDOW_TIMEOUT_MS) {
+            coroutineScope {
+                if (stopRequested) return@coroutineScope false
+                val verification = async { verify() }
+                try {
+                    select {
+                        stopSignal.onAwait { false }
+                        verification.onAwait { true }
+                    }
+                } finally {
+                    verification.cancel()
+                }
+            }
+        } == true
+
     suspend fun run(plan: PlaybackPlan, hide: () -> Unit, awaitWindows: suspend () -> Unit, valid: () -> Boolean,
                     dispatch: suspend (String,Long) -> TapResult, restore: () -> Unit,
                     onPhase: (PlaybackPhase) -> Unit = {}, dryRunCompleted: Boolean = false, warningsConfirmed: Boolean = false,
@@ -94,10 +115,7 @@ class PlaybackRunner internal constructor(private val nowMs: () -> Long) {
                     while (pause.get() && !stopRequested && valid()) delay(35)
                     if (stopRequested) return false
                     if (!valid()) { failure = "显示环境或无障碍服务已变化"; return false }
-                    val windowsReady = withTimeoutOrNull(WINDOW_TIMEOUT_MS) {
-                        onResuming()
-                        true
-                    } == true
+                    val windowsReady = verifyWindows(onResuming)
                     if (stopRequested) return false
                     if (!windowsReady) {
                         failure = "恢复前等待演奏控制窗口超时"
@@ -113,9 +131,10 @@ class PlaybackRunner internal constructor(private val nowMs: () -> Long) {
                 delay(minOf(remaining,50))
             }
         }
-        suspend fun perform(target: String, duration: Long): Boolean {
+        suspend fun perform(target: String, duration: Long, onDispatching: () -> Unit = {}): Boolean {
             if (stopRequested) return false
             if (!valid()) { failure="显示环境或无障碍服务已变化"; return false }
+            onDispatching()
             onPhase(PlaybackPhase.WAITING_FOR_GESTURE)
             val result=dispatch(target,duration)
             onPhase(PlaybackPhase.GESTURE_FINISHED)
@@ -125,8 +144,11 @@ class PlaybackRunner internal constructor(private val nowMs: () -> Long) {
             return true
         }
         try {
-            onPhase(PlaybackPhase.HIDING); hide(); withTimeout(WINDOW_TIMEOUT_MS) { awaitWindows() }
-            if (!valid()) failure="显示环境或无障碍服务已变化"
+            onPhase(PlaybackPhase.HIDING); hide()
+            val windowsReady = verifyWindows(awaitWindows)
+            if (!windowsReady || stopRequested) {
+                if (!stopRequested) failure = "等待悬浮窗口隐藏超时"
+            } else if (!valid()) failure="显示环境或无障碍服务已变化"
             else {
                 val start = nowMs()
                 if (dispatchContinuous == null) startedAt = start
@@ -177,7 +199,6 @@ class PlaybackRunner internal constructor(private val nowMs: () -> Long) {
                         failure = "Root 连续触控未完成：${continuous.result}"
                     }
                 } else for (item in plan.events) {
-                    onEvent(completed,item.event.noteKeyId,false)
                     if (plan.combined) {
                         val lead=if(item.regionSwitch || item.semitoneSwitch) plan.combinedLeadMs else 0L
                         if (!waitUntil((item.predictedStartMs-lead).coerceAtLeast(0))) break
@@ -187,6 +208,7 @@ class PlaybackRunner internal constructor(private val nowMs: () -> Long) {
                         if (late > 2000) { failure="事件延迟超过 2000 ms，已停止后续事件"; break }
                         if (stopRequested) break
                         if (!valid()) { failure="显示环境或无障碍服务已变化"; break }
+                        onEvent(completed,item.event.noteKeyId,false)
                         onPhase(PlaybackPhase.WAITING_FOR_GESTURE)
                         val result = requireNotNull(dispatchCombined) { "组合手势不可用" }(item,item.predictedEndMs-item.predictedStartMs)
                         onPhase(PlaybackPhase.GESTURE_FINISHED)
@@ -214,7 +236,9 @@ class PlaybackRunner internal constructor(private val nowMs: () -> Long) {
                     val late=(elapsedMs()-item.predictedStartMs).coerceAtLeast(0)
                     maxLate=maxOf(maxLate,late)
                     if (late > 2000) { failure="事件延迟超过 2000 ms，已停止后续事件"; break }
-                    if (!perform(item.event.noteKeyId,item.predictedEndMs-item.predictedStartMs)) break
+                    if (!perform(item.event.noteKeyId,item.predictedEndMs-item.predictedStartMs) {
+                        onEvent(completed,item.event.noteKeyId,false)
+                    }) break
                     completed++
                     onEvent(completed,item.event.noteKeyId,true)
                 }

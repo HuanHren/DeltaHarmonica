@@ -1,33 +1,40 @@
 package com.huanhren.deltaharmonica.ui
 
+import android.animation.ValueAnimator
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -41,21 +48,37 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.LineBreak
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.huanhren.deltaharmonica.R
 import com.huanhren.deltaharmonica.midi.MonophonyPolicy
-import com.huanhren.deltaharmonica.midi.SongCompatibilityReport
 import com.huanhren.deltaharmonica.midi.SongCompatibility
+import com.huanhren.deltaharmonica.midi.SongCompatibilityReport
 import com.huanhren.deltaharmonica.model.InstrumentLayout
 import com.huanhren.deltaharmonica.online.OnlineCatalog
 import com.huanhren.deltaharmonica.online.OnlineEntry
@@ -64,29 +87,38 @@ import com.huanhren.deltaharmonica.online.OnlineScore
 import com.huanhren.deltaharmonica.online.OnlineSort
 import com.huanhren.deltaharmonica.online.searchOnlineEntries
 import com.huanhren.deltaharmonica.overlay.MusicCenterPreferences
-import com.huanhren.deltaharmonica.ui.theme.Choices
+import com.huanhren.deltaharmonica.ui.theme.LocalAppearance
+import com.huanhren.deltaharmonica.ui.theme.LocalDeviceDensity
 import com.huanhren.deltaharmonica.ui.theme.LocalStudioGutters
-import com.huanhren.deltaharmonica.ui.theme.PageTitle
 import com.huanhren.deltaharmonica.ui.theme.PrimaryButton
-import com.huanhren.deltaharmonica.ui.theme.ProductCard
 import com.huanhren.deltaharmonica.ui.theme.ProductSheet
+import com.huanhren.deltaharmonica.ui.theme.SecondaryAction
 import com.huanhren.deltaharmonica.ui.theme.SectionTitle
-import com.huanhren.deltaharmonica.ui.theme.ShapeTokens
 import com.huanhren.deltaharmonica.ui.theme.Spacing
-import com.huanhren.deltaharmonica.ui.theme.StatusCard
 import com.huanhren.deltaharmonica.ui.theme.StudioTheme
 import com.huanhren.deltaharmonica.ui.theme.SupportingText
 import com.huanhren.deltaharmonica.ui.theme.TextAction
+import com.huanhren.deltaharmonica.ui.theme.minimumToolbarDensity
 import com.huanhren.deltaharmonica.ui.theme.onSurfaceVariant
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import top.yukonga.miuix.kmp.basic.BasicComponent
+import top.yukonga.miuix.kmp.basic.DividerDefaults
+import top.yukonga.miuix.kmp.basic.HorizontalDivider
+import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
+import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
+import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextField
+import top.yukonga.miuix.kmp.basic.TopAppBar
+import top.yukonga.miuix.kmp.basic.TopAppBarDefaults
 import top.yukonga.miuix.kmp.preference.ArrowPreference
+import top.yukonga.miuix.kmp.preference.OverlayDropdownPreference
+import top.yukonga.miuix.kmp.preference.RadioButtonPreference
 import java.text.NumberFormat
 
 private const val PAGE_SIZE = 30
@@ -111,6 +143,7 @@ internal fun OnlineLibraryScreen(
     layout: InstrumentLayout?,
     onBack: () -> Unit,
     onPlay: () -> Unit,
+    isCurrentEntry: Boolean,
 ) {
     val songs by model.songs.items.collectAsStateWithLifecycle()
     val problems by model.songs.problems.collectAsStateWithLifecycle()
@@ -154,6 +187,7 @@ internal fun OnlineLibraryScreen(
         inspect = { score, options -> model.inspectOnlineSong(score, layout, options) },
         onBack = onBack,
         onPlay = onPlay,
+        isCurrentEntry = isCurrentEntry,
     )
 }
 
@@ -172,6 +206,7 @@ internal fun OnlineLibraryContent(
     inspect: InspectOnlineScore? = null,
     favorites: Map<String, OnlineEntry> = emptyMap(),
     onToggleFavorite: ((OnlineEntry) -> Unit)? = null,
+    isCurrentEntry: Boolean = true,
 ) {
     val scope = rememberCoroutineScope()
     var catalog by remember { mutableStateOf<OnlineCatalog?>(null) }
@@ -238,7 +273,7 @@ internal fun OnlineLibraryContent(
         selected = null
         selectedId = null
     }
-    BackHandler(enabled = detail != null, onBack = closeDetail)
+    BackHandler(enabled = isCurrentEntry && detail != null, onBack = closeDetail)
 
     Box(Modifier.fillMaxSize().background(StudioTheme.colorScheme.background).testTag("online/library"),
         contentAlignment = Alignment.TopCenter) {
@@ -325,62 +360,61 @@ private fun OnlineCatalogScreen(
     var menuOpen by remember { mutableStateOf(false) }
     val rows = results.orEmpty()
     val query = searchText.text
-    val sortLabels = mapOf(
-        OnlineSort.NEWEST to stringResource(R.string.online_sort_newest),
-        OnlineSort.TITLE to stringResource(R.string.online_sort_title),
-        OnlineSort.DIFFICULTY to stringResource(R.string.online_sort_difficulty),
-    )
-    val gutters = LocalStudioGutters.current
-    Column(Modifier.widthIn(max = Spacing.contentWidth).fillMaxSize()) {
-        OnlineToolbar(onBack, stringResource(R.string.online_library_title)) {
-            MusicIconButton(ProductIcon.More, stringResource(R.string.online_catalog_options),
+    OnlinePage(
+        title = stringResource(R.string.online_library_title),
+        onBack = onBack,
+        expandTitle = true,
+        actions = {
+            OnlineIconButton(ProductIcon.More, stringResource(R.string.online_catalog_options),
                 { menuOpen = true }, Modifier.testTag("online/options"))
-        }
-        Row(Modifier.fillMaxWidth().padding(horizontal = Spacing.page), verticalAlignment = Alignment.CenterVertically) {
-            TextField(state = searchText, modifier = Modifier.weight(1f).testTag("online/search"),
-                lineLimits = TextFieldLineLimits.SingleLine, label = stringResource(R.string.online_search))
-            if (query.isNotEmpty()) {
-                MusicIconButton(ProductIcon.Close, stringResource(R.string.library_clear_query), { searchText.setTextAndPlaceCursorAtEnd("") },
-                    Modifier.testTag("online/clear-search"))
-            }
-        }
-        if (onFavorites != null) {
-            Row(Modifier.selectableGroup().padding(horizontal = Spacing.page, vertical = Spacing.small),
-                horizontalArrangement = Arrangement.spacedBy(Spacing.small)) {
-                OnlineTag(stringResource(R.string.online_catalog_tab), !favoritesOnly,
-                    modifier = Modifier.testTag("online/catalog-tab")) { onFavorites(false) }
-                OnlineTag(stringResource(R.string.game_music_favorites), favoritesOnly,
-                    modifier = Modifier.testTag("online/favorites-tab")) { onFavorites(true) }
-            }
-        }
-        if (tags.isNotEmpty()) {
-            LazyRow(Modifier.selectableGroup().padding(top = Spacing.small),
-                contentPadding = PaddingValues(horizontal = Spacing.page),
-                horizontalArrangement = Arrangement.spacedBy(Spacing.small)) {
-                item(key = "all") {
-                    OnlineTag(stringResource(R.string.online_all_tags), tag == null) { onTag(null) }
-                }
-                items(tags, key = { "tag/$it" }) { value ->
-                    OnlineTag(value, tag == value) { onTag(if (tag == value) null else value) }
-                }
-            }
-        }
-        if (loading || results == null) LinearProgressIndicator(modifier = Modifier.fillMaxWidth().testTag("online/loading"))
-        LazyColumn(Modifier.fillMaxSize().testTag("online/catalog-list"), state = listState,
-            contentPadding = PaddingValues(start = Spacing.page, end = Spacing.page, top = Spacing.small,
-                bottom = Spacing.card + gutters.calculateBottomPadding()),
-            verticalArrangement = Arrangement.spacedBy(Spacing.small)) {
-            if (catalog?.stale == true) item(key = "cached") {
-                Box(Modifier.testTag("online/cached")) {
-                StatusCard(stringResource(R.string.online_cached),
-                    catalog.staleReason ?: stringResource(R.string.online_cached_hint)) {
-                        TextAction(onRefresh, enabled = !loading) { Text(stringResource(R.string.online_refresh)) }
+        },
+    ) { page, padding ->
+        LazyColumn(page.testTag("online/catalog-list"), state = listState, contentPadding = padding) {
+            item(key = "search") {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    TextField(state = searchText, modifier = Modifier.weight(1f).testTag("online/search"),
+                        lineLimits = TextFieldLineLimits.SingleLine, label = stringResource(R.string.online_search))
+                    if (query.isNotEmpty()) {
+                        OnlineIconButton(ProductIcon.Close, stringResource(R.string.library_clear_query),
+                            { searchText.setTextAndPlaceCursorAtEnd("") }, Modifier.testTag("online/clear-search"))
                     }
                 }
             }
+            if (onFavorites != null) item(key = "scope") {
+                Row(Modifier.fillMaxWidth().selectableGroup().padding(top = Spacing.small).height(IntrinsicSize.Min)) {
+                    OnlineCatalogTab(stringResource(R.string.online_catalog_tab), !favoritesOnly,
+                        Modifier.weight(1f).testTag("online/catalog-tab")) { onFavorites(false) }
+                    OnlineCatalogTab(stringResource(R.string.game_music_favorites), favoritesOnly,
+                        Modifier.weight(1f).testTag("online/favorites-tab")) { onFavorites(true) }
+                }
+            }
+            if (tags.isNotEmpty()) item(key = "tags") {
+                val allTags = stringResource(R.string.online_all_tags)
+                OverlayDropdownPreference(
+                    items = listOf(allTags) + tags,
+                    selectedIndex = tag?.let { tags.indexOf(it) + 1 } ?: 0,
+                    title = stringResource(R.string.online_tags),
+                    summary = tag ?: allTags,
+                    showValue = false,
+                    insideMargin = PaddingValues(vertical = Spacing.small),
+                    modifier = Modifier.heightIn(min = Spacing.touchTarget).testTag("online/tag-filter"),
+                    onSelectedIndexChange = { onTag(tags.getOrNull(it - 1)) },
+                )
+                HorizontalDivider(thickness = Dp.Hairline)
+            }
+            if (loading || results == null) item(key = "loading") {
+                val label = if (loading) R.string.online_loading_catalog else R.string.online_searching_catalog
+                OnlineTransfer(stringResource(label), null, Modifier.testTag("online/loading"))
+            }
+            if (catalog?.stale == true) item(key = "cached") {
+                OnlineNotice(stringResource(R.string.online_cached),
+                    catalog.staleReason ?: stringResource(R.string.online_cached_hint), Modifier.testTag("online/cached")) {
+                    SecondaryAction(onRefresh, enabled = !loading) { Text(stringResource(R.string.online_refresh)) }
+                }
+            }
             if (error != null) item(key = "catalog-error") {
-                StatusCard(stringResource(R.string.online_catalog_error), onlineErrorMessage(error), error = true) {
-                    TextAction(onRefresh) { Text(stringResource(R.string.retry)) }
+                OnlineNotice(stringResource(R.string.online_catalog_error), onlineErrorMessage(error), error = true) {
+                    SecondaryAction(onRefresh) { Text(stringResource(R.string.retry)) }
                 }
             }
             if (!loading && error == null && results?.isEmpty() == true) item(key = "empty") {
@@ -391,81 +425,141 @@ private fun OnlineCatalogScreen(
                     favoritesOnly -> R.string.online_favorites_empty
                     else -> R.string.online_catalog_empty
                 }
-                Box(Modifier.testTag("online/empty")) {
-                    SectionTitle(stringResource(title))
+                OnlineNotice(stringResource(title), modifier = Modifier.testTag("online/empty")) {
+                    if (filtered) SecondaryAction(onClick = {
+                        searchText.setTextAndPlaceCursorAtEnd("")
+                        onTag(null)
+                    }) {
+                        Text(stringResource(R.string.library_clear_filters))
+                    } else if (!favoritesOnly) SecondaryAction(onRefresh) { Text(stringResource(R.string.online_refresh)) }
                 }
-                if (filtered) TextAction(onClick = {
-                    searchText.setTextAndPlaceCursorAtEnd("")
-                    onTag(null)
-                }) {
-                    Text(stringResource(R.string.library_clear_filters))
-                } else if (!favoritesOnly) TextAction(onRefresh) { Text(stringResource(R.string.online_refresh)) }
             }
             items(count = minOf(rows.size, limit), key = { "song/${rows[it].id}" }) { index ->
                 val entry = rows[index]
                 OnlineCatalogRow(entry, entry.id in downloadedIds) { onSelect(entry) }
             }
             if (rows.size > limit) item(key = "more") {
-                TextAction(onMore, Modifier.testTag("online/load-more")) { Text(stringResource(R.string.online_more)) }
+                SecondaryAction(onMore, Modifier.padding(top = Spacing.item).testTag("online/load-more")) {
+                    Text(stringResource(R.string.online_more))
+                }
             }
         }
     }
     if (menuOpen) ProductSheet(stringResource(R.string.online_catalog_options), { menuOpen = false }) {
-        SectionTitle(stringResource(R.string.online_sort))
-        Choices(OnlineSort.entries, sort, sortLabels::getValue, {
-            onSort(it)
-            menuOpen = false
-        })
-        TextAction(onClick = { menuOpen = false; onRefresh() }, enabled = !loading) {
-            Text(stringResource(R.string.online_refresh))
-        }
-        TextAction(onClick = { menuOpen = false; onClear() }, enabled = !loading) {
-            Text(stringResource(R.string.online_clear_cache))
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+            SectionTitle(stringResource(R.string.online_sort))
+            Column(Modifier.selectableGroup()) {
+                for (order in OnlineSort.entries) {
+                    RadioButtonPreference(
+                        title = stringResource(when (order) {
+                            OnlineSort.NEWEST -> R.string.online_sort_newest
+                            OnlineSort.TITLE -> R.string.online_sort_title
+                            OnlineSort.DIFFICULTY -> R.string.online_sort_difficulty
+                        }),
+                        selected = sort == order,
+                        onClick = {
+                            onSort(order)
+                            menuOpen = false
+                        },
+                        modifier = Modifier.heightIn(min = Spacing.touchTarget),
+                        insideMargin = PaddingValues(vertical = Spacing.small),
+                    )
+                }
+            }
+            HorizontalDivider(thickness = Dp.Hairline, modifier = Modifier.padding(vertical = Spacing.small))
+            BasicComponent(title = stringResource(R.string.online_refresh), enabled = !loading,
+                modifier = Modifier.heightIn(min = Spacing.touchTarget), role = Role.Button,
+                insideMargin = PaddingValues(vertical = Spacing.small),
+                onClick = { menuOpen = false; onRefresh() })
+            BasicComponent(title = stringResource(R.string.online_clear_cache), enabled = !loading,
+                modifier = Modifier.heightIn(min = Spacing.touchTarget), role = Role.Button,
+                insideMargin = PaddingValues(vertical = Spacing.small),
+                onClick = { menuOpen = false; onClear() })
         }
     }
 }
 
 @Composable
-private fun OnlineToolbar(onBack: () -> Unit, title: String? = null, actions: @Composable () -> Unit = {}) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = Spacing.page).heightIn(min = 56.dp),
-        verticalAlignment = Alignment.CenterVertically) {
-        MusicIconButton(ProductIcon.Back, stringResource(R.string.action_back), onBack,
-            Modifier.testTag("online/back"))
-        Box(Modifier.weight(1f)) { title?.let { PageTitle(it) } }
-        actions()
+private fun OnlinePage(
+    title: String,
+    onBack: () -> Unit,
+    expandTitle: Boolean = false,
+    actions: @Composable RowScope.() -> Unit = {},
+    content: @Composable (Modifier, PaddingValues) -> Unit,
+) {
+    val windowHeight = with(LocalDeviceDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() }
+    val expandable = expandTitle && windowHeight >= 480.dp && onlineMotionEnabled()
+    val scroll = if (expandable) MiuixScrollBehavior() else null
+    val gutters = LocalStudioGutters.current
+    val background = StudioTheme.colorScheme.background
+    Scaffold(
+        modifier = Modifier.widthIn(max = Spacing.contentWidth).fillMaxSize(),
+        containerColor = background,
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
+        topBar = {
+            CompositionLocalProvider(LocalDensity provides minimumToolbarDensity(TopAppBarDefaults.CollapsedHeight)) {
+                TopAppBar(title = title, color = background, expandable = expandable, scrollBehavior = scroll,
+                    defaultWindowInsetsPadding = false, navigationIcon = {
+                        OnlineIconButton(ProductIcon.Back, stringResource(R.string.action_back), onBack,
+                            Modifier.testTag("online/back"))
+                    }, actions = actions)
+            }
+        },
+    ) { inset ->
+        val nestedScroll = if (scroll == null) Modifier else Modifier.nestedScroll(scroll.nestedScrollConnection)
+        content(
+            Modifier.fillMaxSize().padding(inset).then(nestedScroll),
+            PaddingValues(start = Spacing.page, end = Spacing.page, top = Spacing.small,
+                bottom = Spacing.section + gutters.calculateBottomPadding()),
+        )
     }
 }
 
 @Composable
-private fun OnlineTag(label: String, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
+private fun OnlineIconButton(icon: ProductIcon, label: String, onClick: () -> Unit, modifier: Modifier) {
+    val rtlBack = icon == ProductIcon.Back && LocalLayoutDirection.current == LayoutDirection.Rtl
+    IconButton(onClick = onClick, modifier = modifier.size(Spacing.touchTarget).semantics { contentDescription = label }) {
+        ProductGlyph(icon, StudioTheme.colorScheme.onSurface,
+            Modifier.size(22.dp).scale(scaleX = if (rtlBack) -1f else 1f, scaleY = 1f))
+    }
+}
+
+@Composable
+private fun OnlineCatalogTab(label: String, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
     val colors = StudioTheme.colorScheme
-    Box(modifier.clip(ShapeTokens.pill).background(if (selected) colors.primaryContainer else colors.surface)
-        .selectable(selected, role = Role.RadioButton, onClick = onClick)
-        .heightIn(min = Spacing.touchTarget).padding(horizontal = Spacing.item),
-        contentAlignment = Alignment.Center) {
-        Text(label, color = if (selected) colors.onPrimaryContainer else colors.onSurfaceVariant,
-            style = StudioTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    Column(modifier.fillMaxHeight().selectable(selected, role = Role.Tab, onClick = onClick)) {
+        Box(Modifier.fillMaxWidth().heightIn(min = Spacing.touchTarget).weight(1f).padding(Spacing.small),
+            contentAlignment = Alignment.Center) {
+            Text(label, color = if (selected) colors.primary else colors.onSurfaceVariant,
+                style = StudioTheme.typography.labelLarge, textAlign = TextAlign.Center)
+        }
+        HorizontalDivider(color = if (selected) colors.primary else DividerDefaults.DividerColor, thickness = 2.dp)
     }
 }
 
 @Composable
 private fun OnlineCatalogRow(entry: OnlineEntry, downloaded: Boolean, onClick: () -> Unit) {
-    Column(Modifier.fillMaxWidth().clip(ShapeTokens.card).clickable(role = Role.Button, onClick = onClick)
-        .testTag("online/song/${entry.id}").padding(horizontal = Spacing.small, vertical = Spacing.item),
-        verticalArrangement = Arrangement.spacedBy(3.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.small)) {
-            Text(entry.title, Modifier.weight(1f), style = StudioTheme.typography.titleMedium,
+    BasicComponent(
+        modifier = Modifier.heightIn(min = Spacing.touchTarget).testTag("online/song/${entry.id}"),
+        startAction = { MusicArtwork(entry.id, Modifier.size(44.dp), corner = 12.dp) },
+        insideMargin = PaddingValues(vertical = Spacing.item),
+        onClick = onClick,
+        role = Role.Button,
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(Spacing.fine)) {
+            Text(entry.title, style = StudioTheme.typography.titleMedium.copy(lineBreak = LineBreak.Heading),
                 maxLines = 2, overflow = TextOverflow.Ellipsis)
-            if (downloaded) {
-                Text(stringResource(R.string.online_downloaded), color = StudioTheme.colorScheme.primary,
-                    style = StudioTheme.typography.bodySmall)
+            if (entry.composer.isNotBlank()) SupportingText(entry.composer, maxLines = 2)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.small)) {
+                Text(musicDuration(entry.durationMs), style = StudioTheme.typography.value)
+                Text(stringResource(R.string.online_bpm_value, onlineBpm(entry.bpm)), style = StudioTheme.typography.value)
+                if (entry.difficulty > 0) Text(onlineDifficulty(entry.difficulty), style = StudioTheme.typography.value)
+                if (downloaded) Text(stringResource(R.string.online_downloaded),
+                    color = StudioTheme.colorScheme.primary, style = StudioTheme.typography.labelLarge)
             }
         }
-        SupportingText(entry.composer.ifBlank { stringResource(R.string.online_unknown_composer) }, maxLines = 1)
-        SupportingText(stringResource(R.string.online_summary, musicDuration(entry.durationMs), onlineBpm(entry.bpm),
-            onlineDifficulty(entry.difficulty)), maxLines = 1)
     }
-    Spacer(Modifier.fillMaxWidth().height(1.dp).background(StudioTheme.colorScheme.onSurface.copy(alpha = .072f)))
+    HorizontalDivider(thickness = Dp.Hairline)
 }
 
 private data class PrepareAction(val play: Boolean, val update: Boolean = false, val refreshDetail: Boolean = false)
@@ -565,26 +659,18 @@ private fun OnlineDetailScreen(
     }
 
     val current = detail?.entry ?: entry
-    val gutters = LocalStudioGutters.current
     val ready = canPrepare && stage == null && !detailLoading && (downloaded || detail != null)
-    Column(Modifier.widthIn(max = Spacing.contentWidth).fillMaxSize()) {
-        OnlineToolbar(onBack)
-        LazyColumn(Modifier.fillMaxSize().testTag("online/details"),
-            contentPadding = PaddingValues(start = Spacing.page, end = Spacing.page,
-                bottom = Spacing.card + gutters.calculateBottomPadding()),
-            verticalArrangement = Arrangement.spacedBy(Spacing.card)) {
+    OnlinePage(stringResource(R.string.online_score_details), onBack) { page, padding ->
+        LazyColumn(page.testTag("online/details"), contentPadding = padding,
+            verticalArrangement = Arrangement.spacedBy(Spacing.item)) {
             item(key = "title") {
-                Column(verticalArrangement = Arrangement.spacedBy(Spacing.small)) {
-                    PageTitle(current.title)
-                    SupportingText(current.composer.ifBlank { stringResource(R.string.online_unknown_composer) })
-                    if (downloaded) {
-                        Text(stringResource(R.string.online_available_offline), Modifier.testTag("online/downloaded"),
-                            color = StudioTheme.colorScheme.primary, style = StudioTheme.typography.labelLarge)
-                    }
-                    if (onToggleFavorite != null) {
-                        TextAction(onClick = { onToggleFavorite(current) }, modifier = Modifier.testTag("online/favorite")) {
-                            Text(stringResource(if (favorite) R.string.game_music_unfavorite else R.string.game_music_favorite))
-                        }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Spacing.item),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    MusicArtwork(entry.id, Modifier.size(88.dp), corner = 12.dp)
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.fine)) {
+                        Text(current.title, Modifier.semantics { heading() },
+                            style = StudioTheme.typography.headlineMedium.copy(lineBreak = LineBreak.Heading))
+                        if (current.composer.isNotBlank()) SupportingText(current.composer)
                     }
                 }
             }
@@ -593,8 +679,8 @@ private fun OnlineDetailScreen(
             }
             detailError?.let { failure ->
                 item(key = "detail-error") {
-                    StatusCard(stringResource(R.string.online_detail_error), onlineErrorMessage(failure), error = true) {
-                        TextAction(onClick = { detailAttempt++ }, modifier = Modifier.testTag("online/retry-detail")) {
+                    OnlineNotice(stringResource(R.string.online_detail_error), onlineErrorMessage(failure), error = true) {
+                        SecondaryAction(onClick = { detailAttempt++ }, modifier = Modifier.testTag("online/retry-detail")) {
                             Text(stringResource(R.string.retry))
                         }
                     }
@@ -602,7 +688,7 @@ private fun OnlineDetailScreen(
             }
             detail?.takeIf { it.stale }?.let { cached ->
                 item(key = "cached-detail") {
-                    StatusCard(stringResource(R.string.online_cached_details),
+                    OnlineNotice(stringResource(R.string.online_cached_details),
                         cached.staleReason ?: stringResource(R.string.online_cached_details_hint))
                 }
             }
@@ -619,9 +705,9 @@ private fun OnlineDetailScreen(
             }
             actionError?.let { failure ->
                 item(key = "transfer-error") {
-                    StatusCard(stringResource(R.string.online_transfer_error), onlineErrorMessage(failure), error = true) {
+                    OnlineNotice(stringResource(R.string.online_transfer_error), onlineErrorMessage(failure), error = true) {
                         failedAction?.let { action ->
-                            TextAction(onClick = { run(action) }, modifier = Modifier.testTag("online/retry-transfer"), enabled = ready) {
+                            SecondaryAction(onClick = { run(action) }, modifier = Modifier.testTag("online/retry-transfer"), enabled = ready) {
                                 Text(stringResource(R.string.retry))
                             }
                         }
@@ -630,38 +716,46 @@ private fun OnlineDetailScreen(
             }
             item(key = "actions") {
                 Column(verticalArrangement = Arrangement.spacedBy(Spacing.small)) {
-                    PrimaryButton(stringResource(if (downloaded) R.string.online_play else R.string.online_download_play),
-                        { run(PrepareAction(play = true)) }, Modifier.fillMaxWidth().testTag("online/play"), enabled = ready)
-                    if (!downloaded) {
-                        TextAction(onClick = { run(PrepareAction(play = false)) },
-                            modifier = Modifier.fillMaxWidth().testTag("online/download"), enabled = ready) {
-                            Text(stringResource(R.string.online_download_only))
-                        }
-                    } else if (local.revision < maxOf(entry.updatedAt, current.updatedAt)) {
-                        TextAction(onClick = { run(PrepareAction(play = false, update = true)) },
-                            modifier = Modifier.fillMaxWidth().testTag("online/update"), enabled = ready) {
-                            Text(stringResource(R.string.online_download_update))
-                        }
+                    if (downloaded) {
+                        Text(stringResource(R.string.online_available_offline), Modifier.testTag("online/downloaded")
+                            .semantics { liveRegion = LiveRegionMode.Polite },
+                            color = StudioTheme.colorScheme.primary, style = StudioTheme.typography.labelLarge)
                     }
+                    OnlineDetailActions(downloaded, local != null && local.revision < maxOf(entry.updatedAt, current.updatedAt),
+                        ready, ::run)
+                    if (!canPrepare && stage == null) SupportingText(stringResource(R.string.online_play_blocked))
+                }
+            }
+            item(key = "conversion") {
+                Column {
+                    HorizontalDivider(thickness = Dp.Hairline)
                     ArrowPreference(title = stringResource(R.string.online_conversion_options),
                         summary = stringResource(R.string.online_conversion_summary,
                             stringResource(onlinePolicyLabel(chosen.policy)),
                             stringResource(R.string.import_transpose, chosen.transpose)),
-                        modifier = Modifier.testTag("online/conversion-options"), enabled = canPrepare && stage == null,
+                        modifier = Modifier.heightIn(min = Spacing.touchTarget).testTag("online/conversion-options"),
+                        insideMargin = PaddingValues(vertical = Spacing.item), enabled = canPrepare && stage == null,
                         onClick = { editing = chosen })
-                    if (!canPrepare && stage == null) SupportingText(stringResource(R.string.online_play_blocked))
+                    if (onToggleFavorite != null) {
+                        BasicComponent(title = stringResource(if (favorite) R.string.game_music_unfavorite else R.string.game_music_favorite),
+                            modifier = Modifier.heightIn(min = Spacing.touchTarget).testTag("online/favorite"),
+                            insideMargin = PaddingValues(vertical = Spacing.small), role = Role.Button,
+                            onClick = { onToggleFavorite(current) })
+                    }
                 }
             }
             if (inspect != null && detail != null) item(key = "compatibility") {
-                ProductCard {
+                Column(verticalArrangement = Arrangement.spacedBy(Spacing.fine)) {
                     val report = compatibility
-                    if (report == null) SupportingText(stringResource(R.string.score_compatibility_checking))
-                    else {
+                    if (report == null) {
+                        SupportingText(stringResource(R.string.score_compatibility_checking))
+                    } else {
                         val invalid = report.status == SongCompatibility.INCOMPATIBLE
                         SupportingText(stringResource(report.status.label()), error = invalid)
                         report.errors.forEach { SupportingText(musicDiagnostic(it), error = true) }
-                        if (report.unmappedCount > 0)
+                        if (report.unmappedCount > 0) {
                             SupportingText(stringResource(R.string.score_unmapped, report.unmappedCount), error = true)
+                        }
                     }
                 }
             }
@@ -682,6 +776,43 @@ private fun OnlineDetailScreen(
 }
 
 @Composable
+private fun OnlineDetailActions(
+    downloaded: Boolean,
+    updateAvailable: Boolean,
+    ready: Boolean,
+    onAction: (PrepareAction) -> Unit,
+) {
+    val primary: @Composable (Modifier) -> Unit = { modifier ->
+        PrimaryButton(stringResource(if (downloaded) R.string.online_play else R.string.online_download_play),
+            { onAction(PrepareAction(play = true)) }, modifier.testTag("online/play"), enabled = ready)
+    }
+    if (downloaded && !updateAvailable) {
+        primary(Modifier.fillMaxWidth())
+        return
+    }
+    val secondary: @Composable (Modifier) -> Unit = { modifier ->
+        val tag = if (downloaded) "online/update" else "online/download"
+        SecondaryAction(onClick = { onAction(PrepareAction(play = false, update = downloaded)) },
+            modifier = modifier.testTag(tag), enabled = ready) {
+            Text(stringResource(if (downloaded) R.string.online_download_update else R.string.online_download_only))
+        }
+    }
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        if (maxWidth >= 360.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(Spacing.small)) {
+                primary(Modifier.weight(1f))
+                secondary(Modifier.weight(1f))
+            }
+        } else {
+            Column(verticalArrangement = Arrangement.spacedBy(Spacing.small)) {
+                primary(Modifier.fillMaxWidth())
+                secondary(Modifier.fillMaxWidth())
+            }
+        }
+    }
+}
+
+@Composable
 private fun OnlineConversionSheet(
     draft: OnlineConversionOptions,
     baseline: OnlineConversionOptions,
@@ -691,23 +822,32 @@ private fun OnlineConversionSheet(
     onApply: () -> Unit,
 ) {
     ProductSheet(stringResource(R.string.online_conversion_options), onDismiss) {
-        SupportingText(stringResource(if (downloaded) R.string.online_conversion_local_hint else R.string.online_conversion_hint))
-        Text(stringResource(R.string.import_monophony), style = StudioTheme.typography.titleMedium)
-        val policies = MonophonyPolicy.entries.associateWith { stringResource(onlinePolicyLabel(it)) }
-        Choices(MonophonyPolicy.entries, draft.policy, policies::getValue,
-            { onChange(draft.copy(policy = it)) })
-        QuantityControl(
-            stringResource(R.string.import_transpose_label),
-            stringResource(R.string.import_transpose, draft.transpose),
-            draft.transpose > -24,
-            draft.transpose < 24,
-            { onChange(draft.copy(transpose = draft.transpose - 1)) },
-            { onChange(draft.copy(transpose = draft.transpose + 1)) },
-        )
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.small)) {
-            PrimaryButton(stringResource(R.string.import_done), onApply, Modifier.testTag("online/apply-conversion"))
-            if (draft != baseline) {
-                TextAction(onClick = { onChange(baseline) }) { Text(stringResource(R.string.online_conversion_reset)) }
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(Spacing.item)) {
+            SectionTitle(stringResource(R.string.import_monophony))
+            Column(Modifier.selectableGroup()) {
+                for (policy in MonophonyPolicy.entries) {
+                    RadioButtonPreference(title = stringResource(onlinePolicyLabel(policy)), selected = draft.policy == policy,
+                        onClick = { onChange(draft.copy(policy = policy)) },
+                        modifier = Modifier.heightIn(min = Spacing.touchTarget), insideMargin = PaddingValues(vertical = Spacing.small))
+                }
+            }
+            HorizontalDivider(thickness = Dp.Hairline)
+            QuantityControl(
+                stringResource(R.string.import_transpose_label),
+                stringResource(R.string.import_transpose, draft.transpose),
+                draft.transpose > -24,
+                draft.transpose < 24,
+                { onChange(draft.copy(transpose = draft.transpose - 1)) },
+                { onChange(draft.copy(transpose = draft.transpose + 1)) },
+            )
+            SupportingText(stringResource(if (downloaded) R.string.online_conversion_local_hint else R.string.online_conversion_hint))
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.small),
+                verticalArrangement = Arrangement.spacedBy(Spacing.small)) {
+                PrimaryButton(stringResource(R.string.import_done), onApply, Modifier.testTag("online/apply-conversion"))
+                if (draft != baseline) {
+                    TextAction(onClick = { onChange(baseline) }) { Text(stringResource(R.string.online_conversion_reset)) }
+                }
             }
         }
     }
@@ -722,43 +862,72 @@ private fun onlinePolicyLabel(policy: MonophonyPolicy): Int = when (policy) {
 
 @Composable
 private fun OnlineDetails(entry: OnlineEntry) {
-    ProductCard {
+    Column(verticalArrangement = Arrangement.spacedBy(Spacing.small)) {
+        HorizontalDivider(thickness = Dp.Hairline)
+        SectionTitle(stringResource(R.string.online_score_metadata))
         if (entry.uploader.isNotBlank()) OnlineMetadata(stringResource(R.string.online_uploader), entry.uploader)
-        OnlineMetadata(stringResource(R.string.online_tempo), onlineBpm(entry.bpm))
-        OnlineMetadata(stringResource(R.string.online_length), musicDuration(entry.durationMs))
-        OnlineMetadata(stringResource(R.string.online_note_count), musicNumber(entry.noteCount))
-        OnlineMetadata(stringResource(R.string.online_difficulty), onlineDifficulty(entry.difficulty))
+        OnlineMetadata(stringResource(R.string.online_tempo), onlineBpm(entry.bpm), numeric = true)
+        OnlineMetadata(stringResource(R.string.online_length), musicDuration(entry.durationMs), numeric = true)
+        OnlineMetadata(stringResource(R.string.online_note_count), musicNumber(entry.noteCount), numeric = true)
+        if (entry.difficulty > 0) {
+            OnlineMetadata(stringResource(R.string.online_difficulty), onlineDifficulty(entry.difficulty), numeric = true)
+        }
         if (entry.updatedAt > 0) OnlineMetadata(stringResource(R.string.online_updated), musicDate(entry.updatedAt))
         if (entry.tags.isNotEmpty()) {
-            SupportingText(stringResource(R.string.online_tags))
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.small),
-                verticalArrangement = Arrangement.spacedBy(Spacing.small)) {
-                entry.tags.forEach { tag ->
-                    Text(tag, Modifier.clip(ShapeTokens.pill).background(StudioTheme.colorScheme.background)
-                        .padding(horizontal = Spacing.small, vertical = 4.dp), style = StudioTheme.typography.bodySmall)
-                }
-            }
+            OnlineMetadata(stringResource(R.string.online_tags), entry.tags.joinToString(" · "))
         }
     }
 }
 
 @Composable
-private fun OnlineMetadata(label: String, value: String) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Spacing.item),
-        verticalAlignment = Alignment.CenterVertically) {
+private fun OnlineMetadata(label: String, value: String, numeric: Boolean = false) {
+    Row(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {},
+        horizontalArrangement = Arrangement.spacedBy(Spacing.item), verticalAlignment = Alignment.Top) {
         SupportingText(label, Modifier.weight(1f))
-        Text(value, Modifier.weight(1.2f), style = StudioTheme.typography.bodyMedium)
+        Text(value, Modifier.weight(1.5f), textAlign = TextAlign.End,
+            style = if (numeric) StudioTheme.typography.value else StudioTheme.typography.bodyMedium)
     }
 }
 
 @Composable
-private fun OnlineTransfer(label: String, percent: Int?) {
-    ProductCard(Modifier.testTag("online/transfer")) {
-        Text(if (percent == null) label else stringResource(R.string.online_transfer_percent, label, percent),
-            style = StudioTheme.typography.labelLarge)
-        LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), progress = percent?.div(100f))
+private fun OnlineNotice(
+    title: String,
+    detail: String? = null,
+    modifier: Modifier = Modifier,
+    error: Boolean = false,
+    action: @Composable ColumnScope.() -> Unit = {},
+) {
+    Column(modifier.fillMaxWidth().padding(vertical = Spacing.small),
+        verticalArrangement = Arrangement.spacedBy(Spacing.small)) {
+        Column(Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
+            verticalArrangement = Arrangement.spacedBy(Spacing.fine)) {
+            Text(title, color = if (error) StudioTheme.colorScheme.error else StudioTheme.colorScheme.onSurface,
+                style = StudioTheme.typography.titleMedium)
+            if (detail != null) SupportingText(detail)
+        }
+        action()
     }
 }
+
+@Composable
+private fun OnlineTransfer(label: String, percent: Int?, modifier: Modifier = Modifier.testTag("online/transfer")) {
+    val fraction = percent?.div(100f)
+    Column(modifier.fillMaxWidth().padding(vertical = Spacing.small).clearAndSetSemantics {
+        contentDescription = label
+        progressBarRangeInfo = fraction?.let { ProgressBarRangeInfo(it, 0f..1f) } ?: ProgressBarRangeInfo.Indeterminate
+    }, verticalArrangement = Arrangement.spacedBy(Spacing.small)) {
+        Text(if (percent == null) label else stringResource(R.string.online_transfer_percent, label, percent),
+            style = StudioTheme.typography.value)
+        if (fraction != null || onlineMotionEnabled()) {
+            LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), progress = fraction)
+        } else {
+            HorizontalDivider(thickness = Dp.Hairline)
+        }
+    }
+}
+
+@Composable
+private fun onlineMotionEnabled(): Boolean = !LocalAppearance.current.reducedEffects && ValueAnimator.areAnimatorsEnabled()
 
 private fun downloadPercent(bytes: Long, total: Long?): Int? =
     total?.takeIf { it > 0 }?.let { (bytes.toDouble() * 100 / it).toInt().coerceIn(0, 100) }

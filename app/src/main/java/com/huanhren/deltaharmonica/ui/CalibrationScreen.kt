@@ -2,16 +2,15 @@ package com.huanhren.deltaharmonica.ui
 
 import android.app.Activity
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import com.huanhren.deltaharmonica.R
 import com.huanhren.deltaharmonica.model.*
 import com.huanhren.deltaharmonica.ui.theme.*
@@ -22,58 +21,68 @@ fun CalibrationScreen(state: AppUiState, activity: Activity, onSelect: (String) 
                       onMove: (String, NormalizedPoint) -> Unit, onReset: (LayoutOrientation?) -> Unit,
                       onSave: (ScreenSize) -> Unit, onBack: () -> Unit) {
     ImmersiveScreen(activity)
-    var expanded by rememberSaveable { mutableStateOf(true) }
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    var advanced by rememberSaveable { mutableStateOf(false) }
     var resetOpen by rememberSaveable { mutableStateOf(false) }
-    val panelHeight = with(LocalDensity.current) { (LocalWindowInfo.current.containerSize.height * 0.89f).toDp() }
     ScreenCanvas(activity) { geometry ->
         val layout = state.draft
         val compatible = geometry != null && layout != null && geometry.display.supported &&
             geometry.display.size.orientation == layout.orientation
-        if (geometry != null && layout != null && compatible) {
-            layout.targets.forEach { target ->
+        val markers = if (compatible) layout.targets else emptyList()
+        if (compatible) {
+            markers.forEach { target ->
                 key(target.id) {
-                    TargetMarker(target.copy(label = musicTarget(target)), geometry, target.id == state.selectedId,
+                    TargetMarker(target.copy(label = calibrationTargetLabel(target)), geometry, target.id == state.selectedId,
                         onSelect = { onSelect(target.id) },
                         onMove = if (state.saving) null else { point -> onMove(target.id, point) })
                 }
             }
         }
-        Column(Modifier.safeDrawingPadding().padding(Spacing.small).widthIn(max = 328.dp)) {
-            if (!expanded) {
-                PrimaryButton(stringResource(R.string.calibration_show), { expanded = true })
-            } else {
-                ProductCard(Modifier.heightIn(max = panelHeight)) {
-                    Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Spacing.small)) {
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            TextAction(onClick = onBack, enabled = !state.saving) { Text(stringResource(R.string.action_back)) }
-                            TextAction(onClick = { expanded = false }) { Text(stringResource(R.string.calibration_collapse)) }
-                        }
-                        SectionTitle(stringResource(R.string.calibration_title))
-                        SupportingText(stringResource(R.string.calibration_align_detail, layout?.targets?.size ?: 12))
-                        if (!compatible) {
-                            val orientation = stringResource(if (layout?.orientation == LayoutOrientation.LANDSCAPE)
-                                R.string.calibration_landscape else R.string.calibration_portrait)
-                            SupportingText(stringResource(R.string.calibration_need_orientation, orientation), error = true)
-                            if (geometry?.display?.supported == true) {
-                                TextAction(onClick = { resetOpen = true }, enabled = !state.saving) {
-                                    Text(stringResource(R.string.calibration_rearrange))
-                                }
-                            }
-                        }
-                        state.selected?.let { target ->
-                            val point = geometry?.let { Coordinates.toScreen(target.position, it.display.size) }
-                            SupportingText(stringResource(R.string.calibration_target_position, musicTarget(target),
-                                target.position.x, target.position.y))
-                            point?.let { SupportingText(stringResource(R.string.calibration_pixels, it.x, it.y)) }
-                        }
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.small), verticalArrangement = Arrangement.spacedBy(Spacing.small)) {
-                            PrimaryButton(stringResource(R.string.calibration_save), { geometry?.let { onSave(it.display.size) } },
-                                Modifier.testTag("calibration/save"), enabled = compatible && !state.saving && state.loadError == null)
-                            if (compatible) SecondaryAction(onClick = { resetOpen = true }, enabled = !state.saving) {
-                                Text(stringResource(R.string.calibration_default))
-                            }
-                        }
-                        SupportingText(calibrationStatus(state), error = state.loadError != null || state.message.startsWith("保存失败"))
+        CalibrationCanvasPanel(
+            geometry, markers, stringResource(R.string.calibration_title), expanded,
+            onExpandedChange = { expanded = it; if (!it) advanced = false },
+            onBack = onBack, backEnabled = !state.saving, tag = "calibration",
+        ) {
+            if (!compatible && layout != null) {
+                val orientation = stringResource(if (layout.orientation == LayoutOrientation.LANDSCAPE)
+                    R.string.calibration_landscape else R.string.calibration_portrait)
+                SupportingText(stringResource(R.string.calibration_need_orientation, orientation), error = true)
+                if (geometry?.display?.supported == true) {
+                    SecondaryAction(onClick = { resetOpen = true }, enabled = !state.saving) {
+                        Text(stringResource(R.string.calibration_rearrange))
+                    }
+                }
+            }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.small), verticalArrangement = Arrangement.spacedBy(Spacing.small)) {
+                PrimaryButton(
+                    stringResource(R.string.calibration_save), { geometry?.let { onSave(it.display.size) } },
+                    Modifier.testTag("calibration/save"), enabled = compatible && !state.saving && state.loadError == null,
+                )
+                if (compatible) SecondaryAction(onClick = { resetOpen = true }, enabled = !state.saving) {
+                    Text(stringResource(R.string.calibration_default))
+                }
+            }
+            SupportingText(
+                calibrationStatus(state),
+                Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                error = state.loadError != null || state.message.startsWith("保存失败"),
+            )
+            if (markers.isNotEmpty()) {
+                SupportingText(stringResource(R.string.calibration_align_markers, markers.size))
+            }
+            state.selected?.let { target ->
+                val label = calibrationTargetLabel(target)
+                SupportingText(stringResource(R.string.calibration_selected_target, label))
+                SecondaryAction(onClick = { advanced = !advanced }, modifier = Modifier.testTag("calibration/advanced")) {
+                    Text(stringResource(if (advanced) R.string.calibration_advanced_hide else R.string.calibration_advanced))
+                    ProductGlyph(ProductIcon.Chevron, StudioTheme.colorScheme.onSurface,
+                        Modifier.rotate(if (advanced) -90f else 90f))
+                }
+                if (advanced) {
+                    SupportingText(stringResource(R.string.calibration_target_position, label, target.position.x, target.position.y))
+                    if (compatible) {
+                        val point = Coordinates.toScreen(target.position, geometry.display.size)
+                        SupportingText(stringResource(R.string.calibration_pixels, point.x, point.y))
                     }
                 }
             }

@@ -4,9 +4,11 @@ import com.huanhren.deltaharmonica.input.TapResult
 import com.huanhren.deltaharmonica.midi.*
 import com.huanhren.deltaharmonica.model.*
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.*
 import org.junit.Test
@@ -16,15 +18,80 @@ class PlaybackTimelineSoakTest {
     private val layout = DefaultLayouts.create(1).copy(referenceDisplay = ReferenceDisplay(2670, 1200))
     private val profile = requireNotNull(layout.profile)
 
+    @Test fun stopCancelsStartupWindowVerificationWithoutStartingPlayback() = runTest {
+        val runner = PlaybackRunner { testScheduler.currentTime }
+        val phases = mutableListOf<PlaybackPhase>()
+        var awaitingWindows = false
+        var restored = 0
+        val result = async {
+            runner.run(twoNotePlan(), {}, {
+                awaitingWindows = true
+                awaitCancellation()
+            }, { true }, { _, _ -> error("stop must prevent all input") }, { restored++ },
+                onPhase = phases::add, dryRunCompleted = true, warningsConfirmed = true)
+        }
+        runCurrent()
+        assertTrue(awaitingWindows)
+        runner.requestStop()
+        runCurrent()
+
+        assertTrue("Stop must not wait for the window timeout", result.isCompleted)
+        assertTrue(result.await().stopped)
+        assertFalse(PlaybackPhase.RUNNING in phases)
+        assertEquals(1, restored)
+    }
+
+    @Test fun stoppingInANoteGapDoesNotAnnounceTheUndispatchedNote() = runTest {
+        for (combined in listOf(false, true)) {
+            val runner = PlaybackRunner { testScheduler.currentTime }
+            val starting = mutableListOf<Int>()
+            val result = async {
+                runner.run(twoNotePlan(combined), {}, {}, { true }, { _, _ -> TapResult.Completed }, {},
+                    onEvent = { completed, _, finished -> if (!finished) starting += completed },
+                    dispatchCombined = { _, _ -> TapResult.Completed },
+                    dryRunCompleted = true, warningsConfirmed = true)
+            }
+            runCurrent()
+            runner.requestStop()
+            assertTrue(result.await().stopped)
+            assertEquals(listOf(0), starting)
+        }
+    }
+
+    @Test fun stopCancelsResumeWindowVerificationWithoutDispatchingAgain() = runTest {
+        val runner = PlaybackRunner { testScheduler.currentTime }
+        val phases = mutableListOf<PlaybackPhase>()
+        var awaitingResume = false
+        var calls = 0
+        val result = async {
+            runner.run(twoNotePlan(), {}, {}, { true }, { _, _ ->
+                calls++
+                runner.requestPause()
+                TapResult.Completed
+            }, {}, onPhase = {
+                phases += it
+                if (it == PlaybackPhase.PAUSED) runner.requestResume()
+            }, dryRunCompleted = true, warningsConfirmed = true, onResuming = {
+                awaitingResume = true
+                awaitCancellation()
+            })
+        }
+        runCurrent()
+        assertTrue(awaitingResume)
+        runner.requestStop()
+        runCurrent()
+
+        assertTrue("Stop must not wait for the resume timeout", result.isCompleted)
+        assertTrue(result.await().stopped)
+        assertEquals(1, calls)
+        assertFalse(PlaybackPhase.RESUMED in phases)
+    }
+
     @Test fun stalledResumeRestoresTheWindowWithinTheStartupTimeout() = runTest {
-        val notes = List(2) { index -> ScriptEvent(1000L * index, 200L, 60, "NOTE_1", Region.NATURAL, false) }
-        val script = PerformanceScript(2, profile.id, ScriptConverter.fingerprint(profile, layout), "resume", 0,
-            MonophonyPolicy.HIGHEST_NOTE, false, notes, provenance = ScriptProvenance("CLEAN", emptyList(), 0, 0))
-        val plan = PlaybackPlanner.plan(script, layout, Region.NATURAL, false, 0, notes.size, 1.0)
         val runner = PlaybackRunner { testScheduler.currentTime }
         var restored = 0
         val result = withTimeout(5_000) {
-            runner.run(plan, {}, {}, { true }, { _, _ ->
+            runner.run(twoNotePlan(), {}, {}, { true }, { _, _ ->
                 runner.requestPause()
                 TapResult.Completed
             }, { restored++ }, onPhase = { if (it == PlaybackPhase.PAUSED) runner.requestResume() },
@@ -33,6 +100,13 @@ class PlaybackTimelineSoakTest {
         assertNotNull(result.failure)
         assertEquals(1, result.completed)
         assertEquals(1, restored)
+    }
+
+    private fun twoNotePlan(combined: Boolean = false): PlaybackPlan {
+        val notes = List(2) { index -> ScriptEvent(1_000L * index, 200L, 60, "NOTE_1", Region.NATURAL, false) }
+        val script = PerformanceScript(2, profile.id, ScriptConverter.fingerprint(profile, layout), "resume", 0,
+            MonophonyPolicy.HIGHEST_NOTE, false, notes, provenance = ScriptProvenance("CLEAN", emptyList(), 0, 0))
+        return PlaybackPlanner.plan(script, layout, Region.NATURAL, false, 0, notes.size, 1.0, combined = combined)
     }
 
     @Test fun tenThirtyAndSixtyMinuteSchedulesDoNotDriftOnAVirtualClock() = runTest {

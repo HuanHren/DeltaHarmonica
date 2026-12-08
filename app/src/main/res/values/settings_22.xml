@@ -1,14 +1,14 @@
 <resources>
-    <string name="settings_playback">演奏与输入</string>
+    <string name="settings_playback">播放与演奏</string>
     <string name="settings_playback_description">默认速度、范围与输入方式</string>
-    <string name="settings_overlay">悬浮窗与游戏内控制</string>
+    <string name="settings_overlay">游戏内悬浮窗</string>
     <string name="settings_overlay_description">游戏内播放器与悬浮窗权限</string>
     <string name="settings_calibration">校准与布局</string>
     <string name="settings_calibration_description">编辑、保存和测试校准点</string>
     <string name="settings_library">曲库与导入</string>
     <string name="settings_library_description">浏览曲库，导入 MIDI 或 JSON</string>
-    <string name="settings_system">权限与系统</string>
-    <string name="settings_system_description">无障碍、主题与应用界面</string>
+    <string name="settings_system">输入与权限</string>
+    <string name="settings_system_description">无障碍、Root 与悬浮窗权限</string>
     <string name="settings_appearance_description">主题与语言</string>
     <string name="settings_about">关于与诊断</string>
     <string name="settings_about_description">应用版本、许可与后端状态</string>

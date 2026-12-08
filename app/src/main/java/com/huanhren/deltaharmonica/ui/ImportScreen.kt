@@ -1,5 +1,6 @@
 package com.huanhren.deltaharmonica.ui
 
+import android.animation.ValueAnimator
 import android.app.Activity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -14,8 +15,11 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.state.ToggleableState
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.huanhren.deltaharmonica.R
@@ -26,7 +30,10 @@ import com.huanhren.deltaharmonica.model.InstrumentLayout
 import com.huanhren.deltaharmonica.playback.PlaybackPreparation
 import com.huanhren.deltaharmonica.ui.theme.*
 import top.yukonga.miuix.kmp.basic.Checkbox
+import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.overlay.OverlayDialog
+import top.yukonga.miuix.kmp.preference.ArrowPreference
 
 @Composable
 fun ImportScreen(activity: Activity, layout: InstrumentLayout?, model: AppViewModel, onBack: () -> Unit,
@@ -41,28 +48,39 @@ fun ImportScreen(activity: Activity, layout: InstrumentLayout?, model: AppViewMo
         if (uri != null) model.importDocument(uri)
     }
     var recoveryAccepted by rememberSaveable(workspace.candidateToken) { mutableStateOf(false) }
-    var tracksOpen by rememberSaveable { mutableStateOf(false) }
+    var tracksOpen by rememberSaveable(workspace.candidateToken) { mutableStateOf(false) }
+    val midi = workspace.parsed
+    val chooseFile = { picker.launch(arrayOf("*/*")) }
     Page(stringResource(R.string.import_title), onBack = onBack) {
-        ProductCard {
-            SectionTitle(stringResource(R.string.import_from_file))
-            SupportingText(stringResource(R.string.import_from_file_detail))
-            PrimaryButton(stringResource(R.string.import_pick_file), { picker.launch(arrayOf("*/*")) },
-                Modifier.fillMaxWidth().testTag("import/pick"), enabled = allowed)
-        }
         if (importState.phase != ImportPhase.IDLE) {
             ImportStatusPanel(importState, onCancel = { model.imports.cancel() }, onPlayer = onPlayer, onLibrary = onLibrary)
         }
-        val midi = workspace.parsed
+        if (midi == null && !importState.active && !importState.committed) {
+            if (importState.phase == ImportPhase.IDLE) SupportingText(stringResource(R.string.import_from_file_detail))
+            PrimaryButton(stringResource(R.string.import_choose_document), chooseFile,
+                Modifier.testTag("import/pick"), enabled = allowed)
+        } else {
+            SecondaryAction(chooseFile, Modifier.testTag("import/pick"), enabled = allowed) {
+                Text(stringResource(R.string.import_choose_document))
+            }
+        }
         if (midi != null) {
-            ProductCard {
-                SectionTitle(workspace.candidateName)
-                SupportingText(stringResource(R.string.import_midi_meta, midi.format, midi.tracks.size, musicDuration(midi.durationMs)))
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Spacing.small)) {
+                Text(libraryDisplayTitle(workspace.candidateName, workspace.candidateName),
+                    style = StudioTypography.headlineMedium)
+                val trackCount = pluralStringResource(R.plurals.import_track_count, midi.tracks.size, midi.tracks.size)
+                Text(stringResource(R.string.import_editor_meta, trackCount, musicDuration(midi.durationMs)),
+                    style = StudioTypography.value)
                 midi.warnings.take(10).forEach { SupportingText(musicDiagnostic(it), error = true) }
-                SecondaryAction(onClick = { tracksOpen = true }, enabled = allowed) {
-                    val index = workspace.candidateTrack
-                    Text(midi.tracks.getOrNull(index)?.let { trackTitle(index, it.name) }
-                        ?: stringResource(R.string.import_select_track))
-                }
+                val trackIndex = workspace.candidateTrack
+                ArrowPreference(
+                    title = stringResource(R.string.import_select_track),
+                    summary = midi.tracks.getOrNull(trackIndex)?.let { trackTitle(trackIndex, it.name) },
+                    modifier = Modifier.testTag("import/tracks").heightIn(min = Spacing.touchTarget),
+                    insideMargin = PaddingValues(vertical = Spacing.small),
+                    enabled = allowed,
+                    onClick = { tracksOpen = true },
+                )
                 Text(stringResource(R.string.import_monophony), style = StudioTheme.typography.titleMedium)
                 val policies = MonophonyPolicy.entries.associateWith {
                     stringResource(when (it) {
@@ -83,20 +101,23 @@ fun ImportScreen(activity: Activity, layout: InstrumentLayout?, model: AppViewMo
                     { workspace.candidateTranspose++ },
                 )
                 if (midi.requiresConfirmation) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(Spacing.small)) {
                         Checkbox(ToggleableState(recoveryAccepted),
-                            { recoveryAccepted = !recoveryAccepted }, enabled = allowed)
-                        SupportingText(stringResource(R.string.import_recovery_accept))
+                            { recoveryAccepted = !recoveryAccepted },
+                            modifier = Modifier.sizeIn(minWidth = Spacing.touchTarget, minHeight = Spacing.touchTarget),
+                            enabled = allowed)
+                        SupportingText(stringResource(R.string.import_recovery_accept), Modifier.weight(1f))
                     }
                 }
-                PrimaryButton(stringResource(R.string.import_convert_save), { model.convertMidi(layout) }, Modifier.fillMaxWidth(),
+                PrimaryButton(stringResource(R.string.import_convert_save), { model.convertMidi(layout) },
                     enabled = allowed && (!midi.requiresConfirmation || recoveryAccepted))
             }
-            if (tracksOpen) ProductDialog(stringResource(R.string.import_select_track), { tracksOpen = false },
-                stringResource(R.string.import_done), { tracksOpen = false }) {
-                LazyColumn(Modifier.heightIn(max = 240.dp)) {
+            if (tracksOpen) OverlayDialog(show = true, title = stringResource(R.string.import_select_track),
+                onDismissRequest = { tracksOpen = false }) {
+                LazyColumn(Modifier.heightIn(max = 240.dp).testTag("import/track-options")) {
                     itemsIndexed(midi.tracks) { index, track ->
-                        TextAction(enabled = track.notes.isNotEmpty(), onClick = {
+                        TextAction(modifier = Modifier.fillMaxWidth(), enabled = track.notes.isNotEmpty(), onClick = {
                             workspace.candidateTrack = index
                             tracksOpen = false
                         }) {
@@ -106,6 +127,7 @@ fun ImportScreen(activity: Activity, layout: InstrumentLayout?, model: AppViewMo
                         }
                     }
                 }
+                TextAction(onClick = { tracksOpen = false }) { Text(stringResource(R.string.import_done)) }
             }
         }
     }
@@ -131,7 +153,13 @@ internal fun ImportStatusPanel(state: ImportUiState, onCancel: () -> Unit, onPla
         ImportPhase.CANCELLED -> if (state.committed) R.string.import_phase_saved else R.string.import_phase_cancelled
         ImportPhase.FAILED -> if (state.committed) R.string.import_phase_failed_saved else R.string.import_phase_failed
     }
-    StatusCard(stringResource(title), importDetail(state), loading = state.active, error = state.phase == ImportPhase.FAILED) {
+    Column(Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite },
+        verticalArrangement = Arrangement.spacedBy(Spacing.small)) {
+        if (state.phase != ImportPhase.READY) SectionTitle(stringResource(title))
+        SupportingText(importDetail(state), error = state.phase == ImportPhase.FAILED)
+        if (state.active && !LocalAppearance.current.reducedEffects && ValueAnimator.areAnimatorsEnabled()) {
+            LinearProgressIndicator(Modifier.fillMaxWidth())
+        }
         if (state.rejection != null) SupportingText(stringResource(R.string.import_other_active), error = true)
         if (state.active) {
             TextAction(onClick = onCancel) { Text(stringResource(R.string.import_cancel)) }
@@ -177,13 +205,16 @@ internal fun QuantityControl(label: String, value: String, canDecrease: Boolean,
                              onDecrease: () -> Unit, onIncrease: () -> Unit) {
     val decrease = stringResource(R.string.music_decrease, label)
     val increase = stringResource(R.string.music_increase, label)
-    FlowRow(verticalArrangement = Arrangement.Center, itemVerticalAlignment = Alignment.CenterVertically) {
-        TextAction(onClick = onDecrease, modifier = Modifier.semantics { contentDescription = decrease }, enabled = canDecrease) {
-            Text("−")
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        TextAction(onClick = onDecrease, modifier = Modifier.sizeIn(minWidth = Spacing.touchTarget, minHeight = Spacing.touchTarget)
+            .semantics { contentDescription = decrease }, enabled = canDecrease) {
+            Text("−", style = StudioTypography.titleLarge)
         }
-        SupportingText(value)
-        TextAction(onClick = onIncrease, modifier = Modifier.semantics { contentDescription = increase }, enabled = canIncrease) {
-            Text("+")
+        Text(value, Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
+            style = StudioTypography.value, textAlign = TextAlign.Center)
+        TextAction(onClick = onIncrease, modifier = Modifier.sizeIn(minWidth = Spacing.touchTarget, minHeight = Spacing.touchTarget)
+            .semantics { contentDescription = increase }, enabled = canIncrease) {
+            Text("+", style = StudioTypography.titleLarge)
         }
     }
 }

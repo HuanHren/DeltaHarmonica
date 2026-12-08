@@ -5,6 +5,9 @@ import android.content.res.Configuration
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.unit.Density
 import androidx.compose.foundation.layout.Column
 import androidx.compose.ui.test.*
@@ -18,16 +21,20 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.huanhren.deltaharmonica.data.SongLibraryRepository
 import com.huanhren.deltaharmonica.data.SongSourceType
+import com.huanhren.deltaharmonica.midi.ConversionReport
 import com.huanhren.deltaharmonica.midi.MonophonyPolicy
 import com.huanhren.deltaharmonica.midi.PerformanceScript
 import com.huanhren.deltaharmonica.midi.ScriptCodec
 import com.huanhren.deltaharmonica.midi.ScriptEvent
 import com.huanhren.deltaharmonica.model.Region
+import com.huanhren.deltaharmonica.playback.PlaybackInput
 import com.huanhren.deltaharmonica.playback.PlaybackProgress
 import com.huanhren.deltaharmonica.playback.PlaybackPreparation
 import com.huanhren.deltaharmonica.playback.PlaybackStatus
 import com.huanhren.deltaharmonica.ui.AppNavigation
 import com.huanhren.deltaharmonica.ui.AppViewModel
+import com.huanhren.deltaharmonica.ui.MidiWorkspace
+import com.huanhren.deltaharmonica.ui.MiniPlayer
 import com.huanhren.deltaharmonica.ui.PlayerProgress
 import com.huanhren.deltaharmonica.ui.StudioAppearance
 import com.huanhren.deltaharmonica.ui.theme.DeltaTheme
@@ -68,8 +75,7 @@ class ProductUiDeviceTest {
     @Test fun navigationAndThemeSurviveRecreation() {
         startIsolatedMainActivity()
         compose.onNodeWithTag("nav/settings").performClick()
-        compose.waitForTag("studio/settings/category/system").performScrollTo().performClick()
-        compose.waitForTag("studio/settings/appearance").performClick()
+        compose.waitForTag("studio/settings/category/appearance").performScrollTo().performClick()
         compose.chooseStudioOption("studio/theme", app.getString(R.string.standard_dark))
         assertFalse(app.rootUiAllowed)
         compose.recreateStudioActivity()
@@ -80,8 +86,7 @@ class ProductUiDeviceTest {
         compose.chooseStudioOption("studio/theme", app.getString(R.string.standard_system))
         compose.onNodeWithTag("studio/theme").assert(hasText(app.getString(R.string.standard_system)))
         compose.onNodeWithTag("studio/settings/back").performClick()
-        compose.waitForTag("studio/settings/page/system", displayed = true)
-        compose.onNodeWithTag("studio/settings/back").performClick()
+        compose.waitForTag("studio/settings-scroll", displayed = true)
         compose.waitForTag("nav/player").performClick()
         compose.onNodeWithTag("nav/player").assertIsSelected()
     }
@@ -112,6 +117,12 @@ class ProductUiDeviceTest {
             val emptyLibrary = app.getString(R.string.library_empty)
             compose.waitUntil(5_000) { compose.onAllNodesWithText(emptyLibrary).fetchSemanticsNodes().isNotEmpty() }
             captureStudioFrame(compose, "library-empty-light")
+            compose.onNodeWithTag("nav/player").performClick()
+            compose.waitForTag("player/collapse", displayed = true)
+            compose.onNodeWithText(app.getString(R.string.player_pick)).assertIsDisplayed()
+            captureStudioFrame(compose, "player-batch-no-song")
+            compose.onNodeWithTag("player/collapse").performClick()
+            compose.waitForTag("library/list", displayed = true)
             val activeSongId = populateAndCheckLibrary(songs)
             verifyLandscapePlayer(model)
             verifyTrackManagement(songs, activeSongId)
@@ -142,6 +153,13 @@ class ProductUiDeviceTest {
         compose.onNodeWithTag("library/list").performScrollToIndex(0)
         compose.onNodeWithText(app.getString(R.string.library_sort_recent)).assertIsDisplayed()
         captureStudioFrame(compose, "library-recent-light")
+        compose.onNodeWithTag("library/filters").assert(hasText(app.getString(R.string.library_filters))).performClick()
+        compose.waitForTag("library/favorites-only", displayed = true)
+        compose.onNodeWithText(app.getString(R.string.library_filter_source)).assertIsDisplayed()
+        compose.onNodeWithText(app.getString(R.string.library_filter_order)).assertIsDisplayed()
+        captureStudioFrame(compose, "library-batch-filters")
+        instrumentation.runOnMainSync { resumedIsolatedActivity().onBackPressedDispatcher.onBackPressed() }
+        compose.waitForTag("library/list", displayed = true)
         compose.onNodeWithTag("library/list").performScrollToNode(hasText("UI-fixture-07"))
         compose.onNodeWithText("UI-fixture-07").assertIsDisplayed()
         compose.onNodeWithTag("library/list").performScrollToIndex(3)
@@ -158,6 +176,14 @@ class ProductUiDeviceTest {
         compose.waitForTag("player/current-note")
         compose.onNodeWithTag("nav/player").assertIsSelected()
         captureStudioFrame(compose, "player-light")
+        compose.onNodeWithTag("player/start").assert(hasText(app.getString(R.string.studio_play))).assertIsNotEnabled()
+        compose.onNodeWithTag("player/stop").assert(hasText(app.getString(R.string.overlay_stop))).assertIsNotEnabled()
+        compose.onNodeWithTag("player/details").performClick()
+        compose.onNodeWithText(app.getString(R.string.player_details_status)).assertIsDisplayed()
+        compose.onNodeWithText(app.getString(R.string.settings_backend_accessibility), substring = true).assertIsDisplayed()
+        compose.onNodeWithText(app.getString(R.string.player_details_actions)).assertIsDisplayed()
+        instrumentation.runOnMainSync { resumedIsolatedActivity().onBackPressedDispatcher.onBackPressed() }
+        compose.waitForTag("player/start", displayed = true)
 
         compose.onNodeWithTag("player/collapse").performClick()
         compose.waitForTag("mini/open", displayed = true).assertExists()
@@ -165,10 +191,10 @@ class ProductUiDeviceTest {
         val beforeExpand = PlaybackPreparation.progress.value
         compose.mainClock.autoAdvance = false
         try {
-            compose.onNodeWithTag("mini/open").performClick()
+            compose.onNodeWithTag("mini/open").performSemanticsAction(SemanticsActions.OnClick)
             compose.mainClock.advanceTimeBy(144)
             captureStudioFrame(compose, "mini-player-expanding")
-            compose.onNodeWithTag("player/collapse").performClick()
+            compose.onNodeWithTag("player/collapse").performSemanticsAction(SemanticsActions.OnClick)
             compose.mainClock.advanceTimeBy(480)
             compose.onNodeWithTag("mini/open").assertIsDisplayed()
             compose.onNodeWithTag("player/collapse").assertDoesNotExist()
@@ -181,8 +207,9 @@ class ProductUiDeviceTest {
         instrumentation.runOnMainSync { app.preferences.setTheme(ThemeMode.DARK) }
         captureStudioFrame(compose, "player-dark")
         compose.onNodeWithTag("nav/settings").performClick()
-        compose.waitForTag("mini/open", displayed = true).assertExists()
-        captureStudioFrame(compose, "settings-mini-player")
+        compose.waitForTag("studio/settings-scroll", displayed = true)
+        compose.onNodeWithTag("mini/open").assertDoesNotExist()
+        captureStudioFrame(compose, "settings-without-mini-player")
         return items.last().id
     }
 
@@ -210,8 +237,12 @@ class ProductUiDeviceTest {
         compose.waitForTag("nav/player", displayed = true).performClick()
         compose.waitForTag("player/start", displayed = true).assertExists()
         compose.onNodeWithText("雨后的站台").assertIsDisplayed()
+        compose.onNodeWithText(app.getString(R.string.player_preview_session)).assertIsDisplayed()
         compose.onNodeWithText(app.getString(R.string.player_range_16)).assertIsDisplayed()
         captureStudioFrame(compose, "player-large-font-landscape")
+        compose.onNodeWithTag("player/skip-semitone").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("player/volume").performScrollTo().assertIsDisplayed()
+        captureStudioFrame(compose, "player-landscape-quick-controls")
         compose.waitForTag("player/collapse", displayed = true).performClick()
     }
 
@@ -251,11 +282,87 @@ class ProductUiDeviceTest {
                 }
             }
         }
-        compose.onNodeWithText("NOTE_3").assertIsDisplayed()
+        compose.onNodeWithText(app.getString(R.string.music_numbered_key, 3)).assertIsDisplayed()
         compose.onNodeWithText(app.getString(R.string.player_phase_completed)).assertIsDisplayed()
         compose.onNodeWithText(app.getString(R.string.player_phase_failed)).assertIsDisplayed()
         compose.onNodeWithText(app.getString(R.string.session_paused)).assertIsDisplayed()
         compose.onNodeWithText("0:03").assertIsDisplayed()
         compose.onAllNodesWithTag("player/progress").assertCountEquals(4)
+    }
+
+    @Test fun miniAndFullPlayersReflectTheSamePlaybackProgress() {
+        startIsolatedMainActivity()
+        val previousProgress = PlaybackPreparation.progress.value
+        val previousInput = PlaybackPreparation.activeInput
+        val track = PerformanceScript(
+            1, "profile", "fingerprint", "session-fixture", 0, MonophonyPolicy.HIGHEST_NOTE, false,
+            List(8) { index -> ScriptEvent(index * 1_000L, 250, 60, "NOTE_1", Region.NATURAL, false) },
+        )
+        val workspace = MidiWorkspace().apply {
+            songId = "session-fixture"
+            name = "演奏进度"
+            report = ConversionReport(track, emptyList(), 0)
+        }
+        try {
+            instrumentation.runOnMainSync {
+                PlaybackPreparation.activeInput = PlaybackInput.ACCESSIBILITY
+                PlaybackPreparation.progress.value = PlaybackProgress(
+                    total = 8, completed = 2, elapsedMs = 3_000, durationMs = 8_000, phase = PlaybackStatus.PAUSING,
+                )
+                resumedIsolatedActivity().setContent {
+                    DeltaTheme(ThemeMode.LIGHT) {
+                        Column {
+                            val progress by PlaybackPreparation.progress.collectAsStateWithLifecycle()
+                            PlayerProgress(progress, planned = 8, plannedMs = 8_000L)
+                            MiniPlayer(workspace, onOpen = {}, allowStart = false)
+                        }
+                    }
+                }
+            }
+            val initial = SemanticsMatcher.expectValue(SemanticsProperties.ProgressBarRangeInfo, ProgressBarRangeInfo(.375f, 0f..1f))
+            compose.onNodeWithTag("player/progress").assert(initial)
+            compose.onNodeWithTag("mini/progress").assert(initial)
+            val spoken = SemanticsMatcher.expectValue(
+                SemanticsProperties.StateDescription,
+                app.getString(
+                    R.string.player_spoken_progress,
+                    app.getString(R.string.music_duration, 0L, 3L),
+                    app.getString(R.string.music_duration, 0L, 8L),
+                ),
+            )
+            compose.onNodeWithTag("player/progress").assert(spoken)
+            compose.onNodeWithTag("mini/progress").assert(spoken)
+            compose.onNodeWithText(app.getString(R.string.player_wait_for_touch_release)).assertIsDisplayed()
+
+            compose.runOnIdle {
+                PlaybackPreparation.progress.value = PlaybackPreparation.progress.value.copy(phase = PlaybackStatus.PAUSED)
+            }
+            compose.onNodeWithTag("mini/control").assert(hasContentDescription(app.getString(R.string.session_resume)))
+            compose.onNodeWithTag("mini/open").assertHasClickAction()
+            compose.onNodeWithTag("player/progress").assert(initial)
+            compose.onNodeWithTag("mini/progress").assert(initial)
+
+            compose.runOnIdle {
+                PlaybackPreparation.progress.value = PlaybackPreparation.progress.value.copy(phase = PlaybackStatus.STOPPING)
+            }
+            compose.onNodeWithTag("player/progress").assert(initial)
+            compose.onNodeWithTag("mini/progress").assert(initial)
+            compose.onNodeWithText(app.getString(R.string.player_wait_for_touch_release)).assertIsDisplayed()
+
+            compose.runOnIdle {
+                PlaybackPreparation.progress.value = PlaybackPreparation.progress.value.copy(
+                    phase = PlaybackStatus.COMPLETED, completed = 8,
+                )
+            }
+            val complete = SemanticsMatcher.expectValue(SemanticsProperties.ProgressBarRangeInfo, ProgressBarRangeInfo(1f, 0f..1f))
+            compose.onNodeWithTag("player/progress").assert(complete)
+            compose.onNodeWithTag("mini/progress").assert(complete)
+            compose.onNodeWithText(app.getString(R.string.player_wait_for_touch_release)).assertDoesNotExist()
+        } finally {
+            instrumentation.runOnMainSync {
+                PlaybackPreparation.activeInput = previousInput
+                PlaybackPreparation.progress.value = previousProgress
+            }
+        }
     }
 }

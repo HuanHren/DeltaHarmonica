@@ -81,7 +81,7 @@
     <string name="overlay_sync">同步游戏状态</string>
     <string name="overlay_confirm">确认演奏</string>
     <string name="overlay_none">尚未选择曲目</string>
-    <string name="overlay_start">开始</string>
+    <string name="overlay_start">播放</string>
     <string name="overlay_stop">停止</string>
     <string name="overlay_sync_action">同步状态</string>
     <string name="overlay_needs_layout">请先在应用中保存校准布局。</string>

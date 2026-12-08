@@ -1,0 +1,6 @@
+<resources>
+    <string name="player_media_volume">媒体音量</string>
+    <string name="player_volume_unavailable">当前设备无法在应用内调节媒体音量。</string>
+    <string name="player_wait_for_touch_release">等待当前触摸结束。</string>
+    <string name="player_preview_session">测试环境仅预览曲目</string>
+</resources>

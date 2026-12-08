@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="home_open_player">打开播放器</string>
+    <string name="import_choose_document">选择文件</string>
+    <string name="import_editor_meta">%1$s · %2$s</string>
+    <plurals name="import_track_count">
+        <item quantity="other">%d 条轨道</item>
+    </plurals>
+</resources>

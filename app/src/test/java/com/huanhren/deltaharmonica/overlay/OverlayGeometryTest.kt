@@ -27,6 +27,33 @@ class OverlayGeometryTest {
         assertEquals(ScreenPoint(812f, 512f), drag.lastPosition)
     }
 
+    @Test fun cancelledPlayerDragKeepsTheLastPositionWhileAReleaseStillDocks() {
+        val display = ScreenSize(1000, 600)
+        val insets = OverlayInsets(left = 42, top = 24)
+        val capsule = OverlayFootprint(display, 360, 144, 16, insets)
+        val panel = OverlayFootprint(display, 640, 320, 16, insets)
+        val previous = NormalizedPoint(1f, .26f)
+        val release = ScreenPoint(160f, 154f)
+
+        val interrupted = capsule.anchorAfterPlayerDrag(release, panel, previous, cancelled = true)
+        assertEquals(release.x, panel.originOf(interrupted, capsule).x, .001f)
+        assertEquals(release.y, panel.originOf(interrupted, capsule).y, .001f)
+        val docked = capsule.anchorAfterPlayerDrag(release, panel, previous, cancelled = false)
+        assertEquals(58f, panel.originOf(docked, capsule).x, .001f)
+        assertEquals(release.y, panel.originOf(docked, capsule).y, .001f)
+    }
+
+    @Test fun interruptionRebasesTheDragAgainstTheSettledWindowDimensions() {
+        val display = ScreenSize(1000, 600)
+        val capsule = OverlayFootprint(display, 160, 56, 8)
+        val resizing = OverlayFootprint(display, 240, 100, 8)
+        val settled = OverlayFootprint(display, 368, 280, 8)
+        val point = resizing.clamp(ScreenPoint(300f, 160f))
+        val anchor = capsule.anchorAfterPlayerDrag(point, settled, NormalizedPoint(1f, .3f), cancelled = true)
+        assertEquals(300f, settled.originOf(anchor, capsule).x, .001f)
+        assertEquals(160f, settled.originOf(anchor, capsule).y, .001f)
+    }
+
     @Test fun windowAnchorKeepsTheCapsulePositionWhenExpandedContentIsTemporarilyClamped() {
         val display = ScreenSize(1000, 600)
         val capsule = OverlayFootprint(display, 180, 80, 8)
@@ -38,6 +65,34 @@ class OverlayGeometryTest {
         assertEquals(ScreenPoint(412f, 783f), rotatedCapsule.originOf(anchor).let {
             ScreenPoint(it.x, kotlin.math.round(it.y))
         })
+    }
+
+    @Test fun playerDragClampsTheWholeWindowInsideAsymmetricDisplayInsets() {
+        val display = ScreenSize(1000, 600)
+        val insets = OverlayInsets(left = 50, top = 24, right = 10, bottom = 30)
+        val footprint = OverlayFootprint(display, 180, 80, 8, insets)
+        val drag = OverlayDrag(ScreenPoint(120f, 82f), ScreenPoint(100f, 62f), 8)
+        assertEquals(ScreenPoint(58f, 32f), drag.position(ScreenPoint(-200f, -100f), footprint))
+        assertEquals(ScreenPoint(802f, 482f), drag.position(ScreenPoint(1500f, 1200f), footprint))
+    }
+
+    @Test fun horizontalPlayerDragKeepsTheCapsuleYWhenTheExpandedWindowIsClamped() {
+        val display = ScreenSize(1000, 600)
+        val insets = OverlayInsets(left = 50, top = 24, right = 10, bottom = 30)
+        val capsule = OverlayFootprint(display, 180, 80, 8, insets)
+        val expanded = OverlayFootprint(display, 440, 400, 8, insets)
+        val previous = NormalizedPoint(1f, .8f)
+        val release = expanded.originOf(previous, capsule).copy(x = 100f)
+        val anchor = capsule.anchorAt(release, expanded, previous)
+        assertEquals(NormalizedPoint(0f, .8f), anchor)
+        assertEquals(capsule.originOf(previous).y, capsule.originOf(anchor).y, .001f)
+    }
+
+    @Test fun sessionControlsAvoidBothTheCutoutAndProtectedTouchPoints() {
+        val screen = ScreenSize(1200, 600)
+        val insets = OverlayInsets(left = 60, top = 24, right = 10, bottom = 12)
+        val targets = listOf(ScreenPoint(1189f, 24f))
+        assertEquals(ScreenPoint(60f, 24f), OverlayGeometry.controlBarOrigin(screen, 450, 140, targets, insets))
     }
 
     @Test fun legacyPlayerPositionUsesThePreviousVerticalRangeOnce() {

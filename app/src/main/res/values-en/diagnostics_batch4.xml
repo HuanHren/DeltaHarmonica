@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="diagnostics_expand">Expand diagnostics</string>
+    <string name="diagnostics_collapse">Collapse diagnostics</string>
+    <string name="input_diagnostics_backend">Current input: %1$s</string>
+    <string name="input_diagnostics_copy">Copy diagnostics</string>
+    <string name="input_diagnostics_copied">Diagnostics copied</string>
+    <string name="update_verifying">Verifying the APK</string>
+    <string name="update_retry_download">Retry download</string>
+    <string name="update_retry_install">Open installer again</string>
+    <string name="update_apk_missing">The installer file is missing. Download it again.</string>
+</resources>

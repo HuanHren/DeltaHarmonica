@@ -10,6 +10,7 @@ enum class StudioTab(val route: String) {
 }
 
 enum class HomeLayout { WORKBENCH, LIST, GRID }
+enum class NavigationStyle { DOCKED, FLOATING }
 enum class StudioLanguage(val tag: String) { SYSTEM(""), CHINESE("zh-CN"), ENGLISH("en") }
 enum class LauncherStyle { WAVE, COMPASS }
 
@@ -36,6 +37,7 @@ data class StudioAppearance(
     val predictiveBack: Boolean = true,
     val language: StudioLanguage = StudioLanguage.SYSTEM,
     val launcher: LauncherStyle = LauncherStyle.WAVE,
+    val navigationStyle: NavigationStyle = NavigationStyle.DOCKED,
 ) {
     val tabs: List<StudioTab> get() = StudioTab.entries.filter(navigation::contains).ifEmpty { listOf(StudioTab.LIBRARY) }
 

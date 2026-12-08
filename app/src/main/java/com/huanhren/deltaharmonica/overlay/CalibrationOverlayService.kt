@@ -12,6 +12,8 @@ import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.drawable.GradientDrawable
 import android.hardware.display.DisplayManager
+import android.hardware.input.InputManager
+import android.os.Build
 import android.os.IBinder
 import android.util.Log
 import android.provider.Settings
@@ -21,6 +23,7 @@ import android.view.MotionEvent
 import android.view.ViewGroup
 import android.view.View
 import android.view.WindowManager
+import android.view.WindowInsets
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
@@ -39,7 +42,9 @@ import com.huanhren.deltaharmonica.input.RootCleanup
 import com.huanhren.deltaharmonica.input.displaySnapshot
 import com.huanhren.deltaharmonica.model.*
 import com.huanhren.deltaharmonica.playback.*
+import com.huanhren.deltaharmonica.ui.CalibrationPanelFrame
 import com.huanhren.deltaharmonica.ui.StudioAppearance
+import com.huanhren.deltaharmonica.ui.placeCalibrationPanel
 import com.huanhren.deltaharmonica.ui.withStudioLocale
 import kotlinx.coroutines.*
 import kotlin.math.roundToInt
@@ -59,7 +64,11 @@ class CalibrationOverlayService : Service() {
     private var gamePanel: GamePlayerPanel? = null
     private var gameMotion: ValueAnimator? = null
     private var gameDisplay: ScreenSize? = null
-    private var gameAnchor = NormalizedPoint(1f, .24f)
+    private var gameInsets = OverlayInsets()
+    private val defaultGameAnchor = NormalizedPoint(1f, .24f)
+    private var gameAnchor = defaultGameAnchor
+    private var settlingGameDrag = false
+    private var settlingGamePosition: ScreenPoint? = null
     private var calibrationPanel: GameCalibrationPanel? = null
     private var calibrationAnchor: NormalizedPoint? = null
     private var calibrationStylePending = false
@@ -232,24 +241,33 @@ class CalibrationOverlayService : Service() {
         val model = app.model
         var appearance = app.preferences.appearance.value
         val style = overlayStyle(appearance)
-        val size = displaySnapshot(this).size
-        val player = GamePlayerPanel(style, model, { attachedLayout }, { resizeGamePanel() },
+        val display = displaySnapshot(this)
+        val size = display.size
+        snapshot = display
+        gameInsets = readGameInsets()
+        val player = GamePlayerPanel(style, model, { attachedLayout }, { resizeGamePanel(animateReposition = settlingGameDrag) },
             ::attachPlayerDrag, onClose = {
                 closeAfterPlayback = true
                 if (!PlaybackPreparation.stopPlayback()) stopSelf()
             }, onArm = ::armPlayback, scope = scope, musicPrefs = musicPrefs,
-            onKeyboard = ::setMusicKeyboard, displayHeight = size.height, renderBlocked = { activePanelDrag != null })
+            onKeyboard = ::setMusicKeyboard, displayHeight = gameInsets.availableHeight(size),
+            displayWidth = gameInsets.availableWidth(size), renderBlocked = { activePanelDrag != null })
         gamePanel = player
         panel = player.view
         gameDisplay = size
         gameAnchor = readPlayerAnchor(size, player)
         gameSizingMode = player.sizingMode
-        gameTargetWidth = player.collapsedWidth
-        gameTargetHeight = player.collapsedHeight
-        val origin = playerOrigin(size, player, player.collapsedWidth, player.collapsedHeight)
-        panelParams = params(player.collapsedWidth, player.collapsedHeight).apply {
+        val capsule = playerCapsule(size, player)
+        gameTargetWidth = capsule.width
+        gameTargetHeight = capsule.height
+        val origin = capsule.originOf(gameAnchor)
+        panelParams = gameParams(capsule.width, capsule.height).apply {
             x = origin.x.roundToInt()
             y = origin.y.roundToInt()
+        }
+        player.view.setOnApplyWindowInsetsListener { view, insets ->
+            view.post { if (gamePanel === player && panelAttached) checkDisplay() }
+            insets
         }
         wm.addView(player.view, panelParams)
         panelAttached = true
@@ -274,6 +292,7 @@ class CalibrationOverlayService : Service() {
                     Triple(workspace.name, workspace.range, workspace.speed)
                 }) { _, _ -> Unit }.collect { player.refresh() }
             }
+            launch { snapshotFlow { model.midiWorkspace.skipSemitone }.collect(player::applySemitonePreference) }
         }
     }
 
@@ -293,7 +312,7 @@ class CalibrationOverlayService : Service() {
         val key = anchorKey("player", size)
         readAnchor(key)?.let { return it }
         val old = size.orientation.name.lowercase(java.util.Locale.ROOT)
-        if (!overlayPrefs.contains("y_$old") && !overlayPrefs.contains("y")) return gameAnchor
+        if (!overlayPrefs.contains("y_$old") && !overlayPrefs.contains("y")) return defaultGameAnchor
         val x = overlayPrefs.getFloat("x_$old", overlayPrefs.getFloat("x", 1f))
         val y = overlayPrefs.getFloat("y_$old", overlayPrefs.getFloat("y", .24f))
         val migrated = playerCapsule(size, game).legacyAnchor(x, y)
@@ -301,11 +320,16 @@ class CalibrationOverlayService : Service() {
         return migrated
     }
 
-    private fun playerCapsule(size: ScreenSize, game: GamePlayerPanel) =
-        OverlayFootprint(size, game.collapsedWidth, game.collapsedHeight, game.screenMargin)
+    private fun playerCapsule(size: ScreenSize, game: GamePlayerPanel) = OverlayFootprint(
+        size,
+        minOf(game.collapsedWidth, gameInsets.availableWidth(size)),
+        minOf(game.collapsedHeight, gameInsets.availableHeight(size)),
+        game.screenMargin,
+        gameInsets,
+    )
 
     private fun playerOrigin(size: ScreenSize, game: GamePlayerPanel, width: Int, height: Int): ScreenPoint =
-        OverlayFootprint(size, width, height, game.screenMargin).originOf(gameAnchor, playerCapsule(size, game))
+        OverlayFootprint(size, width, height, game.screenMargin, gameInsets).originOf(gameAnchor, playerCapsule(size, game))
 
     private fun cancelGameMotion() {
         gameMotion?.cancel()
@@ -347,7 +371,7 @@ class CalibrationOverlayService : Service() {
                 val w = (startWidth + (width - startWidth) * f).roundToInt()
                 val h = (startHeight + (height - startHeight) * f).roundToInt()
                 val position = ScreenPoint(startX + (target.x - startX) * f, startY + (target.y - startY) * f)
-                updatePanelWindow(lp, view, w, h, OverlayFootprint(size, w, h, margin).clamp(position))
+                updatePanelWindow(lp, view, w, h, OverlayFootprint(size, w, h, margin, gameInsets).clamp(position))
             }
             start()
         }
@@ -358,48 +382,74 @@ class CalibrationOverlayService : Service() {
         val lp = panelParams ?: return
         if (!panelAttached || activePanelDrag != null) return
         val size = gameDisplay ?: return
-        val width = if (game.minimized) minOf(game.collapsedWidth, size.width) else
-            minOf(game.preferredWidth, (size.width - 2 * game.screenMargin).coerceAtLeast(1))
-        val height = if (game.minimized) minOf(game.collapsedHeight, size.height) else {
+        val capsule = playerCapsule(size, game)
+        val maxHeight = (gameInsets.availableHeight(size) - 2 * game.screenMargin).coerceAtLeast(1)
+        val width = if (game.minimized) capsule.width else
+            minOf(game.preferredWidth, (gameInsets.availableWidth(size) - 2 * game.screenMargin).coerceAtLeast(1))
+        val height = if (game.minimized) capsule.height else {
             game.view.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
-                View.MeasureSpec.makeMeasureSpec(size.height, View.MeasureSpec.AT_MOST))
-            game.view.measuredHeight.coerceIn(1, size.height)
+                View.MeasureSpec.makeMeasureSpec(maxHeight, View.MeasureSpec.AT_MOST))
+            game.view.measuredHeight.coerceIn(1, maxHeight)
         }
+        val retained = settlingGamePosition
+        if (retained != null) savePlayerDrag(game, size, width, height, retained, cancelled = true)
         val changeMode = gameSizingMode != game.sizingMode
         gameSizingMode = game.sizingMode
-        if (!changeMode && gameMotion?.isRunning == true && gameTargetWidth == width && gameTargetHeight == height) return
+        if (!changeMode && gameMotion?.isRunning == true && gameTargetWidth == width && gameTargetHeight == height &&
+            !app.preferences.appearance.value.reducedEffects && ValueAnimator.areAnimatorsEnabled()) return
         gameTargetWidth = width
         gameTargetHeight = height
         val target = playerOrigin(size, game, width, height)
         val atTarget = lp.width == width && lp.height == height && lp.x == target.x.roundToInt() && lp.y == target.y.roundToInt()
         if (!changeMode && atTarget) return
-        animateGameWindow(width, height, target, changeMode || animateReposition)
+        animateGameWindow(width, height, target, retained == null && (changeMode || animateReposition))
     }
 
     private fun attachPlayerDrag(view: View, onClick: (() -> Unit)?) {
-        attachPanelDrag(view, onClick, beforeDrag = ::cancelGameMotion, keepPositionOnCancel = true,
-            margin = { gamePanel?.screenMargin ?: 0 }) { release ->
+        var interruptedMotion = false
+        attachPanelDrag(view, onClick, beforeDrag = {
+            interruptedMotion = gameMotion?.isRunning == true
+            cancelGameMotion()
+            true
+        }, keepPositionOnCancel = true, margin = { gamePanel?.screenMargin ?: 0 }, windowInsets = { gameInsets }) { release, cancelled ->
             val game = gamePanel ?: return@attachPanelDrag
             val size = gameDisplay ?: return@attachPanelDrag
             val lp = panelParams ?: return@attachPanelDrag
-            if (release != null) {
-                val footprint = OverlayFootprint(size, lp.width, lp.height, game.screenMargin)
-                gameAnchor = playerCapsule(size, game).anchorAt(release, footprint, gameAnchor.x)
-                writeAnchor(anchorKey("player", size), gameAnchor)
+            val retained = release ?: if (cancelled && interruptedMotion) {
+                ScreenPoint(lp.x.toFloat(), lp.y.toFloat())
+            } else null
+            if (!cancelled && release != null) savePlayerDrag(game, size, lp.width, lp.height, release, cancelled = false)
+            settlingGameDrag = !cancelled && (release != null || interruptedMotion)
+            settlingGamePosition = retained.takeIf { cancelled }
+            try {
+                game.flushPendingRender()
+                resizeGamePanel(animateReposition = settlingGameDrag)
+            } finally {
+                settlingGameDrag = false
+                settlingGamePosition = null
             }
-            game.flushPendingRender()
-            resizeGamePanel(animateReposition = release != null)
         }
+    }
+
+    private fun savePlayerDrag(
+        game: GamePlayerPanel, size: ScreenSize, width: Int, height: Int, point: ScreenPoint, cancelled: Boolean,
+    ) {
+        val footprint = OverlayFootprint(size, width, height, game.screenMargin, gameInsets)
+        val next = playerCapsule(size, game).anchorAfterPlayerDrag(footprint.clamp(point), footprint, gameAnchor, cancelled)
+        if (next == gameAnchor) return
+        gameAnchor = next
+        writeAnchor(anchorKey("player", size), gameAnchor)
     }
 
     @android.annotation.SuppressLint("ClickableViewAccessibility")
     private fun attachPanelDrag(
         handle: View,
         onClick: (() -> Unit)?,
-        beforeDrag: () -> Unit = {},
+        beforeDrag: () -> Boolean = { false },
         keepPositionOnCancel: Boolean = false,
         margin: () -> Int,
-        finish: (ScreenPoint?) -> Unit,
+        windowInsets: () -> OverlayInsets = { OverlayInsets() },
+        finish: (ScreenPoint?, Boolean) -> Unit,
     ) {
         val threshold = ViewConfiguration.get(this).scaledTouchSlop
         if (onClick != null) handle.setOnClickListener { onClick() }
@@ -435,17 +485,33 @@ class CalibrationOverlayService : Service() {
                 if (!panelAttached) return false
                 if (event.actionMasked == MotionEvent.ACTION_DOWN) {
                     clearPostedMove()
-                    beforeDrag()
-                    val start = OverlayDrag(ScreenPoint(event.rawX, event.rawY), ScreenPoint(lp.x.toFloat(), lp.y.toFloat()), threshold)
+                    val useVisibleFrame = beforeDrag() && panelView.width > 0 && panelView.height > 0
+                    val origin = if (useVisibleFrame) {
+                        val location = IntArray(2)
+                        panelView.getLocationOnScreen(location)
+                        ScreenPoint(location[0].toFloat(), location[1].toFloat())
+                    } else ScreenPoint(lp.x.toFloat(), lp.y.toFloat())
+                    val width = if (useVisibleFrame) panelView.width else lp.width
+                    val height = if (useVisibleFrame) panelView.height else lp.height
+                    val bounds = OverlayFootprint(display.size, width, height, margin(), windowInsets())
+                    val clamped = bounds.clamp(origin)
+                    if (useVisibleFrame) updatePanelWindow(lp, panelView, width, height, clamped)
+                    val start = OverlayDrag(ScreenPoint(event.rawX, event.rawY), clamped, threshold)
                     gesture = start
                     activePanelDrag = start
-                    footprint = OverlayFootprint(display.size, lp.width, lp.height, margin())
+                    footprint = bounds
                     gestureDisplay = display
                     pointerId = event.getPointerId(0)
+                    if (onClick != null) view.isPressed = true
                     return true
                 }
                 val active = gesture ?: return true
-                if (activePanelDrag !== active) return true
+                if (activePanelDrag !== active) {
+                    clearPostedMove()
+                    gesture = null
+                    view.isPressed = false
+                    return true
+                }
                 val bounds = footprint ?: return true
                 val sameDisplay = display == gestureDisplay
                 val release = event.actionMasked == MotionEvent.ACTION_UP
@@ -453,6 +519,7 @@ class CalibrationOverlayService : Service() {
                     event.actionMasked == MotionEvent.ACTION_CANCEL
                 if (event.actionMasked == MotionEvent.ACTION_MOVE && !cancelled) {
                     if (active.position(ScreenPoint(event.rawX, event.rawY), bounds) != null && !movePosted) {
+                        view.isPressed = false
                         movePosted = true
                         handle.postOnAnimation(applyMove)
                     }
@@ -469,8 +536,9 @@ class CalibrationOverlayService : Service() {
                 if (origin != null) updatePanelWindow(lp, panelView, bounds.width, bounds.height, origin)
                 activePanelDrag = null
                 gesture = null
+                view.isPressed = false
                 if (release && !cancelled && origin == null && onClick != null) view.performClick()
-                finish(origin)
+                finish(origin, cancelled)
                 return true
             }
         })
@@ -508,7 +576,7 @@ class CalibrationOverlayService : Service() {
             PlaybackPreparation.progress.value=PlaybackProgress(state="脚本或播放范围无效，请重新检查",phase=PlaybackStatus.FAILED); return
         }
         if (!PlaybackPreparation.controlsConfirmed) { PlaybackPreparation.progress.value=PlaybackProgress(prepared.plan.events.size,state="请先确认控制点已校准",phase=PlaybackStatus.FAILED); return }
-        val owner = PlaybackPreparation.beginSession { armJob?.cancel() } ?: return
+        val owner = PlaybackPreparation.beginSession(prepared.songId) { armJob?.cancel() } ?: return
         playbackSession = owner
         controlsCalibrated=true
         PlaybackPreparation.progress.value=PlaybackProgress.waitingForGame(prepared.plan)
@@ -599,6 +667,46 @@ class CalibrationOverlayService : Service() {
         WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
         WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
             WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS, PixelFormat.TRANSLUCENT).apply { gravity = Gravity.TOP or Gravity.LEFT }
+
+    private fun gameParams(width: Int, height: Int) = params(width, height).apply {
+        flags = flags or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or WindowManager.LayoutParams.FLAG_SPLIT_TOUCH
+        if (Build.VERSION.SDK_INT >= 30) {
+            // Apply insets once in display coordinates. WindowManager must use the same full display origin.
+            setFitInsetsTypes(0)
+            layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+        } else if (Build.VERSION.SDK_INT >= 28) {
+            layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+        }
+        if (Build.VERSION.SDK_INT >= 33) {
+            // The system also checks obscuring opacity when a touch passes through an in-frame corner.
+            getSystemService(InputManager::class.java)?.let { alpha = it.maximumObscuringOpacityForTouch }
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun readGameInsets(): OverlayInsets {
+        if (Build.VERSION.SDK_INT >= 30) {
+            val insets = wm.currentWindowMetrics.windowInsets
+            val visible = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.mandatorySystemGestures())
+            val cutout = insets.getInsetsIgnoringVisibility(WindowInsets.Type.displayCutout())
+            return OverlayInsets(
+                maxOf(visible.left, cutout.left), maxOf(visible.top, cutout.top),
+                maxOf(visible.right, cutout.right), maxOf(visible.bottom, cutout.bottom),
+            )
+        }
+        val insets = gamePanel?.view?.rootWindowInsets ?: return OverlayInsets()
+        val bars = OverlayInsets(
+            insets.systemWindowInsetLeft, insets.systemWindowInsetTop,
+            insets.systemWindowInsetRight, insets.systemWindowInsetBottom,
+        )
+        if (Build.VERSION.SDK_INT < 28) return bars
+        val cutout = insets.displayCutout ?: return bars
+        return OverlayInsets(
+            maxOf(bars.left, cutout.safeInsetLeft), maxOf(bars.top, cutout.safeInsetTop),
+            maxOf(bars.right, cutout.safeInsetRight), maxOf(bars.bottom, cutout.safeInsetBottom),
+        )
+    }
+
     private fun dp(value: Int) = (value * resources.displayMetrics.density).roundToInt()
     private fun showPanel() {
         val current = displaySnapshot(this)
@@ -650,10 +758,8 @@ class CalibrationOverlayService : Service() {
             ?: layout?.targets?.firstOrNull()?.id
         controlsCalibrated = PlaybackPreparation.controlsConfirmed
         calibrationAnchor = readAnchor(anchorKey("calibration", current.size)) ?: NormalizedPoint(1f, .16f)
-        val width = minOf(editor.collapsedWidth, current.size.width)
-        val height = minOf(editor.collapsedHeight, current.size.height)
-        val origin = calibrationOrigin(current.size, editor, width, height)
-        val lp = params(width, height).apply { x = origin.x.roundToInt(); y = origin.y.roundToInt() }
+        val frame = calibrationFrame(current, editor) ?: fallbackCalibrationCapsule(current.size, editor)
+        val lp = params(frame.width, frame.height).apply { x = frame.left; y = frame.top }
         panelParams = lp
         updateServiceStatus()
         refreshMarkers()
@@ -671,20 +777,48 @@ class CalibrationOverlayService : Service() {
 
     private fun resizeCalibrationPanel() {
         val editor = calibrationPanel ?: return
-        val size = snapshot?.size ?: return
+        val display = snapshot ?: return
         val lp = panelParams ?: return
         if (!panelAttached || activePanelDrag != null) return
-        val availableWidth = (size.width - 2 * editor.screenMargin).coerceAtLeast(1)
-        val availableHeight = (size.height - 2 * editor.screenMargin).coerceAtLeast(1)
-        val width = minOf(availableWidth, if (editor.minimized) editor.collapsedWidth else editor.preferredWidth)
-        val collapsedHeight = minOf(availableHeight, editor.collapsedHeight)
-        val height = if (editor.minimized) collapsedHeight else
-            minOf(editor.maxHeight, (availableHeight * .86f).roundToInt().coerceAtLeast(collapsedHeight))
-        updatePanelWindow(lp, editor.view, width, height, calibrationOrigin(size, editor, width, height))
+        val safeFrame = calibrationFrame(display, editor)
+        if (safeFrame == null && !editor.minimized) {
+            editor.minimize()
+            return
+        }
+        val frame = safeFrame ?: fallbackCalibrationCapsule(display.size, editor)
+        updatePanelWindow(lp, editor.view, frame.width, frame.height, ScreenPoint(frame.left.toFloat(), frame.top.toFloat()))
+    }
+
+    private fun calibrationFrame(display: DisplaySnapshot, editor: GameCalibrationPanel): CalibrationPanelFrame? {
+        val size = display.size
+        val margin = editor.screenMargin
+        val bounds = CalibrationPanelFrame(margin, margin, size.width - 2 * margin, size.height - 2 * margin)
+        val points = layout?.takeIf { display.supported && OverlayGeometry.compatible(it, size) }
+            ?.targets.orEmpty().map { Coordinates.toScreen(it.position, size) }
+        val width = if (editor.minimized) editor.collapsedWidth else editor.preferredWidth
+        val height = when {
+            editor.minimized -> editor.collapsedHeight
+            points.isEmpty() -> minOf(editor.maxHeight, (bounds.height / 2).coerceAtLeast(editor.minimumHeight))
+            else -> editor.maxHeight
+        }
+        return placeCalibrationPanel(
+            bounds, width, if (editor.minimized) editor.collapsedHeight * 2 else editor.minimumWidth,
+            if (editor.minimized) editor.collapsedHeight else editor.minimumHeight,
+            height, points, dp(28),
+            calibrationOrigin(size, editor, width.coerceAtMost(bounds.width).coerceAtLeast(1),
+                height.coerceAtMost(bounds.height).coerceAtLeast(1)),
+        )
+    }
+
+    private fun fallbackCalibrationCapsule(size: ScreenSize, editor: GameCalibrationPanel): CalibrationPanelFrame {
+        val width = minOf(editor.collapsedWidth, size.width)
+        val height = minOf(editor.collapsedHeight, size.height)
+        val origin = calibrationOrigin(size, editor, width, height)
+        return CalibrationPanelFrame(origin.x.roundToInt(), origin.y.roundToInt(), width, height)
     }
 
     private fun attachCalibrationDrag(view: View, onClick: (() -> Unit)?) {
-        attachPanelDrag(view, onClick, keepPositionOnCancel = true, margin = { calibrationPanel?.screenMargin ?: 0 }) { release ->
+        attachPanelDrag(view, onClick, keepPositionOnCancel = true, margin = { calibrationPanel?.screenMargin ?: 0 }) { release, _ ->
             val editor = calibrationPanel ?: return@attachPanelDrag
             val size = snapshot?.size ?: return@attachPanelDrag
             val lp = panelParams ?: return@attachPanelDrag
@@ -737,23 +871,41 @@ class CalibrationOverlayService : Service() {
             return
         }
         val displayChanged = snapshot != next
-        if (displayChanged) activePanelDrag = null
         gamePanel?.let { game ->
             snapshot = next
-            if (displayChanged || next.size != gameDisplay) {
-                cancelGameMotion()
-                if (next.size != gameDisplay) gameAnchor = readPlayerAnchor(next.size, game)
-                gameDisplay = next.size
-                game.markBounds(next.size.height)
-                game.flushPendingRender()
-            }
+            updateGameDisplay(next, game, displayChanged)
             return
         }
+        if (displayChanged) activePanelDrag = null
         if (displayChanged && calibrationStylePending) {
             calibrationStylePending = false
             calibrationPanel?.updateStyle(overlayStyle())
         }
         acceptCalibrationDisplay(next)
+    }
+
+    private fun updateGameDisplay(next: DisplaySnapshot, game: GamePlayerPanel, displayChanged: Boolean) {
+        val insets = readGameInsets()
+        if (!displayChanged && next.size == gameDisplay && insets == gameInsets) return
+        val lastDragPoint = activePanelDrag?.lastPosition
+        val previousSize = gameDisplay
+        val params = panelParams
+        val orientationChanged = previousSize?.orientation != next.size.orientation
+        if (orientationChanged && lastDragPoint != null && previousSize != null && params != null) {
+            savePlayerDrag(game, previousSize, params.width, params.height, lastDragPoint, cancelled = true)
+        }
+        activePanelDrag = null
+        cancelGameMotion()
+        gameDisplay = next.size
+        gameInsets = insets
+        if (orientationChanged) gameAnchor = readPlayerAnchor(next.size, game)
+        settlingGamePosition = lastDragPoint.takeUnless { orientationChanged }
+        try {
+            game.markBounds(insets.availableWidth(next.size), insets.availableHeight(next.size))
+            game.flushPendingRender()
+        } finally {
+            settlingGamePosition = null
+        }
     }
 
     private fun recalibrate() {
@@ -959,6 +1111,7 @@ class CalibrationOverlayService : Service() {
             notice = calibrationNotice,
             result = calibrationResult,
         ))
+        resizeCalibrationPanel()
     }
 
     private fun setCalibrationNotice(id: Int, vararg args: Any) {
@@ -1252,6 +1405,7 @@ class CalibrationOverlayService : Service() {
         val originalShown = shown
         val appSessionId = java.util.UUID.randomUUID().toString()
         val screenTargets = OverlayGeometry.protectedTouchPoints(draft.targets.map { Coordinates.toScreen(it.position, before.size) })
+        val sessionInsets = readGameInsets()
         val runner = PlaybackRunner(android.os.SystemClock::uptimeMillis)
         if (!PlaybackPreparation.attachRunner(owner, runner)) return overlayText(R.string.overlay_interrupted)
         playbackRunner = runner
@@ -1324,10 +1478,10 @@ class CalibrationOverlayService : Service() {
                 if (!canInteractWithSessionMusic()) return
                 if (sessionBar?.expanded == true) resizeSessionBar(false)
                 val style = overlayStyle()
-                val width = minOf(style.dp(396), before.size.width - style.dp(16))
-                val height = minOf(style.dp(292), before.size.height - style.dp(16))
+                val width = minOf(style.dp(396), sessionInsets.availableWidth(before.size) - style.dp(16))
+                val height = minOf(style.dp(292), sessionInsets.availableHeight(before.size) - style.dp(16))
                 val reserved = OverlayRect(bar.x, bar.y, bar.width, bar.height)
-                val origin = musicWindowOrigin(before.size, width, height, screenTargets, reserved)
+                val origin = musicWindowOrigin(before.size, width, height, screenTargets, reserved, sessionInsets)
                 if (origin == null) {
                     Toast.makeText(this@CalibrationOverlayService, overlayText(R.string.game_music_no_space), Toast.LENGTH_SHORT).show()
                     return
@@ -1336,17 +1490,17 @@ class CalibrationOverlayService : Service() {
                 (center.view.parent as? ViewGroup)?.removeView(center.view)
                 val window = LinearLayout(style.context).apply {
                     orientation = LinearLayout.VERTICAL
-                    background = style.panelBackground()
+                    background = style.gamePanelBackground()
+                    clipToOutline = true
                     setPadding(style.dp(9), style.dp(5), style.dp(9), style.dp(7))
+                    trackRoundedGameTouchRegion { style.gamePanelRadius() }
                 }
                 val actions = LinearLayout(style.context)
-                val volume = style.text(player.volumeLabel(), 12f)
-                fun action(text: String, desc: Int, enabled: Boolean = true, invoke: () -> Unit) {
-                    actions.addView(style.button(text, size = 14f, action = invoke).apply {
-                        contentDescription = overlayText(desc)
+                val volume = style.text("", 13f, strong = true).apply { gravity = Gravity.CENTER_VERTICAL }
+                fun action(icon: GameOverlayIcon, desc: Int, enabled: Boolean = true, invoke: () -> Unit): View =
+                    style.gameIconButton(icon, overlayText(desc), quiet = true, action = invoke).apply {
                         isEnabled = enabled
-                    }, LinearLayout.LayoutParams(0, style.touchSize, 1f))
-                }
+                    }.also { actions.addView(it, LinearLayout.LayoutParams(0, style.touchSize, 1f)) }
                 fun queueTrack(step: Int) {
                     if (app.model.libraryBusy.value) return
                     queuedTrack = player.adjacentSong(step) ?: return
@@ -1354,16 +1508,17 @@ class CalibrationOverlayService : Service() {
                     removeSessionMusic()
                     updateSessionBar()
                 }
-                action("‹", R.string.game_music_previous, player.adjacentSong(-1) != null) { queueTrack(-1) }
-                action("›", R.string.game_music_next, player.adjacentSong(1) != null) { queueTrack(1) }
-                action("−", R.string.game_music_volume_down) { player.changeVolume(-1); volume.text = player.volumeLabel() }
-                action("+", R.string.game_music_volume_up) { player.changeVolume(1); volume.text = player.volumeLabel() }
-                action("×", R.string.overlay_close) { removeSessionMusic(); updateSessionBar() }
+                action(GameOverlayIcon.BACK, R.string.game_music_previous, player.adjacentSong(-1) != null) { queueTrack(-1) }
+                action(GameOverlayIcon.NEXT, R.string.game_music_next, player.adjacentSong(1) != null) { queueTrack(1) }
+                val lower = action(GameOverlayIcon.VOL_DOWN, R.string.game_music_volume_down) { player.mediaVolume.change(-1) }
+                val raise = action(GameOverlayIcon.VOL_UP, R.string.game_music_volume_up) { player.mediaVolume.change(1) }
+                player.mediaVolume.bind(volume, lower, raise)
+                action(GameOverlayIcon.CLOSE, R.string.overlay_close) { removeSessionMusic(); updateSessionBar() }
                 window.addView(actions)
                 window.addView(volume)
                 window.addView(center.view, LinearLayout.LayoutParams(-1, 0, 1f))
                 center.show(duringPlayback = true)
-                val lp = params(width, height).apply { x = origin.x.toInt(); y = origin.y.toInt() }
+                val lp = gameParams(width, height).apply { x = origin.x.toInt(); y = origin.y.toInt() }
                 try {
                     wm.addView(window, lp)
                     sessionMusicView = window
@@ -1506,7 +1661,7 @@ class CalibrationOverlayService : Service() {
                 val provenance = prepared.script.provenance
                 val timing = fresh.rootTiming
                 Log.i("DeltaPlayback", "session=$sessionId rootSession=$rootSessionId backend=$actualInput helperReady=${touch != null} " +
-                    "songId=${app.model.midiWorkspace.songId ?: "unsaved"} source=${provenance?.sourceNoteCount} " +
+                    "songId=${prepared.songId ?: "unsaved"} source=${provenance?.sourceNoteCount} " +
                     "parsed=${provenance?.parsedNoteCount} retained=${provenance?.retainedSourceNoteCount} " +
                     "clipped=${provenance?.overlapClippedNoteCount} unmapped=${provenance?.unmappedCount} " +
                     "converted=${prepared.script.events.size} selected=${prepared.count} planned=${fresh.events.size} " +
@@ -1534,15 +1689,15 @@ class CalibrationOverlayService : Service() {
                                 }
                             }, onToggleMusic = if (withMusic) ::toggleMusic else null)
                         var bar = controls(withMusic = gamePanel != null)
-                        var candidate = OverlayGeometry.controlBarOrigin(before.size, bar.compactWidth, bar.compactHeight, screenTargets)
+                        var candidate = OverlayGeometry.controlBarOrigin(before.size, bar.compactWidth, bar.compactHeight, screenTargets, sessionInsets)
                         if (candidate == null) {
                             bar = controls(withMusic = false)
-                            candidate = OverlayGeometry.controlBarOrigin(before.size, bar.compactWidth, bar.compactHeight, screenTargets)
+                            candidate = OverlayGeometry.controlBarOrigin(before.size, bar.compactWidth, bar.compactHeight, screenTargets, sessionInsets)
                         }
                         val origin = candidate ?: error("演奏控制窗口覆盖目标，请调整校准位置")
                         compactOrigin = origin
-                        expandedOrigin = OverlayGeometry.controlBarOrigin(before.size, bar.expandedWidth, bar.expandedHeight, screenTargets)
-                        val lp = params(bar.compactWidth, bar.compactHeight).apply { x = origin.x.toInt(); y = origin.y.toInt() }
+                        expandedOrigin = OverlayGeometry.controlBarOrigin(before.size, bar.expandedWidth, bar.expandedHeight, screenTargets, sessionInsets)
+                        val lp = gameParams(bar.compactWidth, bar.compactHeight).apply { x = origin.x.toInt(); y = origin.y.toInt() }
                         wm.addView(bar.view, lp)
                         stopView = bar.view
                         sessionBar = bar
@@ -1584,14 +1739,10 @@ class CalibrationOverlayService : Service() {
                                 if (!panelAttached) { wm.addView(panelView,panelParams); panelAttached = true }
                                 shown = originalShown
                                 val restoredDisplay = displaySnapshot(this@CalibrationOverlayService)
+                                val displayChanged = snapshot != restoredDisplay
                                 snapshot = restoredDisplay
-                                gamePanel?.let {
-                                    if (gameDisplay != restoredDisplay.size) {
-                                        gameDisplay = restoredDisplay.size
-                                        gameAnchor = readPlayerAnchor(restoredDisplay.size, it)
-                                    }
-                                    it.markBounds(restoredDisplay.size.height)
-                                }
+                                gamePanel?.let { updateGameDisplay(restoredDisplay, it, displayChanged) }
+                                resizeGamePanel()
                                 refreshMarkers()
                             } catch(e: Exception) {
                                 if(restoreFailure == null) restoreFailure=e else restoreFailure!!.addSuppressed(e)
@@ -1679,6 +1830,13 @@ class CalibrationOverlayService : Service() {
                         }
                         PlaybackPreparation.progress.value = current.copy(completed = completed, current = key,
                             elapsedMs = runner.elapsedMs(), phase = phase)
+                        if (finished && completed == 1) {
+                            PlaybackPreparation.recordConfirmedHistory(owner, completed) { songId ->
+                                runCatching { app.preferences.recordSession(songId) }.onFailure { failure ->
+                                    Log.w("DeltaPlayback", "session=$sessionId could not record playback history", failure)
+                                }
+                            }
+                        }
                         updateSessionBar()
                     }, dispatchCombined = { item, duration ->
                         val ids=buildList {

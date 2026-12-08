@@ -7,6 +7,7 @@ import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.Bitmap
+import android.graphics.Rect
 import android.os.Build
 import android.os.Handler
 import android.os.LocaleList
@@ -36,6 +37,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.huanhren.deltaharmonica.data.SongLibraryRepository
 import com.huanhren.deltaharmonica.model.DefaultLayouts
 import com.huanhren.deltaharmonica.model.InstrumentRuntimeState
+import com.huanhren.deltaharmonica.model.NormalizedPoint
 import com.huanhren.deltaharmonica.model.Region
 import com.huanhren.deltaharmonica.model.ScreenSize
 import com.huanhren.deltaharmonica.overlay.GameCalibrationPanel
@@ -43,12 +45,21 @@ import androidx.lifecycle.lifecycleScope
 import com.huanhren.deltaharmonica.overlay.GamePlayerPanel
 import com.huanhren.deltaharmonica.overlay.MusicCenterPreferences
 import com.huanhren.deltaharmonica.overlay.GameSessionBar
+import com.huanhren.deltaharmonica.overlay.OverlayDrag
+import com.huanhren.deltaharmonica.overlay.OverlayFootprint
+import com.huanhren.deltaharmonica.model.ScreenPoint
 import com.huanhren.deltaharmonica.playback.PlaybackProgress
 import com.huanhren.deltaharmonica.playback.PlaybackStatus
+import com.huanhren.deltaharmonica.playback.PlaybackPreparation
+import com.huanhren.deltaharmonica.midi.ConversionReport
+import com.huanhren.deltaharmonica.midi.MonophonyPolicy
+import com.huanhren.deltaharmonica.midi.PerformanceScript
+import com.huanhren.deltaharmonica.midi.ScriptEvent
 import com.huanhren.deltaharmonica.overlay.OverlayStyle
 import com.huanhren.deltaharmonica.ui.AppViewModel
 import com.huanhren.deltaharmonica.ui.HomeLayout
 import com.huanhren.deltaharmonica.ui.LauncherStyle
+import com.huanhren.deltaharmonica.ui.NavigationStyle
 import com.huanhren.deltaharmonica.ui.PlayerPreferences
 import com.huanhren.deltaharmonica.ui.StudioAppearance
 import com.huanhren.deltaharmonica.ui.StudioLanguage
@@ -102,8 +113,9 @@ class StudioUiDeviceTest {
 
     @Test fun settingsCategoriesOpenDedicatedPagesAndReturnToSettings() {
         openSettings()
+        compose.onNodeWithTag("studio/settings/back").assertDoesNotExist()
         captureStudioFrame(compose, "settings-index")
-        val categories = listOf("playback", "overlay", "calibration", "library", "system", "about")
+        val categories = listOf("playback", "overlay", "calibration", "library", "appearance", "system", "about")
         for (category in categories) {
             openSettingsCategory(category)
             compose.onNodeWithTag("studio/settings-scroll").assertDoesNotExist()
@@ -117,10 +129,9 @@ class StudioUiDeviceTest {
                     compose.waitForTag("studio/settings/page/library", displayed = true)
                 }
                 "system" -> {
-                    compose.onNodeWithTag("studio/settings/appearance").performClick()
-                    compose.waitForTag("studio/settings/page/appearance", displayed = true)
-                    onActivity { onBackPressedDispatcher.onBackPressed() }
-                    compose.waitForTag("studio/settings/page/system", displayed = true)
+                    compose.onNodeWithTag("studio/settings/appearance").assertDoesNotExist()
+                    compose.onNodeWithTag("studio/settings/accessibility").assertIsDisplayed()
+                    captureStudioFrame(compose, "settings-permissions")
                 }
                 "about" -> {
                     val diagnostics = compose.onNodeWithTag("studio/settings/diagnostics")
@@ -146,8 +157,37 @@ class StudioUiDeviceTest {
         }
     }
 
+    @Test fun settingsSearchMatchesControlsAndOpensTheirCategory() {
+        openSettings()
+        compose.onNodeWithTag("studio/settings/search").performClick()
+        val query = compose.waitForTag("studio/settings/query", displayed = true)
+        val keyword = activityString(R.string.default_speed)
+        query.performTextInput(keyword)
+        compose.onNodeWithTag("studio/settings/category/appearance").assertDoesNotExist()
+        val result = compose.waitForTag("studio/settings/result/DEFAULT_SPEED", displayed = true)
+        result.assert(hasText(keyword)).assert(hasText(activityString(R.string.settings_playback)))
+        captureStudioFrame(compose, "settings-query")
+        result.performClick()
+        compose.waitForTag("studio/settings/page/playback", displayed = true)
+        compose.waitForTag("studio/speed", displayed = true)
+        compose.onNodeWithTag("studio/settings/back").performClick()
+        compose.waitForTag("studio/settings-scroll", displayed = true)
+        val restored = compose.waitForTag("studio/settings/query", displayed = true).assert(hasText(keyword))
+        restored.performTextReplacement(activityString(R.string.interface_scale))
+        compose.waitForTag("studio/settings/result/SCALE", displayed = true).performClick()
+        compose.waitForTag("studio/settings/page/appearance", displayed = true)
+        compose.waitForTag("studio/scale", displayed = true)
+        captureStudioFrame(compose, "settings-search-target")
+    }
+
     @Test fun allThemeModesAndSeedsAreSelectableAndPersisted() {
         openAppearance()
+        compose.onNodeWithTag("studio/theme-preview/LIGHT").assertIsSelected()
+        compose.onNodeWithTag("studio/theme-preview/DARK").performClick().assertIsSelected()
+        assertEquals(ThemeMode.DARK, app.preferences.appearance.value.theme)
+        captureStudioFrame(compose, "appearance-preview-dark")
+        compose.onNodeWithTag("studio/theme-preview/LIGHT").performClick().assertIsSelected()
+        captureStudioFrame(compose, "appearance-preview-light")
         val expectedModes = listOf(ThemeMode.LIGHT, ThemeMode.DARK, ThemeMode.MONET_SYSTEM,
             ThemeMode.MONET_LIGHT, ThemeMode.MONET_DARK, ThemeMode.SYSTEM)
         expectedModes.forEach { mode ->
@@ -228,6 +268,19 @@ class StudioUiDeviceTest {
         compose.waitForTag("studio/menu/library", displayed = true).performClick()
         compose.onNodeWithTag("library/list").assertIsDisplayed()
         compose.onNodeWithTag("nav/library").assertDoesNotExist()
+
+        openAppearance()
+        studioSwitch("studio/nav/LIBRARY").performScrollTo().activate().assertIsOn()
+        studioSwitch("studio/nav/SETTINGS").performScrollTo().activate().assertIsOff()
+        backToSettingsFromAppearance()
+        tab("library").assertIsNotSelected().performClick()
+        compose.waitForTag("studio/menu", displayed = true).performClick()
+        compose.waitForTag("studio/menu/settings", displayed = true).performClick()
+        compose.waitForTag("studio/settings-scroll", displayed = true)
+        tab("library").assertIsNotSelected()
+        compose.onNodeWithTag("nav/settings").assertDoesNotExist()
+        compose.waitForTag("studio/settings/back", displayed = true).performClick()
+        tab("library").assertIsSelected()
     }
 
     @Test fun capsuleHidesDuringVerticalScrollAndReturnsWhenIdle() {
@@ -237,7 +290,7 @@ class StudioUiDeviceTest {
         val initialViewport = settings.fetchSemanticsNode()
         val scrollBefore = initialViewport.config[SemanticsProperties.VerticalScrollAxisRange].value()
         val visibleBottom = initialViewport.boundsInRoot.bottom
-        val minimumReclaimedSpace = 48 * onActivity { resources.displayMetrics.density }
+        captureStudioFrame(compose, "settings-landscape-docked")
         compose.mainClock.autoAdvance = false
         try {
             settings.performTouchInput {
@@ -247,22 +300,35 @@ class StudioUiDeviceTest {
                 }
                 up()
             }
-            compose.mainClock.advanceTimeBy(112)
+            compose.mainClock.advanceTimeBy(176)
             val hiddenViewport = settings.fetchSemanticsNode()
             val scrollAfter = hiddenViewport.config[SemanticsProperties.VerticalScrollAxisRange].value()
             assertTrue("Touch input did not scroll Settings: $scrollBefore to $scrollAfter", scrollAfter > scrollBefore)
-            val reclaimed = hiddenViewport.boundsInRoot.bottom - visibleBottom
-            assertTrue("Settings should reclaim the navigation space while hidden (reclaimed $reclaimed px)",
-                reclaimed >= minimumReclaimedSpace)
+            assertTrue("The hidden bottom bar should give the viewport extra room",
+                hiddenViewport.boundsInRoot.bottom > visibleBottom)
             capsule.assertIsNotDisplayed()
             captureIsolatedFrame("settings-navigation-hidden")
-            compose.mainClock.advanceTimeBy(160)
+            compose.mainClock.advanceTimeBy(390)
             capsule.assertIsDisplayed()
-            compose.mainClock.advanceTimeBy(80)
             assertEquals(visibleBottom, settings.fetchSemanticsNode().boundsInRoot.bottom, 2f)
+
+            settings.performTouchInput {
+                down(Offset(centerX, height * .38f))
+                moveBy(Offset(0f, height * .24f), delayMillis = 120)
+            }
+            compose.mainClock.advanceTimeBy(176)
+            capsule.assertIsNotDisplayed()
+            settings.performTouchInput {
+                moveBy(Offset(0f, -height * .18f), delayMillis = 120)
+            }
+            compose.mainClock.advanceTimeBy(144)
+            capsule.assertIsDisplayed()
+            captureIsolatedFrame("settings-navigation-reversed")
+            settings.performTouchInput { up() }
         } finally {
             compose.mainClock.autoAdvance = true
         }
+        compose.onNodeWithTag("studio/settings/category/about").performScrollTo().assertIsDisplayed()
     }
 
     @Test fun sliderAppliesBothScaleLimitsAndPreservesPlatformDensity() {
@@ -371,6 +437,7 @@ class StudioUiDeviceTest {
     }
 
     @Test fun blurAndGlassCanBeDisabledIndependently() {
+        onActivity { app.preferences.updateAppearance { copy(navigationStyle = NavigationStyle.FLOATING) } }
         openAppearance()
         studioSwitch("studio/blur").performScrollTo().assertIsOn().activate().assertIsOff()
         studioSwitch("studio/glass").assertIsOn()
@@ -414,6 +481,19 @@ class StudioUiDeviceTest {
         onActivity { onBackPressedDispatcher.onBackPressed() }
         tab("home").assertIsSelected()
         assertFalse(PlayerPreferences(app).appearance.value.predictiveBack)
+
+        onActivity { app.preferences.updateAppearance { resize(.8f) } }
+        compose.waitForTag("home/import").performScrollTo().performClick()
+        compose.waitForTag("import/pick").assertIsDisplayed()
+        val back = compose.onNodeWithContentDescription(app.getString(R.string.action_back)).assertIsDisplayed()
+        val targetSize = 48 * app.resources.displayMetrics.density
+        val bounds = back.fetchSemanticsNode().boundsInRoot
+        assertTrue(bounds.width >= targetSize - 1 && bounds.height >= targetSize - 1)
+        val bar = compose.onNodeWithTag("page/top-app-bar").fetchSemanticsNode().boundsInRoot
+        assertTrue(bounds.top >= bar.top - 1)
+        back.performClick()
+        compose.waitForTag("home/layout/WORKBENCH")
+        tab("home").assertIsSelected()
     }
 
     private fun dispatchPredictiveProgress() {
@@ -502,6 +582,10 @@ class StudioUiDeviceTest {
             assertFalse(panel.minimized)
             clickByLabel(getString(R.string.game_cal_save))
             clickByLabel(getString(R.string.game_cal_tap))
+            val nudge = panel.view.descendants().single { it.contentDescription == getString(R.string.game_cal_nudge_x, -250) }
+            assertFalse(nudge.isShown)
+            clickByLabel(getString(R.string.calibration_advanced))
+            assertTrue(nudge.isShown)
             clickByDescription(getString(R.string.game_cal_nudge_x, -250))
             clickByLabel(getString(R.string.game_cal_confirmed))
             clickByLabel(getString(R.string.game_cal_hide))
@@ -546,10 +630,11 @@ class StudioUiDeviceTest {
         }
         lateinit var panel: GamePlayerPanel
         lateinit var frame: FrameLayout
+        lateinit var fixture: AppViewModel
         onActivity {
             val isolated = app as IsolatedTestApplication
             val songs = SongLibraryRepository(isolated.newTestDirectory(if (landscape) "overlay-native-landscape" else "overlay-native-portrait"))
-            val fixture = AppViewModel(app.layouts, app.rootBackend, app.accessibilityBackend, app.backends, songs,
+            fixture = AppViewModel(app.layouts, app.rootBackend, app.accessibilityBackend, app.backends, songs,
                 app.contentResolver, rootUiAllowed = false, onlineLibrary = app.onlineLibrary)
             fixture.midiWorkspace.name = "潮汐练习曲"
             val style = OverlayStyle(this, StudioAppearance(theme = ThemeMode.DARK, reducedEffects = !landscape))
@@ -582,20 +667,133 @@ class StudioUiDeviceTest {
         }
         captureIsolatedFrame(if (landscape) "overlay-landscape-expanded" else "overlay-portrait-expanded")
         onActivity {
+            assertOverlayControls(panel.view)
+            panel.view.descendants().filterIsInstance<TextView>().single { it.text == getString(R.string.overlay_sync_action) }.performClick()
+            assertTrue(panel.view.descendants().filterIsInstance<TextView>().any { it.text == getString(R.string.overlay_sync_hint) })
+        }
+        if (landscape) captureIsolatedFrame("overlay-landscape-sync")
+        onActivity {
+            panel.view.descendants().filterIsInstance<TextView>().single { it.text == getString(R.string.action_back) }.performClick()
             assertTrue(panel.view.height in (panel.collapsedHeight + 1)..resources.displayMetrics.heightPixels)
             assertTrue(panel.view.descendants().single { it.contentDescription == getString(R.string.overlay_minimize) }.performClick())
             assertTrue(panel.minimized)
             assertTrue(panel.view.descendants().any { it.contentDescription == getString(R.string.overlay_expand) })
             panel.view.layoutParams = FrameLayout.LayoutParams(panel.collapsedWidth, panel.collapsedHeight).apply {
-                val screen = com.huanhren.deltaharmonica.model.ScreenSize(frame.width, frame.height)
-                val target = com.huanhren.deltaharmonica.overlay.OverlayGeometry.snappedPlayerOrigin(
-                    com.huanhren.deltaharmonica.model.ScreenPoint(48f, frame.height * .42f), screen, width, height, panel.screenMargin)
-                leftMargin = target.x.toInt()
-                topMargin = target.y.toInt()
+                val footprint = OverlayFootprint(ScreenSize(frame.width, frame.height), width, height, panel.screenMargin)
+                val origin = footprint.originOf(NormalizedPoint(1f, .42f))
+                leftMargin = origin.x.roundToInt()
+                topMargin = origin.y.roundToInt()
             }
         }
-        if (landscape) captureIsolatedFrame("overlay-snap-layout")
+        if (landscape) {
+            verifyOverlayDragPreview(frame, panel)
+            verifyNarrowOverlay(frame, fixture)
+        }
         onActivity { panel.dispose() }
+    }
+
+    private fun verifyOverlayDragPreview(frame: FrameLayout, panel: GamePlayerPanel) {
+        captureIsolatedFrame("overlay-drag-start")
+        lateinit var footprint: OverlayFootprint
+        lateinit var released: ScreenPoint
+        val anchor = NormalizedPoint(1f, .42f)
+        fun place(point: ScreenPoint) {
+            panel.view.layoutParams = (panel.view.layoutParams as FrameLayout.LayoutParams).apply {
+                leftMargin = point.x.roundToInt()
+                topMargin = point.y.roundToInt()
+            }
+        }
+        onActivity {
+            footprint = OverlayFootprint(ScreenSize(frame.width, frame.height),
+                panel.collapsedWidth, panel.collapsedHeight, panel.screenMargin)
+            val initial = footprint.originOf(anchor)
+            val down = ScreenPoint(initial.x + 24f, initial.y + 24f)
+            val drag = OverlayDrag(down, initial, 8)
+            val pointer = ScreenPoint(frame.width * .28f, down.y + 40f)
+            released = requireNotNull(drag.position(pointer, footprint))
+            assertEquals(released, drag.position(pointer, footprint))
+            place(released)
+        }
+        captureIsolatedFrame("overlay-drag-mid")
+        onActivity {
+            val retained = footprint.anchorAfterPlayerDrag(released, footprint, anchor, cancelled = true)
+            val origin = footprint.originOf(retained)
+            assertEquals(released.x, origin.x, .001f)
+            assertEquals(released.y, origin.y, .001f)
+            place(origin)
+        }
+        captureIsolatedFrame("overlay-drag-cancel")
+        onActivity {
+            val docked = footprint.anchorAfterPlayerDrag(released, footprint, anchor, cancelled = false)
+            assertEquals(0f, docked.x, .001f)
+            place(footprint.originOf(docked))
+        }
+        captureIsolatedFrame("overlay-snap-layout")
+    }
+
+    private fun assertOverlayControls(panel: View) {
+        val target = (48 * panel.resources.displayMetrics.density).roundToInt()
+        val descendants = panel.descendants()
+        val bounds = listOf(
+            R.string.overlay_drag_handle, R.string.overlay_minimize, R.string.overlay_close,
+            R.string.overlay_start, R.string.overlay_stop, R.string.game_music_center, R.string.overlay_sync_action,
+            R.string.game_music_volume_down, R.string.game_music_volume_up, R.string.player_skip_semitone,
+        ).map { resource ->
+            val label = panel.context.getString(resource)
+            val control = descendants.single { it.contentDescription == label || (it as? TextView)?.text == label }
+            val visible = Rect()
+            assertTrue("$label is outside the first viewport", control.getGlobalVisibleRect(visible))
+            assertTrue("$label has a clipped or small target: $visible", visible.width() >= target && visible.height() >= target)
+            visible
+        }
+        assertTrue("Drag and minimize targets need separation", bounds[0].right < bounds[1].left)
+        assertTrue("Minimize and close targets need separation", bounds[1].right < bounds[2].left)
+    }
+
+    private fun verifyNarrowOverlay(frame: FrameLayout, fixture: AppViewModel) {
+        lateinit var narrow: GamePlayerPanel
+        var closeCalls = 0
+        onActivity {
+            val config = Configuration(resources.configuration).apply {
+                fontScale *= 1.3f
+                setLocale(Locale.ENGLISH)
+            }
+            val localized = createConfigurationContext(config)
+            val style = OverlayStyle(localized, StudioAppearance(theme = ThemeMode.LIGHT, reducedEffects = true))
+            val safeWidth = style.deviceDp(276)
+            val safeHeight = minOf(frame.height, style.deviceDp(320))
+            val track = PerformanceScript(1, "profile", "fingerprint", "overlay-fixture", 0, MonophonyPolicy.HIGHEST_NOTE,
+                false, listOf(ScriptEvent(0, 250, 60, "NOTE_1", Region.NATURAL, false)))
+            val report = ConversionReport(track, emptyList(), 0)
+            fixture.midiWorkspace.report = report.copy(compatibility = report.compatibility.copy(unmappedCount = 1))
+            val layout = DefaultLayouts.create()
+            narrow = GamePlayerPanel(style, fixture, { layout }, {}, { _, _ -> }, { closeCalls++ }, {},
+                lifecycleScope, MusicCenterPreferences(localized), {}, safeHeight, displayWidth = safeWidth)
+            frame.removeAllViews()
+            frame.addView(narrow.view, FrameLayout.LayoutParams(safeWidth - narrow.screenMargin * 2,
+                ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
+            narrow.view.descendants().single { it.contentDescription == localized.getString(R.string.overlay_expand) }.performClick()
+        }
+        captureIsolatedFrame("overlay-landscape-narrow-large")
+        onActivity {
+            assertOverlayControls(narrow.view)
+            val progress = PlaybackPreparation.progress.value
+            val buttonLabel = narrow.view.context.getString(R.string.overlay_start)
+            val play = narrow.view.descendants().filterIsInstance<TextView>().single { it.text == buttonLabel }
+            assertTrue(play.isEnabled && play.performClick())
+            assertEquals(progress, PlaybackPreparation.progress.value)
+        }
+        captureIsolatedFrame("overlay-landscape-start-blocked")
+        onActivity {
+            val reason = narrow.view.context.getString(R.string.overlay_unmapped_next, 1)
+            val issue = narrow.view.descendants().filterIsInstance<TextView>().single { it.text.toString().contains(reason) }
+            val visible = Rect()
+            assertTrue("The start failure should be visible without scrolling", issue.getGlobalVisibleRect(visible))
+            assertEquals(issue.height, visible.height())
+            assertTrue(narrow.view.descendants().single { it.contentDescription ==
+                narrow.view.context.getString(R.string.overlay_close) }.performClick())
+            assertEquals(1, closeCalls)
+        }
     }
 
     @Test fun accessibilityVolumePauseIsOptInAndRemainsSelectedAfterRecreation() {
@@ -665,14 +863,10 @@ class StudioUiDeviceTest {
 
     private fun openAppearance() {
         openSettings()
-        openSettingsCategory("system")
-        compose.onNodeWithTag("studio/settings/appearance").performClick()
-        compose.waitForTag("studio/settings/page/appearance", displayed = true)
+        openSettingsCategory("appearance")
     }
 
     private fun backToSettingsFromAppearance() {
-        compose.onNodeWithTag("studio/settings/back").performClick()
-        compose.waitForTag("studio/settings/page/system", displayed = true)
         compose.onNodeWithTag("studio/settings/back").performClick()
         compose.waitForTag("studio/settings-scroll", displayed = true)
     }

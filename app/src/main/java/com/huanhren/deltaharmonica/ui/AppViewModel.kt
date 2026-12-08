@@ -307,7 +307,8 @@ class AppViewModel(
         val region = runtime.pitchRegion ?: return
         val semitone = runtime.semitoneEnabled ?: return
         val sourceCount = plan.events.size + plan.skippedSemitoneNotes
-        PlaybackPreparation.pending = PreparedPlayback(script, plan, region, semitone, 0, sourceCount, workspace.speed, true)
+        PlaybackPreparation.pending = PreparedPlayback(script, plan, region, semitone, 0, sourceCount, workspace.speed, true,
+            songId = workspace.songId)
         PlaybackPreparation.controlsConfirmed = true
         PlaybackPreparation.progress.value = PlaybackProgress.waitingForGame(plan)
         try { onArmed() } catch (e: Exception) {
@@ -363,16 +364,6 @@ class AppViewModel(
         refreshBackends()
         load()
         refreshLibrary()
-        viewModelScope.launch {
-            var recorded = false
-            PlaybackPreparation.progress.collect { progress ->
-                if (progress.phase == PlaybackStatus.READY) recorded = false
-                if (!recorded && progress.completed > 0) {
-                    midiWorkspace.songId?.let { preferences?.recordSession(it) }
-                    recorded = true
-                }
-            }
-        }
         viewModelScope.launch { AccessibilityConnection.connected.collect { refreshBackends() } }
         if (rootUiAllowed) {
             viewModelScope.launch { rootAuthorization.collect { refreshBackends() } }

@@ -51,7 +51,7 @@ internal fun Modifier.studioSurface(shape: RoundedCornerShape, backdrop: Backdro
     val dark = palette.background.luminance() < .2f
     val solid = Modifier.background(fill, shape)
         .border(1.dp, palette.onSurface.copy(alpha = .12f), shape)
-    if (backdrop == null) return then(solid)
+    if (backdrop == null || (!effects.blur && !effects.glass)) return then(solid)
 
     if (effects.glass) {
         val glassShape = remember(shape) {

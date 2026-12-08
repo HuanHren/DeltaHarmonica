@@ -81,7 +81,7 @@ class WorkspaceProtectionDeviceTest {
                 PlaybackPreparation.progress.value=progress; PlaybackPreparation.actualTimings.clear(); PlaybackPreparation.actualTimings[0]=timing
             }
             compose.onNodeWithTag("nav/player").performClick()
-            compose.onNodeWithText("a.json").assertExists()
+            compose.onNodeWithText("a").assertExists()
             compose.waitForTag("nav/library").performClick()
             compose.waitForTag("library/import").performClick()
             fun deliver(name: String, bytes: ByteArray, path: String = "normal") {
@@ -153,7 +153,8 @@ class WorkspaceProtectionDeviceTest {
             assertNotNull(runBlocking { songs.get(itemA.id) }); assertEquals(b,runBlocking { songs.readScript(idB) })
             assertTrue(PlaybackPreparation.actualTimings.isEmpty()); assertEquals(PlaybackProgress(),PlaybackPreparation.progress.value)
             compose.onNodeWithText(app.getString(R.string.import_open_player)).performScrollTo().performClick()
-            compose.onNodeWithText("b.json").assertExists()
+            assertEquals("b.json", ws.name)
+            compose.onNodeWithText("b").assertExists()
         } finally {
             instrumentation.runOnMainSync {
                 store.clear()

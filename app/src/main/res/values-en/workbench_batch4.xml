@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="home_open_player">Open player</string>
+    <string name="import_choose_document">Choose a file</string>
+    <string name="import_editor_meta">%1$s · %2$s</string>
+    <plurals name="import_track_count">
+        <item quantity="one">%d track</item>
+        <item quantity="other">%d tracks</item>
+    </plurals>
+</resources>

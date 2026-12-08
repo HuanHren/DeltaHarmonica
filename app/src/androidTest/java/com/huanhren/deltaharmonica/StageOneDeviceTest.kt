@@ -5,6 +5,7 @@ import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -17,6 +18,7 @@ import com.huanhren.deltaharmonica.input.DisplaySnapshot
 import com.huanhren.deltaharmonica.input.displaySnapshot
 import com.huanhren.deltaharmonica.input.BackendAvailability
 import com.huanhren.deltaharmonica.model.*
+import com.huanhren.deltaharmonica.ui.CalibrationCanvasPanel
 import com.huanhren.deltaharmonica.ui.CanvasGeometry
 import com.huanhren.deltaharmonica.ui.TargetMarker
 import com.huanhren.deltaharmonica.ui.theme.DeltaTheme
@@ -56,15 +58,19 @@ class StageOneDeviceTest {
     }
 
     @Test fun rtlCanvasKeepsPhysicalScreenCoordinates() {
+        val direction = mutableStateOf(LayoutDirection.Rtl)
         instrumentation.runOnMainSync {
             val activity = resumedIsolatedActivity()
             activity.setContent {
                 DeltaTheme {
-                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                    CompositionLocalProvider(LocalLayoutDirection provides direction.value) {
                         Box(Modifier.fillMaxSize()) {
-                            TargetMarker(TouchTarget("rtl", "RTL target", NormalizedPoint(0.25f, 0.75f)),
-                                CanvasGeometry(DisplaySnapshot(ScreenSize(1000, 500), 0, true),
-                                    ScreenPoint(20f, 30f), IntSize(1000, 500)), false)
+                            val target = TouchTarget("rtl", "RTL target", NormalizedPoint(0.25f, 0.75f))
+                            val geometry = CanvasGeometry(DisplaySnapshot(ScreenSize(1000, 500), 0, true),
+                                ScreenPoint(20f, 30f), IntSize(1000, 500))
+                            TargetMarker(target, geometry, false)
+                            CalibrationCanvasPanel(geometry, listOf(target), "Calibration", false, {}, {},
+                                tag = "rtl-calibration") {}
                         }
                     }
                 }
@@ -73,6 +79,13 @@ class StageOneDeviceTest {
         val center = compose.onNodeWithContentDescription("RTL target").fetchSemanticsNode().boundsInRoot.center
         assertEquals(0.25f * 999 - 20, center.x, 1f)
         assertEquals(0.75f * 499 - 30, center.y, 1f)
+        val panel = compose.onNodeWithTag("rtl-calibration/panel")
+        val rtl = panel.fetchSemanticsNode().boundsInRoot
+        instrumentation.runOnMainSync { direction.value = LayoutDirection.Ltr }
+        val ltr = panel.fetchSemanticsNode().boundsInRoot
+        assertEquals("RTL layout must retain the physical panel x-coordinate", ltr.left, rtl.left, 1f)
+        assertEquals("RTL layout must retain the physical panel y-coordinate", ltr.top, rtl.top, 1f)
+        assertFalse("The calibration panel must keep the marker clear", rtl.contains(center))
     }
 
     private fun prepareLandscapeLayout() {
@@ -92,7 +105,7 @@ class StageOneDeviceTest {
         compose.waitForTag("nav/settings", displayed = true).performClick()
         compose.waitForTag("studio/settings/category/calibration").performScrollTo().performClick()
         openCalibrationEditor()
-        compose.waitForIdle()
+        compose.waitForTag("calibration/expand", displayed = true).performClick()
         val adapt = compose.onAllNodesWithText(app.getString(R.string.calibration_rearrange))
         if (adapt.fetchSemanticsNodes().isNotEmpty()) {
             adapt.onFirst().performClick()
@@ -108,16 +121,17 @@ class StageOneDeviceTest {
 
     @Test fun dragSaveRecreateAndReload() {
         prepareLandscapeLayout()
-        compose.onNodeWithText(app.getString(R.string.calibration_collapse)).performClick()
+        compose.onNodeWithTag("calibration/collapse").performClick()
         // Last key is away from the control panel and has enough room for an inward drag.
-        val before = compose.onNodeWithContentDescription("Key 8").fetchSemanticsNode().boundsInRoot.center
-        compose.onNodeWithContentDescription("Key 8").performTouchInput {
+        val keyLabel = app.getString(R.string.overlay_key, 8)
+        val before = compose.onNodeWithContentDescription(keyLabel).fetchSemanticsNode().boundsInRoot.center
+        compose.onNodeWithContentDescription(keyLabel).performTouchInput {
             swipe(center, center + Offset(-80f, -70f), durationMillis = 450)
         }
-        compose.waitUntil(5_000) { compose.onAllNodesWithContentDescription("Key 8").fetchSemanticsNodes().isNotEmpty() }
-        val after = compose.onNodeWithContentDescription("Key 8").fetchSemanticsNode().boundsInRoot.center
+        compose.waitUntil(5_000) { compose.onAllNodesWithContentDescription(keyLabel).fetchSemanticsNodes().isNotEmpty() }
+        val after = compose.onNodeWithContentDescription(keyLabel).fetchSemanticsNode().boundsInRoot.center
         assertTrue("Drag must visibly move the target", after.x < before.x - 30f && after.y < before.y - 30f)
-        compose.onNodeWithText(app.getString(R.string.calibration_show)).performClick()
+        compose.onNodeWithTag("calibration/expand").performClick()
         compose.onNodeWithTag("calibration/save").performScrollTo().performClick()
         compose.waitUntil(5_000) { compose.onAllNodesWithText(app.getString(R.string.calibration_saved)).fetchSemanticsNodes().isNotEmpty() }
         val saved = runBlocking { app.layouts.load() }!!
@@ -126,10 +140,10 @@ class StageOneDeviceTest {
         assertEquals(DefaultLayouts.controls().map { it.id }, saved.targets.filter { it.type != TargetType.NOTE }.map { it.id })
         compose.recreateStudioActivity()
         // Navigation restores the calibration route across recreation.
-        compose.onNodeWithText(app.getString(R.string.action_back)).performClick()
+        compose.onNodeWithContentDescription(app.getString(R.string.action_back)).performClick()
         openCalibrationEditor()
-        compose.onNodeWithText(app.getString(R.string.calibration_collapse)).performClick()
-        val restored = compose.onNodeWithContentDescription("Key 8").fetchSemanticsNode().boundsInRoot.center
+        compose.waitForTag("calibration/expand", displayed = true)
+        val restored = compose.onNodeWithContentDescription(keyLabel).fetchSemanticsNode().boundsInRoot.center
         assertEquals(after.x, restored.x, 2f)
         assertEquals(after.y, restored.y, 2f)
         assertEquals(saved, runBlocking { app.layouts.load() })
@@ -141,11 +155,12 @@ class StageOneDeviceTest {
         prepareLandscapeLayout()
         compose.onNodeWithTag("calibration/save").performScrollTo().performClick()
         compose.waitUntil(5_000) { compose.onAllNodesWithText("已保存").fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithText("返回").performClick()
-        compose.onNodeWithText("测试已保存布局").performClick()
-        compose.onNodeWithText("3 秒后测试一次触摸").performClick()
+        compose.onNodeWithContentDescription(app.getString(R.string.action_back)).performClick()
+        compose.onNodeWithText(app.getString(R.string.touch_test_title)).performClick()
+        compose.onNodeWithText(app.getString(R.string.touch_test_start)).performScrollTo().performClick()
         compose.waitUntil(10_000) {
-            compose.onAllNodesWithText("测试期间收到触摸：Key 1").fetchSemanticsNodes().isNotEmpty()
+            val result = app.getString(R.string.touch_test_detected, app.getString(R.string.overlay_key, 1))
+            compose.onAllNodesWithText(result).fetchSemanticsNodes().isNotEmpty()
         }
         compose.onNodeWithText("系统手势完成 · 请核对下方实际命中").assertExists()
     }
@@ -156,11 +171,12 @@ class StageOneDeviceTest {
         prepareLandscapeLayout()
         compose.onNodeWithTag("calibration/save").performScrollTo().performClick()
         compose.waitUntil(5_000) { compose.onAllNodesWithText("已保存").fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithText("返回").performClick()
-        compose.onNodeWithText("测试已保存布局").performClick()
-        compose.onNodeWithText("3 秒后测试一次触摸").performClick()
+        compose.onNodeWithContentDescription(app.getString(R.string.action_back)).performClick()
+        compose.onNodeWithText(app.getString(R.string.touch_test_title)).performClick()
+        compose.onNodeWithText(app.getString(R.string.touch_test_start)).performScrollTo().performClick()
         compose.waitUntil(10_000) {
-            compose.onAllNodesWithText("测试期间收到触摸：Key 1").fetchSemanticsNodes().isNotEmpty()
+            val result = app.getString(R.string.touch_test_detected, app.getString(R.string.overlay_key, 1))
+            compose.onAllNodesWithText(result).fetchSemanticsNodes().isNotEmpty()
         }
         compose.onNodeWithText("Root 点击命令完成 · 请核对下方实际命中").assertExists()
     }
@@ -171,9 +187,9 @@ class StageOneDeviceTest {
         prepareLandscapeLayout()
         compose.onNodeWithTag("calibration/save").performScrollTo().performClick()
         compose.waitUntil(5_000) { compose.onAllNodesWithText("已保存").fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithText("返回").performClick()
+        compose.onNodeWithContentDescription(app.getString(R.string.action_back)).performClick()
         compose.onNodeWithText("测试已保存布局").performClick()
-        compose.onNodeWithText("3 秒后测试一次触摸").performClick()
+        compose.onNodeWithText(app.getString(R.string.touch_test_start)).performScrollTo().performClick()
         instrumentation.runOnMainSync { resumedIsolatedActivity().onBackPressedDispatcher.onBackPressed() }
         compose.onNodeWithText("测试已保存布局").performClick()
         compose.onNodeWithText("测试已取消").assertExists()
@@ -185,9 +201,9 @@ class StageOneDeviceTest {
         prepareLandscapeLayout()
         compose.onNodeWithTag("calibration/save").performScrollTo().performClick()
         compose.waitUntil(5_000) { compose.onAllNodesWithText("已保存").fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithText("返回").performClick()
+        compose.onNodeWithContentDescription(app.getString(R.string.action_back)).performClick()
         compose.onNodeWithText("测试已保存布局").performClick()
-        compose.onNodeWithText("3 秒后测试一次触摸").performClick()
+        compose.onNodeWithText(app.getString(R.string.touch_test_start)).performScrollTo().performClick()
         instrumentation.runOnMainSync { resumedIsolatedActivity().onBackPressedDispatcher.onBackPressed() }
         compose.onNodeWithText("测试已保存布局").performClick()
         compose.onNodeWithText("测试已取消").assertExists()

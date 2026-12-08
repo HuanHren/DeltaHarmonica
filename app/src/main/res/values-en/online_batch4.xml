@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="online_loading_catalog">Loading online library</string>
+    <string name="online_searching_catalog">Searching for scores</string>
+    <string name="online_score_details">Score details</string>
+    <string name="online_score_metadata">Track information</string>
+    <string name="online_bpm_value">%1$s BPM</string>
+</resources>

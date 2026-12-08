@@ -1,6 +1,8 @@
 package com.huanhren.deltaharmonica.ui.theme
 
+import android.animation.ValueAnimator
 import android.os.Build
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
@@ -11,8 +13,10 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import top.yukonga.miuix.kmp.basic.CardDefaults
+import top.yukonga.miuix.kmp.basic.TopAppBarDefaults
 import com.huanhren.deltaharmonica.ui.StudioAppearance
 import com.huanhren.deltaharmonica.ui.StudioSeed
 import top.yukonga.miuix.kmp.theme.ColorSchemeMode
@@ -31,52 +35,54 @@ enum class ThemeMode(val mode: ColorSchemeMode, val monet: Boolean, val forcedDa
     MONET_DARK(ColorSchemeMode.MonetDark, true, true),
 }
 
-object ColorTokens {
-    val LightCanvas = Color(0xFFF1F4F7)
-    val DarkCanvas = Color(0xFF10161E)
-    val LightCard = Color(0xFFFFFFFF)
-    val DarkCard = Color(0xFF1B242E)
-    val LightAccent = Color(0xFF16698A)
-    val DarkAccent = Color(0xFF83D0E6)
-    val LightInk = Color(0xFF202A34)
-    val DarkInk = Color(0xFFF1F4F8)
-    val LightMuted = Color(0xFF50606E)
-    val DarkMuted = Color(0xFFABB9C7)
-    val LightTint = Color(0xFFDCEFF6)
-    val DarkTint = Color(0xFF213D4B)
-    val OnLightTint = Color(0xFF164455)
-    val OnDarkTint = Color(0xFFCCEAF4)
-    val OverlayPanel = Color(0xF51B242E)
-}
-
 object Spacing {
+    val fine = 4.dp
     val small = 8.dp
     val item = 12.dp
-    val card = 16.dp
-    val page = 20.dp
+    val card = item
+    val page = TopAppBarDefaults.TitlePadding
     val section = 24.dp
     val contentWidth = 760.dp
+    val minimumTouchTarget = 48.dp
     val touchTarget
-        @Composable @ReadOnlyComposable get() = 48.dp / LocalAppearance.current.scale.coerceAtMost(1f)
+        @Composable @ReadOnlyComposable
+        get() = minimumTouchTarget *
+            (LocalDeviceDensity.current.density / LocalDensity.current.density).coerceAtLeast(1f)
+}
+
+// The native bars center their controls in a fixed-height row.
+@Composable
+internal fun minimumToolbarDensity(rowHeight: Dp): Density {
+    val density = LocalDensity.current
+    val minimum = with(LocalDeviceDensity.current) { Spacing.minimumTouchTarget.toPx() } / rowHeight.value
+    return if (density.density < minimum) Density(minimum, density.fontScale) else density
 }
 
 object ShapeTokens {
     val controlRadius = 16.dp
-    val cardRadius = 20.dp
+    val cardRadius = CardDefaults.CornerRadius
     val pill = RoundedCornerShape(50)
     val card = RoundedCornerShape(cardRadius)
+    val preferenceGroup = RoundedCornerShape(CardDefaults.CornerRadius)
     val raised = 4.dp
 }
 
 object StudioTypography {
-    val headlineLarge = TextStyle(fontSize = 33.sp, lineHeight = 38.sp, fontWeight = FontWeight.Bold, letterSpacing = (-.7).sp)
-    val headlineMedium = TextStyle(fontSize = 27.sp, lineHeight = 33.sp, fontWeight = FontWeight.Bold)
-    val titleLarge = TextStyle(fontSize = 21.sp, lineHeight = 27.sp, fontWeight = FontWeight.SemiBold)
-    val titleMedium = TextStyle(fontSize = 17.sp, lineHeight = 23.sp, fontWeight = FontWeight.SemiBold)
-    val bodyLarge = TextStyle(fontSize = 16.sp, lineHeight = 23.sp)
-    val bodyMedium = TextStyle(fontSize = 14.sp, lineHeight = 20.sp)
-    val bodySmall = TextStyle(fontSize = 12.sp, lineHeight = 17.sp)
-    val labelLarge = TextStyle(fontSize = 14.sp, lineHeight = 18.sp, fontWeight = FontWeight.Medium)
+    val headlineLarge: TextStyle
+        @Composable @ReadOnlyComposable get() = MiuixTheme.textStyles.title1.copy(fontWeight = FontWeight.Bold)
+    val headlineMedium: TextStyle
+        @Composable @ReadOnlyComposable get() = MiuixTheme.textStyles.title2.copy(fontWeight = FontWeight.Bold)
+    val titleLarge: TextStyle
+        @Composable @ReadOnlyComposable get() = MiuixTheme.textStyles.title3.copy(fontWeight = FontWeight.SemiBold)
+    val titleMedium: TextStyle
+        @Composable @ReadOnlyComposable get() = MiuixTheme.textStyles.main.copy(fontWeight = FontWeight.SemiBold)
+    val bodyLarge: TextStyle @Composable @ReadOnlyComposable get() = MiuixTheme.textStyles.body1
+    val bodyMedium: TextStyle @Composable @ReadOnlyComposable get() = MiuixTheme.textStyles.body2
+    val bodySmall: TextStyle @Composable @ReadOnlyComposable get() = MiuixTheme.textStyles.footnote1
+    val labelLarge: TextStyle
+        @Composable @ReadOnlyComposable get() = MiuixTheme.textStyles.body2.copy(fontWeight = FontWeight.Medium)
+    val value: TextStyle
+        @Composable @ReadOnlyComposable get() = MiuixTheme.textStyles.body2.copy(fontFeatureSettings = "tnum")
 }
 
 val LocalAppearance = staticCompositionLocalOf { StudioAppearance() }
@@ -94,43 +100,75 @@ fun DeltaTheme(mode: ThemeMode = ThemeMode.SYSTEM, content: @Composable () -> Un
 
 @Composable
 fun DeltaTheme(appearance: StudioAppearance, content: @Composable () -> Unit) {
-    val dark = appearance.theme.forcedDark ?: isSystemInDarkTheme()
     val platformDensity = LocalDensity.current
     val scaled = remember(platformDensity, appearance.scale) {
         Density(platformDensity.density * appearance.scale, platformDensity.fontScale)
     }
+    val controller = appearanceThemeController(appearance)
+    CompositionLocalProvider(
+        LocalAppearance provides appearance,
+        LocalDensity provides scaled,
+        LocalDeviceDensity provides platformDensity,
+    ) {
+        MiuixTheme(controller = controller) {
+            val indication = if (appearance.reducedEffects || !ValueAnimator.areAnimatorsEnabled()) {
+                ImmediateIndication(MiuixTheme.colorScheme.onSurface.copy(alpha = .12f))
+            } else LocalIndication.current
+            // Keep navigation in the same composition when switching the motion preference.
+            CompositionLocalProvider(LocalIndication provides indication, content = content)
+        }
+    }
+}
+
+@Composable
+internal fun appearanceThemeController(appearance: StudioAppearance, mode: ThemeMode = appearance.theme): ThemeController {
+    val dark = mode.forcedDark ?: isSystemInDarkTheme()
     val seed = appearance.seed?.let { Color(it.hex) }
     val dynamicSeed = seed ?: if (Build.VERSION.SDK_INT < 31) Color(StudioSeed.TEAL.hex) else null
-    val lightColors = remember(seed) { standardPalette(dark = false, seed = seed) }
-    val darkColors = remember(seed) { standardPalette(dark = true, seed = seed) }
-    val controller = remember(appearance.theme, dynamicSeed, dark, lightColors, darkColors) {
+    val lightColors = remember(seed) { nativeThemeColors(dark = false, seed = seed) }
+    val darkColors = remember(seed) { nativeThemeColors(dark = true, seed = seed) }
+    return remember(mode, dynamicSeed, dark, lightColors, darkColors) {
         ThemeController(
-            colorSchemeMode = appearance.theme.mode,
+            colorSchemeMode = mode.mode,
             lightColors = lightColors,
             darkColors = darkColors,
             keyColor = dynamicSeed,
             isDark = dark,
         )
     }
-    CompositionLocalProvider(LocalAppearance provides appearance, LocalDensity provides scaled, LocalDeviceDensity provides platformDensity) {
-        // Keep the navigation and its scroll state in the same composition on palette changes.
-        MiuixTheme(controller = controller, content = content)
-    }
 }
 
-private fun standardPalette(dark: Boolean, seed: Color?): Colors {
-    val t = ColorTokens
-    val accent = seed?.let { lerp(it, if (dark) Color.White else Color.Black, if (dark) .49f else .20f) }
-    val tint = seed?.let { lerp(it, if (dark) t.DarkCanvas else Color.White, .78f) }
-    return if (dark) darkColorScheme(
-        primary = accent ?: t.DarkAccent, onPrimary = t.DarkCanvas,
-        background = t.DarkCanvas, onBackground = t.DarkInk, surface = t.DarkCard,
-        onSurface = t.DarkInk, onSurfaceSecondary = t.DarkMuted,
-        primaryContainer = tint ?: t.DarkTint, onPrimaryContainer = t.OnDarkTint,
-    ) else lightColorScheme(
-        primary = accent ?: t.LightAccent, onPrimary = Color.White,
-        background = t.LightCanvas, onBackground = t.LightInk, surface = t.LightCard,
-        onSurface = t.LightInk, onSurfaceSecondary = t.LightMuted,
-        primaryContainer = tint ?: t.LightTint, onPrimaryContainer = t.OnLightTint,
+internal fun nativeThemeColors(dark: Boolean, seed: Color? = null): Colors {
+    val colors = if (dark) darkColorScheme() else lightColorScheme()
+    val buttonText = if (dark) colors.surface else colors.onPrimary
+    val behindAccent = if (dark) colors.background else colors.surface
+    val primary = readableAccent(seed ?: colors.primary, behindAccent, buttonText, colors.onSurface)
+    return colors.copy(
+        primary = primary,
+        primaryVariant = primary,
+        onPrimary = buttonText,
+        primaryContainer = if (seed == null) colors.tertiaryContainer else lerp(colors.surface, primary, .16f),
+        onPrimaryContainer = colors.onSurface,
+        onSecondaryContainer = colors.onSecondaryVariant,
+        error = readableAccent(colors.error, behindAccent, buttonText, colors.onSurface),
+        onError = buttonText,
     )
+}
+
+private fun readableAccent(accent: Color, surface: Color, buttonText: Color, ink: Color): Color {
+    fun readable(color: Color) = contrast(color, surface) >= 4.6f && contrast(color, buttonText) >= 4.6f
+    if (readable(accent)) return accent
+    var low = 0f
+    var high = 1f
+    repeat(16) {
+        val fraction = (low + high) / 2
+        if (readable(lerp(accent, ink, fraction))) high = fraction else low = fraction
+    }
+    return lerp(accent, ink, high)
+}
+
+private fun contrast(first: Color, second: Color): Float {
+    val firstLuminance = first.luminance()
+    val secondLuminance = second.luminance()
+    return (maxOf(firstLuminance, secondLuminance) + .05f) / (minOf(firstLuminance, secondLuminance) + .05f)
 }

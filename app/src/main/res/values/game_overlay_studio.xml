@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="overlay_bubble_ready">待演奏</string>
+    <string name="overlay_bubble_waiting">请稍候</string>
+    <string name="overlay_bubble_playing">演奏中</string>
+    <string name="overlay_bubble_paused">已暂停</string>
+    <string name="overlay_bubble_finished">已完成</string>
+    <string name="overlay_bubble_failed">有异常</string>
+    <string name="overlay_volume_unavailable">音量不可用</string>
+    <string name="overlay_drag_handle">拖动悬浮窗</string>
+    <string name="overlay_playback_time">%1$s / %2$s</string>
+    <string name="overlay_unmapped_next">有 %1$d 个音符找不到键位。请在音乐中心换曲。</string>
+</resources>

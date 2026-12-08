@@ -5,14 +5,14 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.progressSemantics
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
@@ -26,13 +26,19 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
@@ -44,25 +50,68 @@ import com.huanhren.deltaharmonica.playback.PlaybackPreparation
 import com.huanhren.deltaharmonica.playback.PlaybackProgress
 import com.huanhren.deltaharmonica.playback.PlaybackStatus
 import com.huanhren.deltaharmonica.ui.theme.*
+import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
+import top.yukonga.miuix.kmp.basic.TabRow
+import top.yukonga.miuix.kmp.basic.TabRowDefaults
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.theme.MiuixTheme
+
+@Composable
+internal fun transportTabWidth(labels: List<String>): Dp {
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    val style = MiuixTheme.textStyles.body1.copy(fontWeight = FontWeight.Bold)
+    val textWidth = remember(labels, measurer, density, style) {
+        labels.maxOf { measurer.measure(it, style = style, maxLines = 1, softWrap = false).size.width }
+    }
+    // RC04 TabRow adds 12dp on both sides of each label.
+    return maxOf(Spacing.touchTarget, with(density) { textWidth.toDp() } + Spacing.section)
+}
 
 @Composable
 internal fun <T> TransportChoices(
-    options: List<T>, selected: T, label: (T) -> String, onSelect: (T) -> Unit, enabled: Boolean,
+    options: List<T>, labels: List<String>, selected: T, onSelect: (T) -> Unit, enabled: Boolean, tabWidth: Dp,
 ) {
     val colors = StudioTheme.colorScheme
-    Row(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-        options.forEach { option ->
+    if (enabled) {
+        TabRow(
+            tabs = labels,
+            selectedTabIndex = options.indexOf(selected).coerceAtLeast(0),
+            onTabSelected = { onSelect(options[it]) },
+            modifier = Modifier.fillMaxWidth(),
+            colors = TabRowDefaults.tabRowColors(
+                backgroundColor = colors.background,
+                contentColor = colors.onSurfaceSecondary,
+                selectedBackgroundColor = colors.primaryContainer,
+                selectedContentColor = colors.onPrimaryContainer,
+            ),
+            minWidth = tabWidth,
+            maxWidth = maxOf(tabWidth, TabRowDefaults.TabRowMaxWidth),
+            height = Spacing.touchTarget,
+            itemSpacing = Spacing.fine,
+            indication = LocalIndication.current,
+        )
+        return
+    }
+    FlowRow(
+        Modifier.selectableGroup().background(colors.secondaryContainer.copy(alpha = .58f), RoundedCornerShape(14.dp)),
+    ) {
+        options.forEachIndexed { index, option ->
             val active = selected == option
-            val tint = if (active) colors.primary else colors.onSurfaceSecondary
-            Box(Modifier.sizeIn(minWidth = Spacing.touchTarget, minHeight = Spacing.touchTarget)
-                .selectable(active, enabled = enabled, role = Role.RadioButton) { onSelect(option) }
-                .padding(horizontal = 7.dp), contentAlignment = Alignment.Center) {
-                Text(label(option), color = tint.copy(alpha = if (enabled || active) 1f else .58f),
-                    style = StudioTypography.labelLarge.copy(fontFeatureSettings = "tnum"),
+            val tint = if (active) colors.onSurfaceSecondary else colors.disabledOnSurface
+            Box(
+                Modifier.sizeIn(minWidth = tabWidth, minHeight = Spacing.touchTarget)
+                    .clip(RoundedCornerShape(12.dp))
+                    .selectable(active, enabled = false, role = Role.RadioButton) { onSelect(option) }
+                    .padding(horizontal = 3.dp, vertical = 4.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(labels[index], modifier = Modifier.defaultMinSize(minWidth = 34.dp)
+                    .background(if (active) colors.primaryContainer else Color.Transparent, RoundedCornerShape(10.dp))
+                    .padding(horizontal = 8.dp, vertical = 5.dp),
+                    color = tint, style = StudioTypography.labelLarge.copy(fontFeatureSettings = "tnum"),
+                    textAlign = TextAlign.Center,
                     fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal)
-                if (active) Box(Modifier.align(Alignment.BottomCenter).width(22.dp).height(2.dp)
-                    .background(colors.primary))
             }
         }
     }
@@ -81,8 +130,8 @@ private fun PlaybackProgress.forControls() = copy(
 )
 
 @StringRes
-internal fun sessionStatus(progress: PlaybackProgress): Int = when (progress.phase) {
-    PlaybackStatus.READY -> R.string.player_phase_ready
+internal fun sessionStatus(progress: PlaybackProgress, @StringRes readyHint: Int? = null): Int = when (progress.phase) {
+    PlaybackStatus.READY -> readyHint ?: R.string.player_phase_ready
     PlaybackStatus.CHECKING -> R.string.player_phase_checking
     PlaybackStatus.CONFIRMING -> R.string.player_phase_confirming
     PlaybackStatus.WAITING_FOR_GAME -> R.string.player_phase_waiting
@@ -93,6 +142,43 @@ internal fun sessionStatus(progress: PlaybackProgress): Int = when (progress.pha
     PlaybackStatus.COMPLETED -> if (progress.stopped) R.string.player_phase_stopped else R.string.player_phase_completed
     PlaybackStatus.FAILED -> R.string.player_phase_failed
 }
+
+@StringRes
+internal fun playerReadyHint(
+    state: AppUiState,
+    allowed: Boolean,
+    overlayGranted: Boolean,
+    synced: Boolean,
+): Int? = when {
+    !allowed -> R.string.player_preview_session
+    state.loading -> R.string.layout_loading
+    state.playbackInputUnavailable() -> R.string.player_input_unavailable
+    state.saved == null -> R.string.player_not_calibrated
+    !overlayGranted -> R.string.player_error_overlay_permission
+    !synced -> R.string.player_error_sync
+    else -> null
+}
+
+// Preferred Root can verify a previous authorization on demand during the existing preflight.
+internal fun AppUiState.playbackInputUnavailable(): Boolean =
+    selectedBackend != "Root" && selectedBackendStatus?.available == false
+
+internal fun MidiWorkspace.plannedPlaybackDuration(): Long {
+    val script = report?.script ?: return 0L
+    val event = script.events.getOrNull(range.count(script.events.size) - 1) ?: return 0L
+    return dryRun?.estimatedTotalMs ?:
+        ((event.startTimeMs + event.durationMs - script.events.first().startTimeMs) / speed).toLong()
+}
+
+internal fun PlaybackProgress.timelineDuration(plannedMs: Long): Long =
+    durationMs.takeIf { it > 0 } ?: plannedMs
+
+internal fun PlaybackProgress.timelineElapsed(duration: Long): Long =
+    if (phase == PlaybackStatus.COMPLETED && !stopped && total > 0) duration else elapsedMs.coerceIn(0L, duration)
+
+@Composable
+internal fun spokenTimeline(elapsed: Long, duration: Long): String =
+    stringResource(R.string.player_spoken_progress, musicDuration(elapsed), musicDuration(duration))
 
 internal fun sessionFraction(progress: PlaybackProgress): Float = when {
     progress.phase == PlaybackStatus.COMPLETED && !progress.stopped && progress.total > 0 -> 1f
@@ -112,23 +198,24 @@ internal fun MusicIconButton(
     extent: Dp = Spacing.touchTarget,
     glyphSize: Dp = 22.dp,
     animateGlyph: Boolean = false,
+    shape: Shape = RoundedCornerShape(if (extent > 56.dp) 24.dp else 14.dp),
+    glyphRotation: Float = 0f,
 ) {
-    val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
     val reduced = LocalAppearance.current.reducedEffects
-    val scale by animateFloatAsState(if (pressed && !reduced) .95f else 1f,
-        if (reduced) snap() else tween(MusicMotion.feedback), label = "control press")
-    val shape = RoundedCornerShape(if (extent > 56.dp) 24.dp else 14.dp)
-    val ink = if (enabled) foreground else StudioTheme.colorScheme.onSurfaceSecondary.copy(alpha = .46f)
-    val fill = if (enabled) background else background.copy(alpha = background.alpha * .14f)
-    Box(modifier.size(extent).semantics { contentDescription = description }
-        .clip(shape).clickable(interactionSource = interaction, indication = null, enabled = enabled, role = Role.Button, onClick = onClick),
-        contentAlignment = Alignment.Center) {
-        Box(Modifier.fillMaxSize().graphicsLayer { scaleX = scale; scaleY = scale }.background(fill, shape),
-            contentAlignment = Alignment.Center) {
-            if (animateGlyph && (icon == ProductIcon.Play || icon == ProductIcon.Pause)) {
-                PlayPauseGlyph(icon == ProductIcon.Pause, reduced, ink, Modifier.size(glyphSize))
-            } else ProductGlyph(icon, ink, Modifier.size(glyphSize))
+    val ink = if (enabled) foreground else StudioTheme.colorScheme.disabledOnSurface
+    val fill = if (enabled) background else background.copy(alpha = background.alpha * .12f)
+    Box(
+        modifier.size(maxOf(extent, Spacing.touchTarget))
+            .semantics { contentDescription = description }
+            .clip(shape)
+            .background(fill)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (animateGlyph && (icon == ProductIcon.Play || icon == ProductIcon.Pause)) {
+            PlayPauseGlyph(icon == ProductIcon.Pause, reduced, ink, Modifier.size(glyphSize))
+        } else {
+            ProductGlyph(icon, ink, Modifier.size(glyphSize).graphicsLayer { rotationZ = glyphRotation })
         }
     }
 }
@@ -162,19 +249,18 @@ private fun PlayPauseGlyph(pausedGlyph: Boolean, reducedMotion: Boolean, ink: Co
 
 @Composable
 internal fun SessionProgressLine(fraction: Float, modifier: Modifier = Modifier, thickness: Dp = 4.dp) {
-    val colors = StudioTheme.colorScheme
-    Canvas(modifier.fillMaxWidth().height(thickness).progressSemantics(fraction)) {
-        val radius = size.height / 2f
-        val end = (size.width - radius).coerceAtLeast(radius)
-        val start = Offset(radius, radius)
-        drawLine(colors.onSurface.copy(alpha = .12f), start, Offset(end, radius), size.height, StrokeCap.Round)
-        val progress = fraction
-        if (progress > 0f) drawLine(colors.primary, start, Offset(radius + (end - radius) * progress, radius), size.height, StrokeCap.Round)
-    }
+    LinearProgressIndicator(progress = { fraction }, modifier = modifier, height = thickness)
 }
 
 @Composable
-internal fun MiniPlayer(workspace: MidiWorkspace, onOpen: (start: Boolean) -> Unit, modifier: Modifier = Modifier) {
+internal fun MiniPlayer(
+    workspace: MidiWorkspace,
+    onOpen: (start: Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+    allowStart: Boolean = true,
+    title: String = workspace.name,
+    @StringRes readyHint: Int? = null,
+) {
     val id = workspace.songId ?: return
     if (workspace.report == null) return
     val colors = StudioTheme.colorScheme
@@ -194,42 +280,72 @@ internal fun MiniPlayer(workspace: MidiWorkspace, onOpen: (start: Boolean) -> Un
         active -> R.string.session_pause
         else -> R.string.studio_play
     }
-    Box(modifier.testTag("mini/player")) {
-        Box(Modifier.coverTransition(id, "mini", "container").matchParentSize()
-            .background(colors.surface, RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp)))
-        Column(Modifier.fillMaxWidth()) {
-            MiniTimeline()
-            Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Row(Modifier.weight(1f).heightIn(min = Spacing.touchTarget).testTag("mini/open")
-                    .clickable(role = Role.Button, onClickLabel = stringResource(R.string.session_expand)) { onOpen(false) }
-                    .padding(horizontal = 6.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    MusicArtwork(id, Modifier.size(36.dp), 5.dp, "mini")
+    val shape = RoundedCornerShape(12.dp)
+    val expand = stringResource(R.string.session_expand)
+    val panel = lerp(colors.surface, coverAmbient(id), if (colors.surface.luminance() < .2f) .12f else .07f)
+    Box(modifier.padding(horizontal = Spacing.page, vertical = Spacing.fine).testTag("mini/player")) {
+        Box(
+            Modifier.coverTransition(id, "mini", "container").matchParentSize()
+                .background(panel, shape).border(1.dp, colors.outline.copy(alpha = .45f), shape),
+        )
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column(
+                Modifier.weight(1f).heightIn(min = Spacing.touchTarget).testTag("mini/open")
+                    .clip(shape)
+                    .clickable(role = Role.Button, onClickLabel = expand) { onOpen(false) }
+                    .padding(horizontal = Spacing.small, vertical = Spacing.fine),
+                verticalArrangement = Arrangement.spacedBy(Spacing.fine),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(Spacing.small),
+                ) {
+                    MusicArtwork(id, Modifier.size(36.dp), 12.dp, "mini")
                     Column(Modifier.weight(1f)) {
-                        Text(workspace.name, Modifier.coverTransition(id, "mini", "title"), style = StudioTypography.labelLarge,
-                            overflow = TextOverflow.Ellipsis, maxLines = 1)
-                        SupportingText(stringResource(sessionStatus(progress)), error = progress.phase == PlaybackStatus.FAILED, maxLines = 1)
+                        Text(
+                            title, Modifier.coverTransition(id, "mini", "title"),
+                            style = StudioTypography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                            maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            stringResource(sessionStatus(progress, readyHint)), style = StudioTypography.bodySmall,
+                            color = if (progress.phase == PlaybackStatus.FAILED) colors.error else colors.onSurfaceSecondary,
+                            maxLines = 2, overflow = TextOverflow.Ellipsis,
+                        )
                     }
                 }
-                MusicIconButton(glyph, stringResource(actionLabel), {
+                MiniTimeline(workspace, Modifier.testTag("mini/progress"))
+            }
+            MusicIconButton(
+                glyph, stringResource(actionLabel), {
                     when {
                         canCancel -> PlaybackPreparation.stopPlayback()
                         active || paused -> PlaybackPreparation.togglePause()
                         else -> onOpen(true)
                     }
-                }, Modifier.testTag("mini/control"), enabled = paused || canCancel || progress.phase == PlaybackStatus.PLAYING || controls.canStart,
-                    foreground = colors.primary, animateGlyph = true)
-                if (controls.canStop && !canCancel) {
-                    MusicIconButton(ProductIcon.Stop, stringResource(R.string.overlay_stop), { PlaybackPreparation.stopPlayback() },
-                        Modifier.testTag("mini/stop"), foreground = colors.onErrorContainer, background = colors.errorContainer)
-                }
+                },
+                Modifier.testTag("mini/control"),
+                enabled = paused || canCancel || progress.phase == PlaybackStatus.PLAYING || controls.canStart && allowStart,
+                foreground = colors.primary, animateGlyph = true, shape = CircleShape,
+            )
+            if (controls.canStop && !canCancel) {
+                MusicIconButton(
+                    ProductIcon.Stop, stringResource(R.string.overlay_stop), { PlaybackPreparation.stopPlayback() },
+                    Modifier.testTag("mini/stop"), foreground = colors.onSurfaceSecondary, shape = CircleShape,
+                )
             }
         }
     }
 }
 
 @Composable
-private fun MiniTimeline() {
+private fun MiniTimeline(workspace: MidiWorkspace, modifier: Modifier = Modifier) {
     val progress by PlaybackPreparation.progress.collectAsStateWithLifecycle()
-    SessionProgressLine(sessionFraction(progress), thickness = 2.dp)
+    val duration = progress.timelineDuration(workspace.plannedPlaybackDuration())
+    val summary = spokenTimeline(progress.timelineElapsed(duration), duration)
+    SessionProgressLine(
+        sessionFraction(progress),
+        modifier.semantics(mergeDescendants = true) { stateDescription = summary },
+        thickness = 2.dp,
+    )
 }

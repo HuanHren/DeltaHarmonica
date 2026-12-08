@@ -23,6 +23,7 @@ class PlayerPreferences(context: Context) {
             predictiveBack = storage.getBoolean("predictive_back", true),
             language = storedEnum("language", StudioLanguage.SYSTEM),
             launcher = storedEnum("launcher", LauncherStyle.WAVE),
+            navigationStyle = storedEnum("navigation_style", NavigationStyle.DOCKED),
         ).resize(storage.getFloat("studio_scale", 1f)),
     )
     val appearance = mutableAppearance.asStateFlow()
@@ -69,6 +70,7 @@ class PlayerPreferences(context: Context) {
             .putBoolean("predictive_back", next.predictiveBack)
             .putString("language", next.language.name)
             .putString("launcher", next.launcher.name)
+            .putString("navigation_style", next.navigationStyle.name)
             .apply()
         mutableAppearance.value = next
     }

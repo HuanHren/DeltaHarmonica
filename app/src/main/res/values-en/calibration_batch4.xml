@@ -1,0 +1,9 @@
+<resources>
+    <string name="calibration_panel_no_space">There isn’t enough room to open the panel</string>
+    <string name="calibration_align_markers">Drag the %1$d markers onto the game controls.</string>
+    <string name="calibration_selected_target">Selected marker · %1$s</string>
+    <string name="calibration_advanced">Advanced coordinates</string>
+    <string name="calibration_advanced_hide">Hide advanced coordinates</string>
+    <string name="calibration_test_result">Test result</string>
+    <string name="game_cal_align_markers">Drag the markers onto their matching game controls.</string>
+</resources>

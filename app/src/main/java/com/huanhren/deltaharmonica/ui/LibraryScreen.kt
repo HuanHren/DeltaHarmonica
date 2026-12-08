@@ -1,6 +1,8 @@
 package com.huanhren.deltaharmonica.ui
 
+import android.animation.ValueAnimator
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -19,12 +21,20 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineBreak
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -38,15 +48,22 @@ import com.huanhren.deltaharmonica.playback.PlaybackPreparation
 import com.huanhren.deltaharmonica.ui.theme.*
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
+import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextField
+import top.yukonga.miuix.kmp.basic.TopAppBar
+import top.yukonga.miuix.kmp.basic.TopAppBarDefaults
 import top.yukonga.miuix.kmp.preference.ArrowPreference
+import top.yukonga.miuix.kmp.preference.OverlayDropdownPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 
 @Composable
-internal fun LibraryScreen(model: AppViewModel, onImport: () -> Unit, onPlayer: (String) -> Unit, onMenu: () -> Unit,
-                           onOnline: () -> Unit) {
+internal fun LibraryScreen(
+    model: AppViewModel, onImport: () -> Unit, onPlayer: (String) -> Unit, onMenu: () -> Unit,
+    onOnline: () -> Unit, isCurrentEntry: Boolean,
+) {
     val songs by model.songs.items.collectAsStateWithLifecycle()
     val problems by model.songs.problems.collectAsStateWithLifecycle()
     val loading by model.libraryLoading.collectAsStateWithLifecycle()
@@ -92,6 +109,14 @@ internal fun LibraryScreen(model: AppViewModel, onImport: () -> Unit, onPlayer: 
     val history = remember(byId, recent) { recent.entries.sortedByDescending { it.value }.mapNotNull { byId[it.key] }.take(8) }
     val orphanProblems = remember(problems, byId) { problems.filterKeys { it !in byId }.values.toList() }
     val listState = rememberLazyListState()
+    val colors = StudioTheme.colorScheme
+    val windowHeight = with(LocalDeviceDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() }
+    val expandable = !LocalAppearance.current.reducedEffects &&
+        ValueAnimator.areAnimatorsEnabled() && windowHeight >= 480.dp
+    val header = if (!expandable) null else MiuixScrollBehavior(
+        snapAnimationSpec = tween(MusicMotion.navigation),
+        flingAnimationSpec = null,
+    )
 
     val focus = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
@@ -110,13 +135,19 @@ internal fun LibraryScreen(model: AppViewModel, onImport: () -> Unit, onPlayer: 
             if (failure == null) onPlayer(origin)
         }
     }
-    BackHandler(searching) { dismissSearch() }
+    BackHandler(isCurrentEntry && searching) { dismissSearch() }
     LaunchedEffect(query) { if (searching) listState.scrollToItem(0) }
-    Column(Modifier.fillMaxSize().background(StudioTheme.colorScheme.background), horizontalAlignment = Alignment.CenterHorizontally) {
-        Row(Modifier.widthIn(max = Spacing.contentWidth).fillMaxWidth().padding(horizontal = Spacing.page)
-            .padding(top = 4.dp, bottom = 6.dp).heightIn(min = 56.dp),
-            verticalAlignment = Alignment.CenterVertically) {
-            if (searching) {
+    val headerScroll = if (searching || header == null) Modifier else Modifier.nestedScroll(header.nestedScrollConnection)
+    Column(
+        Modifier.fillMaxSize().background(colors.background).then(headerScroll),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        if (searching) {
+            Row(
+                Modifier.widthIn(max = Spacing.contentWidth).fillMaxWidth()
+                    .padding(horizontal = Spacing.page).padding(top = 4.dp, bottom = 6.dp).heightIn(min = 56.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 TextField(state = searchText, modifier = Modifier.weight(1f).focusRequester(focus).testTag("library/search"),
                     lineLimits = TextFieldLineLimits.SingleLine, label = stringResource(R.string.library_search))
                 MusicIconButton(ProductIcon.Close, stringResource(if (query.isEmpty()) R.string.action_close else R.string.library_clear_query),
@@ -128,19 +159,28 @@ internal fun LibraryScreen(model: AppViewModel, onImport: () -> Unit, onPlayer: 
                         focusSearch = false
                     }
                 }
-            } else {
-                Text(stringResource(R.string.nav_library), Modifier.weight(1f), style = StudioTypography.headlineMedium)
-                MusicIconButton(ProductIcon.Search, stringResource(R.string.library_search), { focusSearch = true; searching = true }, Modifier.testTag("library/open-search"))
-                MusicIconButton(ProductIcon.Add, stringResource(R.string.library_import_track), onImport,
-                    Modifier.testTag("library/import"), background = StudioTheme.colorScheme.primaryContainer,
-                    foreground = StudioTheme.colorScheme.onPrimaryContainer)
-                MusicIconButton(ProductIcon.More, stringResource(R.string.studio_routes), onMenu, Modifier.testTag("studio/menu"))
             }
-        }
-        if (!searching) {
-            ArrowPreference(title = stringResource(R.string.online_library_title), onClick = onOnline,
-                modifier = Modifier.widthIn(max = Spacing.contentWidth).fillMaxWidth().padding(horizontal = Spacing.page)
-                    .testTag("library/online"))
+        } else {
+            CompositionLocalProvider(LocalDensity provides minimumToolbarDensity(TopAppBarDefaults.CollapsedHeight)) {
+                TopAppBar(
+                    title = stringResource(R.string.nav_library),
+                    modifier = Modifier.widthIn(max = Spacing.contentWidth).fillMaxWidth(),
+                    color = colors.background,
+                    expandable = expandable,
+                    actionIconPadding = 8.dp,
+                    scrollBehavior = header,
+                    defaultWindowInsetsPadding = false,
+                    actions = {
+                        MusicIconButton(ProductIcon.Search, stringResource(R.string.library_search), {
+                            focusSearch = true
+                            searching = true
+                        }, Modifier.testTag("library/open-search"))
+                        MusicIconButton(ProductIcon.Add, stringResource(R.string.library_import_track), onImport,
+                            Modifier.testTag("library/import"))
+                        MusicIconButton(ProductIcon.More, stringResource(R.string.studio_routes), onMenu, Modifier.testTag("studio/menu"))
+                    },
+                )
+            }
         }
         LazyColumn(
             Modifier.widthIn(max = Spacing.contentWidth).fillMaxSize().testTag("library/list"),
@@ -148,7 +188,21 @@ internal fun LibraryScreen(model: AppViewModel, onImport: () -> Unit, onPlayer: 
             contentPadding = PaddingValues(start = Spacing.page, end = Spacing.page, top = 5.dp, bottom = 16.dp),
         ) {
             item(key = "start") { Spacer(Modifier.height(1.dp)) }
-            if (loading || busy) item(key = "loading") { LinearProgressIndicator(modifier = Modifier.fillMaxWidth()) }
+            if (!searching) item(key = "online") {
+                ArrowPreference(
+                    title = stringResource(R.string.online_library_title),
+                    onClick = onOnline,
+                    modifier = Modifier.heightIn(min = Spacing.touchTarget).testTag("library/online"),
+                    insideMargin = PaddingValues(vertical = Spacing.small),
+                )
+                LibraryDivider()
+            }
+            if (loading || busy) item(key = "loading") {
+                Column(Modifier.padding(vertical = Spacing.small), verticalArrangement = Arrangement.spacedBy(Spacing.fine)) {
+                    if (loading) SupportingText(stringResource(R.string.library_loading_tracks))
+                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                }
+            }
             readError?.let {
                 item(key = "read-error") {
                     StatusCard(stringResource(R.string.studio_error_library), stringResource(R.string.library_read_retry), error = true) {
@@ -171,34 +225,61 @@ internal fun LibraryScreen(model: AppViewModel, onImport: () -> Unit, onPlayer: 
                 StatusCard(stringResource(R.string.library_record_error), stringResource(R.string.library_read_retry), error = true)
             }
             if (!searching && !favoritesOnly && history.isNotEmpty()) item(key = "history") {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(bottom = 10.dp, top = 6.dp)) {
+                Column(
+                    modifier = Modifier.padding(top = Spacing.item, bottom = Spacing.fine),
+                    verticalArrangement = Arrangement.spacedBy(Spacing.fine),
+                ) {
                     SectionTitle(stringResource(R.string.library_sort_recent))
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(Spacing.small)) {
                         items(history, key = SongLibraryItem::id) { item ->
-                            Row(Modifier.fillParentMaxWidth(.47f).heightIn(min = Spacing.touchTarget)
-                                .clickable(enabled = (canEdit || workspace.songId == item.id) && item.id !in problems,
-                                    role = Role.Button) { select(item, "recent") },
+                            val current = workspace.songId == item.id
+                            Row(
+                                Modifier.width(144.dp).heightIn(min = Spacing.touchTarget)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .clickable(
+                                        enabled = (canEdit || current) && item.id !in problems,
+                                        role = Role.Button,
+                                    ) { select(item, "recent") }
+                                    .semantics { selected = current }
+                                    .padding(vertical = Spacing.fine),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                MusicArtwork(item.id, Modifier.size(48.dp), 6.dp, "recent")
-                                Column(Modifier.weight(1f)) {
-                                    Text(item.displayName, Modifier.coverTransition(item.id, "recent", "title"),
-                                        style = StudioTypography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    SupportingText(stringResource(sourceLabel(item.sourceType)), maxLines = 1)
-                                }
+                                horizontalArrangement = Arrangement.spacedBy(Spacing.small),
+                            ) {
+                                MusicArtwork(item.id, Modifier.size(36.dp), 12.dp, "recent")
+                                Text(
+                                    item.displayTitle(),
+                                    Modifier.weight(1f).coverTransition(item.id, "recent", "title"),
+                                    style = StudioTypography.labelLarge.copy(lineBreak = LineBreak.Paragraph),
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
                             }
                         }
                     }
                 }
             }
             if (songs.isNotEmpty()) item(key = "all") {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    SectionTitle(stringResource(if (searching) R.string.library_search_results else R.string.library_all_tracks))
-                    Spacer(Modifier.weight(1f))
-                    SupportingText(pluralStringResource(R.plurals.library_track_count, visible.size, visible.size))
-                    MusicIconButton(ProductIcon.Filter, stringResource(R.string.library_filters), { filters = true },
-                        Modifier.testTag("library/filters"))
+                Row(
+                    Modifier.fillMaxWidth().padding(top = Spacing.fine),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(Spacing.small),
+                ) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.fine)) {
+                        SectionTitle(stringResource(if (searching) R.string.library_search_results else R.string.library_all_tracks))
+                        if (searching || source != null || favoritesOnly) {
+                            SupportingText(pluralStringResource(R.plurals.library_track_count, visible.size, visible.size))
+                        }
+                    }
+                    val filtering = source != null || favoritesOnly || sort != SongSort.IMPORTED
+                    TextAction(onClick = { filters = true }, modifier = Modifier.testTag("library/filters")) {
+                        Text(
+                            stringResource(R.string.library_filters),
+                            color = if (filtering) colors.primary else colors.onSurface,
+                            style = StudioTypography.labelLarge,
+                        )
+                    }
                 }
+                LibraryDivider()
             }
             if (visible.isEmpty() && !loading && readError == null) item(key = "empty") {
                 if (songs.isNotEmpty() && (query.isNotBlank() || source != null || favoritesOnly)) {
@@ -212,9 +293,9 @@ internal fun LibraryScreen(model: AppViewModel, onImport: () -> Unit, onPlayer: 
                         }) { Text(stringResource(R.string.library_clear_filters)) }
                     }
                 } else {
-                    Column(Modifier.fillMaxWidth().padding(vertical = 30.dp), horizontalAlignment = Alignment.CenterHorizontally,
+                    Column(Modifier.fillMaxWidth().padding(vertical = Spacing.section),
                         verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        MusicArtwork("DeltaHarmonica", Modifier.size(108.dp), 20.dp)
+                        MusicArtwork("DeltaHarmonica", Modifier.size(84.dp), 12.dp)
                         SectionTitle(stringResource(R.string.library_empty))
                         SupportingText(stringResource(R.string.library_empty_hint))
                         PrimaryButton(stringResource(R.string.library_import_track), onImport)
@@ -236,7 +317,12 @@ internal fun LibraryScreen(model: AppViewModel, onImport: () -> Unit, onPlayer: 
             modifier = Modifier.testTag("library/favorites-only"))
         val sources = listOf(null) + SongSourceType.entries
         val sourceNames = sources.map { stringResource(it?.let(::sourceLabel) ?: R.string.library_source_all) }
-        Choices(sources, source, { sourceNames[sources.indexOf(it)] }, { source = it })
+        OverlayDropdownPreference(
+            sourceNames,
+            sources.indexOf(source),
+            stringResource(R.string.library_filter_source),
+            onSelectedIndexChange = { source = sources[it] },
+        )
         val sortNames = SongSort.entries.map {
             stringResource(when (it) {
                 SongSort.IMPORTED -> R.string.library_sort_imported
@@ -244,10 +330,15 @@ internal fun LibraryScreen(model: AppViewModel, onImport: () -> Unit, onPlayer: 
                 SongSort.RECENT -> R.string.library_sort_recent
             })
         }
-        Choices(SongSort.entries, sort, { sortNames[it.ordinal] }, { sort = it })
+        OverlayDropdownPreference(
+            sortNames,
+            sort.ordinal,
+            stringResource(R.string.library_filter_order),
+            onSelectedIndexChange = { sort = SongSort.entries[it] },
+        )
     }
     byId[actionsId]?.let { item ->
-        ProductSheet(item.displayName, { actionsId = null }) {
+        ProductSheet(item.displayTitle(), { actionsId = null }) {
             ArrowPreference(title = stringResource(R.string.nav_player), modifier = Modifier.testTag("library/action-open"), enabled = item.id !in problems && (canEdit || workspace.songId == item.id),
                 onClick = { actionsId = null; select(item, "list") })
             ArrowPreference(
@@ -323,25 +414,84 @@ private fun sourceLabel(type: SongSourceType) = when (type) {
 }
 
 @Composable
-private fun LibraryRow(item: SongLibraryItem, current: Boolean, unavailable: Boolean, editable: Boolean,
-                       onSelect: () -> Unit, onActions: () -> Unit) {
+private fun trackMetadata(item: SongLibraryItem): String {
+    val count = pluralStringResource(R.plurals.music_note_count, item.eventCount, item.eventCount)
+    return stringResource(R.string.library_track_meta, musicDuration(item.durationMs), count)
+}
+
+@Composable
+private fun LibraryRow(
+    item: SongLibraryItem,
+    current: Boolean,
+    unavailable: Boolean,
+    editable: Boolean,
+    onSelect: () -> Unit,
+    onActions: () -> Unit,
+) {
     val colors = StudioTheme.colorScheme
-    Row(Modifier.fillMaxWidth().heightIn(min = 68.dp), verticalAlignment = Alignment.CenterVertically) {
-        Row(Modifier.weight(1f).clip(RoundedCornerShape(12.dp))
-            .clickable(enabled = (editable || current) && !unavailable, role = Role.Button, onClick = onSelect)
-            .padding(vertical = 7.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            MusicArtwork(item.id, Modifier.size(46.dp), 5.dp, "list")
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(item.displayName, Modifier.coverTransition(item.id, "list", "title"),
-                    style = StudioTypography.titleMedium, color = if (current) colors.primary else colors.onSurface,
-                    maxLines = 2, overflow = TextOverflow.Ellipsis)
-                val type = stringResource(sourceLabel(item.sourceType))
-                SupportingText(if (unavailable) stringResource(R.string.library_record_error)
-                    else stringResource(R.string.library_track_meta, type, musicDuration(item.durationMs)), maxLines = 1, error = unavailable)
+    val title = item.displayTitle()
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            Modifier.weight(1f).heightIn(min = maxOf(64.dp, Spacing.touchTarget))
+                .clip(RoundedCornerShape(12.dp))
+                .clickable(enabled = (editable || current) && !unavailable, role = Role.Button, onClick = onSelect)
+                .semantics { selected = current }
+                .padding(vertical = Spacing.small),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(Spacing.item),
+        ) {
+            MusicArtwork(item.id, Modifier.size(40.dp), 12.dp, "list")
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.fine)) {
+                Text(
+                    title,
+                    Modifier.coverTransition(item.id, "list", "title"),
+                    style = StudioTypography.titleMedium.copy(
+                        lineBreak = LineBreak.Paragraph,
+                        fontWeight = if (current) FontWeight.Bold else FontWeight.Medium,
+                    ),
+                    color = if (current) colors.primary else colors.onSurface,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (unavailable) {
+                    SupportingText(stringResource(R.string.library_record_error), maxLines = 2, error = true)
+                } else {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(Spacing.small),
+                    ) {
+                        Text(
+                            stringResource(sourceLabel(item.sourceType)),
+                            Modifier.weight(.42f, fill = false),
+                            style = StudioTypography.bodySmall,
+                            color = colors.onSurfaceSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            trackMetadata(item),
+                            Modifier.weight(1f),
+                            style = StudioTypography.value,
+                            color = colors.onSurface,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            textAlign = TextAlign.End,
+                        )
+                    }
+                }
             }
         }
-        MusicIconButton(ProductIcon.More, stringResource(R.string.library_track_actions, item.displayName), onActions,
-            Modifier.testTag("library/actions/${item.id}"), foreground = colors.onSurfaceVariant)
+        MusicIconButton(
+            ProductIcon.More, stringResource(R.string.library_track_actions, title), onActions,
+            Modifier.testTag("library/actions/${item.id}"), foreground = colors.onSurfaceSecondary,
+        )
     }
-    Spacer(Modifier.fillMaxWidth().padding(start = 61.dp).height(1.dp).background(colors.onSurface.copy(alpha = .072f)))
+    LibraryDivider()
+}
+
+@Composable
+private fun LibraryDivider() {
+    val pixel = with(LocalDensity.current) { 1.toDp() }
+    HorizontalDivider(thickness = pixel)
 }

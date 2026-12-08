@@ -1,0 +1,6 @@
+<resources>
+    <string name="player_media_volume">Media volume</string>
+    <string name="player_volume_unavailable">Media volume cannot be adjusted in the app on this device.</string>
+    <string name="player_wait_for_touch_release">Waiting for the current touch to end.</string>
+    <string name="player_preview_session">Preview only in the test app</string>
+</resources>

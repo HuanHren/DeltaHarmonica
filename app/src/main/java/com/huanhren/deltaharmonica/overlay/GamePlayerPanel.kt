@@ -2,7 +2,7 @@ package com.huanhren.deltaharmonica.overlay
 
 import android.content.res.ColorStateList
 import android.graphics.drawable.GradientDrawable
-import android.media.AudioManager
+import android.graphics.drawable.RippleDrawable
 import android.os.Build
 import android.widget.ImageView
 import android.provider.Settings
@@ -13,6 +13,7 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.ScrollView
+import android.widget.Switch
 import android.widget.TextView
 import androidx.annotation.StringRes
 import com.huanhren.deltaharmonica.R
@@ -33,6 +34,7 @@ import com.huanhren.deltaharmonica.ui.songDuration
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 
 /** The service owns the window and input lifecycle; this panel projects the shared playback state. */
 internal class GamePlayerPanel(
@@ -47,6 +49,7 @@ internal class GamePlayerPanel(
     private val musicPrefs: MusicCenterPreferences,
     private val onKeyboard: (Boolean) -> Unit,
     private var displayHeight: Int,
+    private var displayWidth: Int = style.context.resources.displayMetrics.widthPixels,
     private val renderBlocked: () -> Boolean = { false },
 ) {
     private enum class Page { BUBBLE, PLAYER, MUSIC, SYNC, CONFIRM }
@@ -55,12 +58,15 @@ internal class GamePlayerPanel(
     val view = FrameLayout(context)
     private var page = Page.BUBBLE
     val minimized get() = page == Page.BUBBLE
-    val collapsedWidth get() = maxOf(style.dp(68), style.touchSize)
+    val collapsedWidth get() = maxOf(style.dp(124), style.touchSize)
     val collapsedHeight get() = style.touchSize
     val preferredWidth get() = if (page == Page.MUSIC) maxOf(style.dp(405), style.touchSize * 4 + style.dp(40))
-        else maxOf(style.dp(328), style.touchSize * 5 + style.dp(40))
+        else maxOf(style.dp(344), style.touchSize * 5 + style.dp(36))
     val sizingMode get() = page.ordinal
     val screenMargin get() = style.dp(8)
+    private val headerHeight get() = maxOf(style.touchSize,
+        style.dp((44 * context.resources.configuration.fontScale.coerceAtLeast(1f)).roundToInt()))
+    private val compactHeight get() = displayHeight < style.dp(432)
 
     private val workspace get() = model.midiWorkspace
     private var startAfterSync = false
@@ -71,18 +77,26 @@ internal class GamePlayerPanel(
     private var status: TextView? = null
     private var progressBar: ProgressBar? = null
     private var note: TextView? = null
+    private var time: TextView? = null
     private var start: View? = null
     private var stop: View? = null
     private var lastBusy = false
     private var ownedConfirmation = false
     private var preflightJob: Job? = null
     private var musicCenter: GameMusicCenter? = null
-    private var volumeValue: TextView? = null
+    val mediaVolume = overlayVolumeSource(context, scope)
+    private var semitoneSwitch: Switch? = null
     private var bubbleButton: View? = null
-    private var bubbleDot: View? = null
+    private var bubbleStatus: TextView? = null
+    private var bubbleIndicators: List<GradientDrawable> = emptyList()
+    private var bubbleReach = -1
+    private var bubblePhase: PlaybackStatus? = null
     private var pendingRender = false
 
-    init { render() }
+    init {
+        view.trackRoundedGameTouchRegion { style.gamePanelRadius(minimized) }
+        render()
+    }
 
     fun flushPendingRender() {
         if (pendingRender) render()
@@ -93,12 +107,13 @@ internal class GamePlayerPanel(
         render()
     }
 
-    fun markBounds(height: Int) {
-        if (height == displayHeight) {
+    fun markBounds(width: Int, height: Int) {
+        if (height == displayHeight && width == displayWidth) {
             onResize()
             return
         }
         displayHeight = height
+        displayWidth = width
         render()
     }
 
@@ -111,8 +126,13 @@ internal class GamePlayerPanel(
         render()
     }
 
+    fun applySemitonePreference(checked: Boolean) {
+        semitoneSwitch?.let { if (it.isChecked != checked) it.isChecked = checked }
+    }
+
     fun dispose() {
         preflightJob?.cancel()
+        mediaVolume.close()
         musicCenter?.dispose()
         musicCenter = null
         cancelOwnedConfirmation()
@@ -133,18 +153,35 @@ internal class GamePlayerPanel(
             return
         }
         val phaseLabel = label(sessionStatus(progress))
-        bubbleDot?.background = GradientDrawable().apply {
-            shape = GradientDrawable.OVAL
-            setColor(when (progress.phase) {
-                PlaybackStatus.PLAYING -> style.accent
-                PlaybackStatus.PAUSING, PlaybackStatus.PAUSED, PlaybackStatus.WAITING_FOR_GAME -> 0xFFE8B16A.toInt()
-                PlaybackStatus.FAILED -> 0xFFDF7676.toInt()
-                else -> style.track
-            })
+        val reached = when (progress.phase) {
+            PlaybackStatus.COMPLETED -> bubbleIndicators.size
+            else -> (sessionFraction(progress) * bubbleIndicators.size).toInt()
         }
-        bubbleButton?.let { bubble ->
-            if (Build.VERSION.SDK_INT >= 30) bubble.stateDescription = phaseLabel
-            else bubble.contentDescription = "${label(R.string.overlay_expand)} · $phaseLabel"
+        if (bubbleButton != null && (reached != bubbleReach || bubblePhase != progress.phase)) {
+            bubbleReach = reached
+            bubbleIndicators.forEachIndexed { index, dot ->
+                dot.setColor(when {
+                    progress.phase == PlaybackStatus.FAILED && index == 0 -> style.error
+                    index >= reached -> style.track
+                    progress.phase == PlaybackStatus.PLAYING -> style.accent
+                    else -> style.secondaryForeground
+                })
+            }
+        }
+        if (bubbleButton != null && bubblePhase != progress.phase) {
+            bubblePhase = progress.phase
+            bubbleStatus?.text = label(when (progress.phase) {
+                PlaybackStatus.PLAYING -> R.string.overlay_bubble_playing
+                PlaybackStatus.PAUSING, PlaybackStatus.PAUSED -> R.string.overlay_bubble_paused
+                PlaybackStatus.FAILED -> R.string.overlay_bubble_failed
+                PlaybackStatus.COMPLETED -> R.string.overlay_bubble_finished
+                PlaybackStatus.READY -> R.string.overlay_bubble_ready
+                else -> R.string.overlay_bubble_waiting
+            })
+            bubbleButton?.let { bubble ->
+                if (Build.VERSION.SDK_INT >= 30) bubble.stateDescription = phaseLabel
+                else bubble.contentDescription = "${label(R.string.overlay_expand)} · $phaseLabel"
+            }
         }
         status?.text = when (progress.phase) {
             PlaybackStatus.READY -> label(R.string.overlay_ready)
@@ -158,11 +195,14 @@ internal class GamePlayerPanel(
             PlaybackStatus.COMPLETED -> phaseLabel
             PlaybackStatus.FAILED -> label(R.string.overlay_failure_detail, progress.state)
         }
+        status?.setTextColor(if (progress.phase == PlaybackStatus.FAILED) style.error else style.secondaryForeground)
         note?.text = progress.current?.let {
             val key = if (it.startsWith("NOTE_")) it.removePrefix("NOTE_").toIntOrNull() else null
             val name = key?.let { number -> label(R.string.overlay_key, number) } ?: it
             label(R.string.overlay_progress_note, name, progress.completed, progress.total)
         } ?: label(R.string.overlay_progress_count, progress.completed, progress.total)
+        time?.text = label(R.string.overlay_playback_time,
+            songDuration(progress.elapsedMs.coerceAtMost(progress.durationMs)), songDuration(progress.durationMs))
         progressBar?.progress = (sessionFraction(progress) * 1000).toInt()
         start?.isEnabled = allowed() && workspace.report != null && layout() != null
         stop?.isEnabled = controls.canStop
@@ -178,17 +218,9 @@ internal class GamePlayerPanel(
         if (page == Page.CONFIRM && next != Page.CONFIRM) cancelOwnedConfirmation()
         if (page == Page.MUSIC && next != Page.MUSIC) musicCenter?.hide()
         if (next == Page.BUBBLE) preflightJob?.cancel()
-        val expanding = minimized && next != Page.BUBBLE
         page = next
         localError = null
         render()
-        if (expanding && style.motion) {
-            // The window moves immediately. Reveal the newly available controls within its live bounds.
-            (view.getChildAt(0) as? LinearLayout)?.getChildAt(1)?.apply {
-                alpha = .65f
-                animate().alpha(1f).setDuration(160L).start()
-            }
-        }
     }
 
     private fun render() {
@@ -200,31 +232,48 @@ internal class GamePlayerPanel(
         status = null
         progressBar = null
         note = null
+        time = null
         start = null
         stop = null
-        volumeValue = null
+        semitoneSwitch = null
         bubbleButton = null
-        bubbleDot = null
+        bubbleStatus = null
+        bubbleIndicators = emptyList()
+        bubbleReach = -1
+        bubblePhase = null
         view.removeAllViews()
         if (minimized) {
             view.background = null
-            val bubble = FrameLayout(context).apply {
-                background = style.panelBackground(capsule = true)
+            val bubble = LinearLayout(context).apply {
+                gravity = Gravity.CENTER_VERTICAL
+                val fill = style.gamePanelBackground(capsule = true)
+                val ripple = ColorStateList.valueOf((style.accent and 0x00ffffff) or 0x33000000)
+                background = RippleDrawable(ripple, fill, null)
+                setPadding(style.dp(10), 0, style.dp(8), 0)
                 contentDescription = label(R.string.overlay_expand)
                 isFocusable = true
                 setOnClickListener { open(Page.PLAYER) }
             }
-            val mark = ImageView(context).apply {
-                setImageResource(R.drawable.ic_launcher)
-                background = GradientDrawable().apply { cornerRadius = style.dp(7).toFloat() }
-                clipToOutline = true
+            val holes = LinearLayout(context).apply {
+                gravity = Gravity.CENTER_VERTICAL
                 importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                bubbleIndicators = List(3) { index ->
+                    GradientDrawable().apply { shape = GradientDrawable.OVAL }.also { dot ->
+                        addView(View(context).apply { background = dot },
+                            LinearLayout.LayoutParams(style.dp(6), style.dp(6)).apply {
+                                if (index > 0) marginStart = style.dp(3)
+                            })
+                    }
+                }
             }
-            bubble.addView(mark, FrameLayout.LayoutParams(style.dp(27), style.dp(27), Gravity.CENTER))
-            bubbleDot = View(context).also {
-                bubble.addView(it, FrameLayout.LayoutParams(style.dp(7), style.dp(7), Gravity.END or Gravity.TOP).apply {
-                    marginEnd = style.dp(8)
-                    topMargin = style.dp(8)
+            bubble.addView(holes, LinearLayout.LayoutParams(-2, -1))
+            bubbleStatus = style.text("", 13f, strong = true).apply {
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            }.also {
+                bubble.addView(it, LinearLayout.LayoutParams(0, -2, 1f).apply {
+                    marginStart = style.dp(5)
                 })
             }
             bubbleButton = bubble
@@ -236,14 +285,14 @@ internal class GamePlayerPanel(
         }
         val card = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(style.dp(12), style.dp(8), style.dp(12), style.dp(10))
+            setPadding(style.dp(12), style.dp(8), style.dp(12), style.dp(8))
         }
-        view.background = style.panelBackground()
+        view.background = style.gamePanelBackground()
         addHeader(card)
         if (page == Page.MUSIC) {
             val center = music()
             val contentHeight = minOf(style.dp(292),
-                (displayHeight - style.touchSize - screenMargin * 2 - card.paddingTop - card.paddingBottom).coerceAtLeast(1))
+                (displayHeight - headerHeight - screenMargin * 2 - card.paddingTop - card.paddingBottom).coerceAtLeast(1))
             (center.view.parent as? LinearLayout)?.removeView(center.view)
             card.addView(center.view, LinearLayout.LayoutParams(-1, contentHeight))
             center.show(duringPlayback = false)
@@ -260,7 +309,7 @@ internal class GamePlayerPanel(
             Page.CONFIRM -> addConfirmation(body)
             else -> addPlayer(body)
         }
-        val maxHeight = (displayHeight - screenMargin * 2 - card.paddingTop - card.paddingBottom - style.touchSize)
+        val maxHeight = (displayHeight - screenMargin * 2 - card.paddingTop - card.paddingBottom - headerHeight)
             .coerceAtLeast(0)
         val scroll = object : ScrollView(context) {
             override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
@@ -279,35 +328,63 @@ internal class GamePlayerPanel(
 
     private fun addHeader(card: LinearLayout) {
         val header = LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL }
+        val handle = ImageView(context).apply {
+            setImageDrawable(style.gameIcon(GameOverlayIcon.DRAG, 18, style.secondaryForeground))
+            contentDescription = label(R.string.overlay_drag_handle)
+            scaleType = ImageView.ScaleType.CENTER
+        }
+        header.addView(handle, LinearLayout.LayoutParams(style.touchSize, headerHeight))
+        drag(handle, null)
         val heading = style.text(when (page) {
             Page.MUSIC -> label(R.string.game_music_center)
             Page.SYNC -> label(R.string.overlay_sync)
             Page.CONFIRM -> label(R.string.overlay_confirm)
             else -> workspace.name.ifBlank { label(R.string.overlay_none) }
-        }, 16f, strong = true).apply {
+        }, 17f, strong = true).apply {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(style.dp(3), 0, style.dp(8), 0)
             maxLines = 2
             ellipsize = TextUtils.TruncateAt.END
         }
-        header.addView(heading, LinearLayout.LayoutParams(0, style.touchSize, 1f))
-        drag(heading, null)
-        header.addView(style.button(if (page == Page.MUSIC) "‹" else "−", capsule = true, size = 20f) {
+        header.addView(heading, LinearLayout.LayoutParams(0, headerHeight, 1f))
+        val navigatingMusic = page == Page.MUSIC
+        header.addView(style.gameIconButton(
+            if (navigatingMusic) GameOverlayIcon.BACK else GameOverlayIcon.CHEVRON_DOWN,
+            label(if (navigatingMusic) R.string.action_back else R.string.overlay_minimize), quiet = true,
+        ) {
             open(if (page == Page.MUSIC) Page.PLAYER else Page.BUBBLE)
-        }.apply {
-            contentDescription = label(if (page == Page.MUSIC) R.string.action_back else R.string.overlay_minimize)
-        }, LinearLayout.LayoutParams(style.touchSize, style.touchSize))
-        header.addView(style.button("×", capsule = true, size = 20f) {
+        }, LinearLayout.LayoutParams(style.touchSize, style.touchSize).apply { marginStart = style.dp(4) })
+        header.addView(style.gameIconButton(GameOverlayIcon.CLOSE, label(R.string.overlay_close), quiet = true) {
             dispose()
             onClose()
-        }.apply {
-            contentDescription = label(R.string.overlay_close)
-        }, LinearLayout.LayoutParams(style.touchSize, style.touchSize).apply { marginStart = style.dp(4) })
+        }, LinearLayout.LayoutParams(style.touchSize, style.touchSize).apply { marginStart = style.dp(8) })
         card.addView(header)
     }
 
     private fun addPlayer(body: LinearLayout) {
-        addPlaybackStatus(body)
+        if (!compactHeight) addPlaybackStatus(body)
+        val canStart = allowed() && workspace.report != null && layout() != null
+        val canStop = currentPlaybackControls().canStop
+        addRow(body) {
+            start = control(label(R.string.overlay_start), primary = true, icon = GameOverlayIcon.PLAY,
+                enabled = canStart) { beginFromLoadedTrack() }
+            stop = control(label(R.string.overlay_stop), stopAction = true,
+                icon = GameOverlayIcon.STOP, enabled = canStop) { PlaybackPreparation.stopPlayback() }
+        }
+        localError?.let { error ->
+            body.addView(style.text(error).apply {
+                setTextColor(style.error)
+                accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+            })
+        }
+        addRow(body) {
+            control(label(R.string.game_music_center), enabled = allowed()) { open(Page.MUSIC) }
+            control(label(R.string.overlay_sync_action), enabled = allowed()) { openSync(start = false) }
+        }
+        addQuickOptions(body)
+        if (layout() == null) body.addView(style.text(label(R.string.overlay_needs_layout)))
+        if (compactHeight) addPlaybackStatus(body)
+        addRule(body)
         addRow(body) {
             PlaybackRange.entries.forEach { value ->
                 val name = when (value) {
@@ -315,50 +392,87 @@ internal class GamePlayerPanel(
                     PlaybackRange.FIRST_16 -> R.string.overlay_16_notes
                     PlaybackRange.ALL -> R.string.overlay_full
                 }
-                control(label(name), workspace.range == value, enabled = allowed()) {
+                control(label(name), workspace.range == value, enabled = allowed(), quiet = true) {
                     model.changePlan { range = value }
                     render()
                 }
             }
+        }
+        addRow(body) {
             listOf(1.0, 2.0).forEach { value ->
-                control(label(R.string.overlay_speed, value.toInt()), workspace.speed == value, enabled = allowed()) {
+                control(label(R.string.overlay_speed, value.toInt()), workspace.speed == value, enabled = allowed(), quiet = true) {
                     model.changePlan { speed = value }
                     render()
                 }
             }
         }
         addRow(body) {
-            control(label(R.string.player_skip_semitone), workspace.skipSemitone, enabled = allowed()) {
-                model.setSkipSemitone(!workspace.skipSemitone)
-                render()
-            }
-        }
-        localError?.let { body.addView(style.text(label(R.string.overlay_failure_detail, it))) }
-        if (layout() == null) body.addView(style.text(label(R.string.overlay_needs_layout)))
-        body.addView(View(context).apply { setBackgroundColor(style.divider) },
-            LinearLayout.LayoutParams(-1, style.dp(1)).apply { topMargin = style.dp(6) })
-        addRow(body) {
-            control(label(R.string.game_music_center), enabled = allowed(), weight = 1.4f) { open(Page.MUSIC) }
-            control(label(R.string.overlay_sync_action), enabled = allowed()) { openSync(start = false) }
-            start = control(label(R.string.overlay_start), primary = allowed(),
-                enabled = allowed() && workspace.report != null && layout() != null,
-            ) { beginFromLoadedTrack() }
-            val canStop = currentPlaybackControls().canStop
-            stop = control(label(R.string.overlay_stop), primary = canStop, stopAction = true, enabled = canStop) {
-                PlaybackPreparation.stopPlayback()
-            }
-        }
-        addRow(body) {
-            control("‹", enabled = allowed() && adjacentSong(-1) != null) {
+            iconControl(GameOverlayIcon.BACK, R.string.game_music_previous, enabled = allowed() && adjacentSong(-1) != null) {
                 adjacentSong(-1)?.let { selectTrack(it) }
-            }.contentDescription = label(R.string.game_music_previous)
-            control("›", enabled = allowed() && adjacentSong(1) != null) {
+            }
+            iconControl(GameOverlayIcon.NEXT, R.string.game_music_next, enabled = allowed() && adjacentSong(1) != null) {
                 adjacentSong(1)?.let { selectTrack(it) }
-            }.contentDescription = label(R.string.game_music_next)
-            control("−", action = { changeVolume(-1) }).contentDescription = label(R.string.game_music_volume_down)
-            control("+", action = { changeVolume(1) }).contentDescription = label(R.string.game_music_volume_up)
+            }
         }
-        volumeValue = style.text(volumeLabel()).also { body.addView(it) }
+    }
+
+    private fun addQuickOptions(body: LinearLayout) {
+        val usable = minOf(preferredWidth, displayWidth - screenMargin * 2) - style.dp(24)
+        val twoColumns = usable >= style.touchSize * 5 + style.dp(12)
+        val options = LinearLayout(context).apply {
+            orientation = if (twoColumns) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_VERTICAL
+            isBaselineAligned = false
+            setPadding(0, style.dp(4), 0, style.dp(4))
+        }
+        val volume = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+        val volumeLabel = style.text("", 13f, strong = true).apply {
+            setPadding(style.dp(4), 0, 0, 0)
+            fontFeatureSettings = "'tnum'"
+        }
+        if (twoColumns) volume.addView(volumeLabel)
+        addRow(volume) {
+            if (!twoColumns) addLabel(volumeLabel)
+            val lower = iconControl(GameOverlayIcon.VOL_DOWN, R.string.game_music_volume_down) { mediaVolume.change(-1) }
+            val raise = iconControl(GameOverlayIcon.VOL_UP, R.string.game_music_volume_up) { mediaVolume.change(1) }
+            mediaVolume.bind(volumeLabel, lower, raise)
+        }
+        options.addView(createSemitoneSwitch(), if (twoColumns) LinearLayout.LayoutParams(0, -2, 1f)
+            else LinearLayout.LayoutParams(-1, -2))
+        options.addView(volume, if (twoColumns) LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = style.dp(8) }
+            else LinearLayout.LayoutParams(-1, -2))
+        body.addView(options, LinearLayout.LayoutParams(-1, -2))
+    }
+
+    private fun addRule(body: LinearLayout) {
+        body.addView(View(context).apply { setBackgroundColor(style.divider) },
+            LinearLayout.LayoutParams(-1, 1).apply {
+                topMargin = style.dp(6)
+                bottomMargin = style.dp(2)
+            })
+    }
+
+    private fun createSemitoneSwitch(): Switch {
+        val states = arrayOf(intArrayOf(-android.R.attr.state_enabled), intArrayOf(android.R.attr.state_checked), intArrayOf())
+        val toggle = Switch(context).apply {
+            text = label(R.string.player_skip_semitone)
+            textSize = style.sp(14f)
+            maxLines = 2
+            setTextColor(ColorStateList(arrayOf(states[0], states[2]), intArrayOf(style.secondaryForeground, style.foreground)))
+            trackTintList = ColorStateList(states, intArrayOf(style.track, style.accent, style.track))
+            thumbTintList = ColorStateList(states, intArrayOf(style.secondaryForeground, style.accentForeground, style.foreground))
+            minimumHeight = style.touchSize
+            switchMinWidth = style.dp(44)
+            switchPadding = style.dp(8)
+            setPadding(style.dp(3), 0, style.dp(4), 0)
+            isEnabled = allowed()
+            isChecked = workspace.skipSemitone
+            setOnCheckedChangeListener { _, checked ->
+                if (checked != workspace.skipSemitone) model.setSkipSemitone(checked)
+            }
+        }
+        semitoneSwitch = toggle
+        return toggle
     }
 
     private fun addPlaybackStatus(body: LinearLayout) {
@@ -368,7 +482,9 @@ internal class GamePlayerPanel(
         }
         note = style.text("", 14f, strong = true).apply {
             fontFeatureSettings = "'tnum'"
-        }.also { stateLine.addView(it, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = style.dp(8) }) }
+            maxLines = 2
+            ellipsize = TextUtils.TruncateAt.END
+        }.also { stateLine.addView(it, LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = style.dp(8) }) }
         status = style.text("", 12f).apply {
             gravity = Gravity.END
             maxLines = 3
@@ -381,6 +497,11 @@ internal class GamePlayerPanel(
             progressBackgroundTintList = ColorStateList.valueOf(style.track)
             contentDescription = label(R.string.overlay_progress)
         }.also { body.addView(it, LinearLayout.LayoutParams(-1, style.dp(8))) }
+        time = style.text("", 12f).apply {
+            fontFeatureSettings = "'tnum'"
+            gravity = Gravity.END
+            setPadding(style.dp(3), 0, style.dp(3), 0)
+        }.also { body.addView(it) }
     }
 
     private fun openSync(start: Boolean) {
@@ -427,29 +548,12 @@ internal class GamePlayerPanel(
     private fun beginFromLoadedTrack() {
         val unmapped = workspace.report?.compatibility?.unmappedCount ?: 0
         if (unmapped > 0) {
-            localError = label(R.string.game_music_unmapped, unmapped)
+            localError = label(R.string.overlay_unmapped_next, unmapped)
             render()
             return
         }
         if (PlaybackPreparation.runtimeState.value.syncStatus == SyncStatus.USER_CONFIRMED) preflight()
         else openSync(start = true)
-    }
-
-    private fun volumeManager() = context.getSystemService(AudioManager::class.java)
-
-    fun volumeLabel(): String {
-        val audio = volumeManager()
-        val percent = if (audio == null) 0 else runCatching {
-            audio.getStreamVolume(AudioManager.STREAM_MUSIC) * 100 /
-                audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
-        }.getOrDefault(0)
-        return label(R.string.game_music_volume_percent, percent)
-    }
-
-    fun changeVolume(step: Int) {
-        val direction = if (step > 0) AudioManager.ADJUST_RAISE else AudioManager.ADJUST_LOWER
-        runCatching { volumeManager()?.adjustStreamVolume(AudioManager.STREAM_MUSIC, direction, 0) }
-        volumeValue?.text = volumeLabel()
     }
 
     private fun addSync(body: LinearLayout) {
@@ -536,16 +640,27 @@ internal class GamePlayerPanel(
             primary: Boolean = false,
             stopAction: Boolean = false,
             enabled: Boolean = true,
-            weight: Float = 1f,
+            icon: GameOverlayIcon? = null,
+            quiet: Boolean = false,
             action: () -> Unit,
         ): View {
-            val button = style.button(label, selected, primary, stop = stopAction, quiet = true, action = action).apply {
+            val button = style.button(label, selected, primary, stop = stopAction, quiet = quiet, icon = icon, action = action).apply {
                 isEnabled = enabled
             }
-            row.addView(button, LinearLayout.LayoutParams(0, -2, weight).apply {
+            row.addView(button, LinearLayout.LayoutParams(0, -2, 1f).apply {
                 if (row.childCount > 0) marginStart = style.dp(4)
             })
             return button
+        }
+
+        fun iconControl(icon: GameOverlayIcon, @StringRes name: Int, enabled: Boolean = true, action: () -> Unit): View {
+            val button = style.gameIconButton(icon, label(name), action = action).apply { isEnabled = enabled }
+            row.addView(button, LinearLayout.LayoutParams(style.touchSize, style.touchSize).apply { marginStart = style.dp(4) })
+            return button
+        }
+
+        fun addLabel(text: TextView) {
+            row.addView(text, LinearLayout.LayoutParams(0, -2, 1f))
         }
     }
 }

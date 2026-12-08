@@ -12,8 +12,8 @@ import androidx.compose.ui.unit.dp
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Add
 import top.yukonga.miuix.kmp.icon.symbol.ChevronBackward
+import top.yukonga.miuix.kmp.icon.symbol.ChevronForward
 import top.yukonga.miuix.kmp.icon.symbol.Close1
-import top.yukonga.miuix.kmp.icon.symbol.ExpandMore1
 import top.yukonga.miuix.kmp.icon.symbol.Filter
 import top.yukonga.miuix.kmp.icon.symbol.HomeScreen
 import top.yukonga.miuix.kmp.icon.symbol.Info
@@ -40,7 +40,7 @@ internal enum class ProductIcon(val symbol: VariableSymbol?) {
     Add(MiuixIcons.Symbol.Add),
     More(MiuixIcons.Symbol.More),
     Close(MiuixIcons.Symbol.Close1),
-    Down(MiuixIcons.Symbol.ExpandMore1),
+    Chevron(MiuixIcons.Symbol.ChevronForward),
     Stop(null),
     Pause(MiuixIcons.Symbol.Pause),
     Filter(MiuixIcons.Symbol.Filter),
