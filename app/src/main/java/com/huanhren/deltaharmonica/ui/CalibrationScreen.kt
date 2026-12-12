@@ -4,22 +4,32 @@ import android.app.Activity
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
 import com.huanhren.deltaharmonica.R
 import com.huanhren.deltaharmonica.model.*
 import com.huanhren.deltaharmonica.ui.theme.*
 import top.yukonga.miuix.kmp.basic.Text
 
 @Composable
-fun CalibrationScreen(state: AppUiState, activity: Activity, onSelect: (String) -> Unit,
-                      onMove: (String, NormalizedPoint) -> Unit, onReset: (LayoutOrientation?) -> Unit,
-                      onSave: (ScreenSize) -> Unit, onBack: () -> Unit) {
+fun CalibrationScreen(
+    state: AppUiState,
+    activity: Activity,
+    onSelect: (String) -> Unit,
+    onMove: (String, NormalizedPoint) -> Unit,
+    onNudge: (String, ScreenSize, Int, Int) -> Unit = { _, _, _, _ -> },
+    onReset: (LayoutOrientation?) -> Unit,
+    onSave: (ScreenSize) -> Unit,
+    onBack: () -> Unit,
+) {
     ImmersiveScreen(activity)
     var expanded by rememberSaveable { mutableStateOf(false) }
     var advanced by rememberSaveable { mutableStateOf(false) }
@@ -32,20 +42,32 @@ fun CalibrationScreen(state: AppUiState, activity: Activity, onSelect: (String) 
         if (compatible) {
             markers.forEach { target ->
                 key(target.id) {
-                    TargetMarker(target.copy(label = calibrationTargetLabel(target)), geometry, target.id == state.selectedId,
+                    TargetMarker(
+                        target.copy(label = calibrationTargetLabel(target)),
+                        geometry,
+                        target.id == state.selectedId,
                         onSelect = { onSelect(target.id) },
-                        onMove = if (state.saving) null else { point -> onMove(target.id, point) })
+                        onMove = if (state.saving) null else { point -> onMove(target.id, point) },
+                    )
                 }
             }
         }
         CalibrationCanvasPanel(
-            geometry, markers, stringResource(R.string.calibration_title), expanded,
+            geometry,
+            markers,
+            stringResource(R.string.calibration_title),
+            expanded,
             onExpandedChange = { expanded = it; if (!it) advanced = false },
-            onBack = onBack, backEnabled = !state.saving, tag = "calibration",
+            onBack = onBack,
+            backEnabled = !state.saving,
+            tag = "calibration",
         ) {
             if (!compatible && layout != null) {
-                val orientation = stringResource(if (layout.orientation == LayoutOrientation.LANDSCAPE)
-                    R.string.calibration_landscape else R.string.calibration_portrait)
+                val orientation = stringResource(
+                    if (layout.orientation == LayoutOrientation.LANDSCAPE)
+                        R.string.calibration_landscape
+                    else R.string.calibration_portrait,
+                )
                 SupportingText(stringResource(R.string.calibration_need_orientation, orientation), error = true)
                 if (geometry?.display?.supported == true) {
                     SecondaryAction(onClick = { resetOpen = true }, enabled = !state.saving) {
@@ -53,10 +75,15 @@ fun CalibrationScreen(state: AppUiState, activity: Activity, onSelect: (String) 
                     }
                 }
             }
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.small), verticalArrangement = Arrangement.spacedBy(Spacing.small)) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(Spacing.small),
+                verticalArrangement = Arrangement.spacedBy(Spacing.small),
+            ) {
                 PrimaryButton(
-                    stringResource(R.string.calibration_save), { geometry?.let { onSave(it.display.size) } },
-                    Modifier.testTag("calibration/save"), enabled = compatible && !state.saving && state.loadError == null,
+                    stringResource(R.string.calibration_save),
+                    { geometry?.let { onSave(it.display.size) } },
+                    Modifier.testTag("calibration/save"),
+                    enabled = compatible && !state.saving && state.loadError == null,
                 )
                 if (compatible) SecondaryAction(onClick = { resetOpen = true }, enabled = !state.saving) {
                     Text(stringResource(R.string.calibration_default))
@@ -68,30 +95,88 @@ fun CalibrationScreen(state: AppUiState, activity: Activity, onSelect: (String) 
                 error = state.loadError != null || state.message.startsWith("保存失败"),
             )
             if (markers.isNotEmpty()) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(Spacing.small),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    StudioBadge(stringResource(R.string.calibration_legend_notes), accent = true)
+                    StudioBadge(stringResource(R.string.calibration_legend_controls))
+                }
                 SupportingText(stringResource(R.string.calibration_align_markers, markers.size))
             }
             state.selected?.let { target ->
                 val label = calibrationTargetLabel(target)
                 SupportingText(stringResource(R.string.calibration_selected_target, label))
-                SecondaryAction(onClick = { advanced = !advanced }, modifier = Modifier.testTag("calibration/advanced")) {
+                SecondaryAction(
+                    onClick = { advanced = !advanced },
+                    modifier = Modifier.testTag("calibration/advanced"),
+                ) {
                     Text(stringResource(if (advanced) R.string.calibration_advanced_hide else R.string.calibration_advanced))
-                    ProductGlyph(ProductIcon.Chevron, StudioTheme.colorScheme.onSurface,
-                        Modifier.rotate(if (advanced) -90f else 90f))
+                    ProductGlyph(
+                        ProductIcon.Chevron,
+                        StudioTheme.colorScheme.onSurface,
+                        Modifier.rotate(if (advanced) -90f else 90f),
+                    )
                 }
                 if (advanced) {
                     SupportingText(stringResource(R.string.calibration_target_position, label, target.position.x, target.position.y))
                     if (compatible) {
-                        val point = Coordinates.toScreen(target.position, geometry.display.size)
+                        val displaySize = geometry.display.size
+                        val point = Coordinates.toScreen(target.position, displaySize)
                         SupportingText(stringResource(R.string.calibration_pixels, point.x, point.y))
+                        SectionTitle(stringResource(R.string.calibration_fine_nudge))
+                        CalibrationNudgeRow(
+                            axis = "X",
+                            enabled = !state.saving,
+                            describe = { delta -> stringResource(R.string.game_cal_nudge_x, delta) },
+                            onNudge = { dx -> onNudge(target.id, displaySize, dx, 0) },
+                        )
+                        CalibrationNudgeRow(
+                            axis = "Y",
+                            enabled = !state.saving,
+                            describe = { delta -> stringResource(R.string.game_cal_nudge_y, delta) },
+                            onNudge = { dy -> onNudge(target.id, displaySize, 0, dy) },
+                        )
                     }
                 }
             }
         }
-        if (resetOpen) ProductDialog(stringResource(R.string.calibration_restore_question), { resetOpen = false },
-            stringResource(R.string.calibration_restore_draft), {
+        if (resetOpen) ProductDialog(
+            stringResource(R.string.calibration_restore_question),
+            { resetOpen = false },
+            stringResource(R.string.calibration_restore_draft),
+            {
                 resetOpen = false
                 onReset(if (compatible) null else geometry?.display?.size?.orientation)
-            }) { SupportingText(stringResource(R.string.calibration_restore_detail)) }
+            },
+        ) { SupportingText(stringResource(R.string.calibration_restore_detail)) }
+    }
+}
+
+@Composable
+private fun CalibrationNudgeRow(
+    axis: String,
+    enabled: Boolean,
+    describe: @Composable (Int) -> String,
+    onNudge: (Int) -> Unit,
+) {
+    Row(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(Spacing.fine),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(axis, style = StudioTypography.labelLarge)
+        listOf(-10, -1, 1, 10).forEach { delta ->
+            val label = if (delta > 0) "+$delta" else "$delta"
+            val spoken = describe(delta)
+            SecondaryAction(
+                onClick = { onNudge(delta) },
+                enabled = enabled,
+                modifier = Modifier.weight(1f).semantics { contentDescription = spoken },
+            ) {
+                Text(label, style = StudioTypography.value)
+            }
+        }
     }
 }
 

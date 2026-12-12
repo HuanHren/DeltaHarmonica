@@ -192,16 +192,13 @@ fun AppNavigation(model: AppViewModel, activity: Activity) {
     val animate = !appearance.reducedEffects && ValueAnimator.areAnimatorsEnabled()
     val settingsDirection = if (LocalLayoutDirection.current == LayoutDirection.Rtl) -1 else 1
     val floating = appearance.navigationStyle == NavigationStyle.FLOATING
-    val navLabelSpace = if (appearance.showLabels) 14.dp * density.fontScale else 0.dp
+    val navLabelSpace = if (appearance.showLabels) 16.dp * density.fontScale.coerceAtLeast(1f) else 0.dp
     val barHeight = Spacing.touchTarget + navLabelSpace
     val canvas = StudioTheme.colorScheme.background
     val captureNavigation = floating && materialReady && showNavigation &&
         (capsuleTransition.currentState || capsuleTransition.targetState)
     val backdrop = if (captureNavigation && (effects.blur || effects.glass)) {
-        rememberLayerBackdrop {
-            drawRect(canvas)
-            drawContent()
-        }
+        rememberLayerBackdrop(backgroundColor = canvas)
     } else null
     fun AnimatedContentTransitionScope<NavBackStackEntry>.transfersPlayer(): Boolean =
         initialState.destination.route == StudioTab.PLAYER.route || targetState.destination.route == StudioTab.PLAYER.route
@@ -271,8 +268,10 @@ fun AppNavigation(model: AppViewModel, activity: Activity) {
                             composable(StudioTab.HOME.route) {
                                 HomeScreen(state, model, onCalibrate = ::calibrate,
                                     onLibrary = { tab(StudioTab.LIBRARY) }, onPlayer = { tab(StudioTab.PLAYER) },
-                                    onSettings = ::openSettingsFromSource, onImport = { nav.navigate("import") },
-                                    onOverlay = { activity.openOverlay(CalibrationOverlayService.ACTION_SHOW_PLAYER) }, onMenu = { quickMenu = true })
+                                    onSettings = ::openSettingsFromSource, onImport = { nav.navigate("import") { launchSingleTop = true } },
+                                    onOverlay = { activity.openOverlay(CalibrationOverlayService.ACTION_SHOW_PLAYER) },
+                                    onOnline = { nav.navigate("online-library") { launchSingleTop = true } },
+                                    onMenu = { quickMenu = true })
                             }
                             composable(StudioTab.LIBRARY.route) { libraryEntry ->
                                 CompositionLocalProvider(LocalCoverTransition provides
@@ -333,8 +332,8 @@ fun AppNavigation(model: AppViewModel, activity: Activity) {
                             }
                             composable("calibration") {
                                 UnscaledCanvas {
-                                    CalibrationScreen(state, activity, model::select, model::move, model::reset, model::save,
-                                        onBack = { nav.popBackStack() })
+                                    CalibrationScreen(state, activity, model::select, model::move, model::nudge,
+                                        model::reset, model::save, onBack = { nav.popBackStack() })
                                 }
                             }
                             composable(StudioTab.SETTINGS.route) { settingsEntry ->

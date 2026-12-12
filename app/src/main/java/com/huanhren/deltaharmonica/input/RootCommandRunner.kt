@@ -75,6 +75,6 @@ class SuCommandRunner(
 
 /** A process wrapper may wait for a locked or inherited pipe while tearing down its streams. */
 internal fun Process.requestTermination() {
-    Thread({ runCatching(::destroyForcibly) }, "DeltaRootProcessCleanup")
+    Thread({ val _ = runCatching(::destroyForcibly) }, "DeltaRootProcessCleanup")
         .apply { isDaemon = true; start() }
 }

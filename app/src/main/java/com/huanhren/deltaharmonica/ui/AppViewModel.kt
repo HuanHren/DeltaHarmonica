@@ -23,6 +23,9 @@ import com.huanhren.deltaharmonica.online.OnlineEntry
 import com.huanhren.deltaharmonica.online.OnlineLibraryRepository
 import com.huanhren.deltaharmonica.online.OnlineScore
 import com.huanhren.deltaharmonica.online.OnlineSongConverter
+import com.huanhren.deltaharmonica.overlay.MusicCenterPreferences
+import com.huanhren.deltaharmonica.overlay.OverlayGeometry
+import com.huanhren.deltaharmonica.overlay.toOnlineFavoriteEntry
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -82,6 +85,7 @@ class AppViewModel(
     val preferences: PlayerPreferences? = null,
     val rootUiAllowed: Boolean = true,
     val onlineLibrary: OnlineLibraryRepository,
+    val musicPreferences: MusicCenterPreferences? = null,
 ) : ViewModel() {
     val midiWorkspace = MidiWorkspace().apply {
         preferences?.let {
@@ -215,6 +219,25 @@ class AppViewModel(
 
     fun toggleLocalFavorite(id: String, onFinished: (String?) -> Unit) = libraryAction(onFinished) {
         songs.toggleLocalFavorite(id)
+    }
+
+    fun isSongFavorite(item: SongLibraryItem, onlineFavorites: Map<String, OnlineEntry>): Boolean =
+        item.online?.remoteIds?.any(onlineFavorites::containsKey) ?: item.favorite
+
+    fun toggleSongFavorite(
+        item: SongLibraryItem,
+        prefs: MusicCenterPreferences? = musicPreferences,
+        onFinished: (String?) -> Unit = {},
+    ) {
+        val origin = item.online
+        if (origin == null) {
+            toggleLocalFavorite(item.id, onFinished)
+        } else if (prefs != null) {
+            prefs.toggleFavorite(item.toOnlineFavoriteEntry(origin), origin.remoteIds)
+            onFinished(null)
+        } else {
+            onFinished("无法保存收藏状态")
+        }
     }
 
     fun deleteSong(id: String, onFinished: (String?) -> Unit) = libraryAction(onFinished) {
@@ -372,7 +395,7 @@ class AppViewModel(
     }
 
     fun refreshBackends() {
-        val useRoot = rootUiAllowed && preferredBackend == "Root" &&
+        val useRoot = rootUiAllowed && rootBackend.supportsContinuousTouch && preferredBackend == "Root" &&
             (rootAuthorization.value.canAttemptUse || rootBackend.releaseUncertain)
         val active = if (useRoot) "Root" else "Accessibility"
         val backends = allBackends.map { backend -> backend.name to backend.status() }
@@ -417,7 +440,7 @@ class AppViewModel(
         mutableState.update { it.copy(checkingRoot = true) }
         viewModelScope.launch {
             try {
-                check()
+                val _ = check()
             } finally {
                 mutableState.update { it.copy(checkingRoot = false) }
                 refreshBackends()
@@ -493,6 +516,12 @@ class AppViewModel(
                 layout.copy(targets = layout.targets.map { if (it.id == id) it.copy(position = position) else it })
             }, selectedId = id, message = "未保存")
         }
+    }
+
+    fun nudge(id: String, screenSize: ScreenSize, dx: Int, dy: Int) {
+        if (state.value.saving) return
+        val target = state.value.draft?.targets?.firstOrNull { it.id == id } ?: return
+        move(id, OverlayGeometry.nudgeTarget(target.position, screenSize, dx, dy))
     }
 
     fun reset(orientation: LayoutOrientation? = null) {

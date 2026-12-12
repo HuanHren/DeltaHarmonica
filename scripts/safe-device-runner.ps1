@@ -20,8 +20,16 @@ if ($RootShortOnly -and ($RootContinuous -or $RootContinuousOnly -or $LiveOnline
 . (Join-Path $PSScriptRoot 'apk-provenance.ps1')
 . (Join-Path $PSScriptRoot 'safe-device-input.ps1')
 
-$adb = Join-Path $env:LOCALAPPDATA 'Android\Sdk\platform-tools\adb.exe'
-$adbDigest = 'B4A6B455702684652CCCF7B46258B29E653538904359A58FD4931CF3EF286B3F'
+$sdkRoot = Resolve-AndroidSdkRoot
+$adb = Join-Path $sdkRoot 'platform-tools\adb.exe'
+$approvedAdbDigests = @(
+    'BAE5CE98846B19CAA74A34900850CAA8B21D01976932B2AD83BAEB5DE5651AEE',
+    'B4A6B455702684652CCCF7B46258B29E653538904359A58FD4931CF3EF286B3F'
+)
+$adbDigest = (Get-FileHash -LiteralPath $adb -Algorithm SHA256).Hash
+if ($approvedAdbDigests -cnotcontains $adbDigest) {
+    throw "ADB binary digest is not in the pinned SDK allowlist: $adbDigest"
+}
 $adbPort = 5037
 $runner = 'com.huanhren.deltaharmonica.AccessibilityTestRunner'
 $hostPath = Join-Path $script:SafetyProjectRoot 'app/build/outputs/apk/instrumented/app-instrumented.apk'
@@ -65,15 +73,21 @@ function Write-DeviceEvidence([string]$Step, [string]$Detail) {
 function Invoke-PinnedAdb([string[]]$Arguments, [string]$Step, [switch]$PrivateOutput) {
     if ((Get-LocalAdbServer) -cne $server) { throw 'ADB Server identity changed before command' }
     Assert-AdbServerVersion
-    $output = @(& $adb -H 127.0.0.1 -P $adbPort @Arguments 2>&1 | ForEach-Object {
-        $line = [string]$_
-        if ($Step -ceq 'instrumentation') { Write-DeviceEvidence 'instrumentation-line' $line }
-        $line
-    })
-    $code = $LASTEXITCODE
+    $previousErrorAction = $ErrorActionPreference
+    try {
+        $ErrorActionPreference = 'Continue'
+        $output = @(& $adb -H 127.0.0.1 -P $adbPort @Arguments 2>&1 | ForEach-Object {
+            $line = [string]$_
+            if ($Step -ceq 'instrumentation') { Write-DeviceEvidence 'instrumentation-line' $line }
+            $line
+        })
+        $code = $LASTEXITCODE
+    } finally {
+        $ErrorActionPreference = $previousErrorAction
+    }
     $detail = if ($PrivateOutput) { 'redacted device inventory' } else { $output -join "`n" }
     Write-DeviceEvidence $Step "exit=$code `n$detail"
-    if ((Get-LocalAdbServer) -cne $server -or $code -ne 0) { throw "ADB command failed or server changed: $Step" }
+    if ((Get-LocalAdbServer) -cne $server -or $code -ne 0) { throw "ADB command failed or server changed: $Step ($detail)" }
     return $output
 }
 
@@ -113,7 +127,7 @@ try {
         foreach ($field in @('apkSha256','manifestSha256','certificateSha256','applicationId','targetPackage','runner')) {
             if ($identity.$field -cne $apk.expected.$field) { throw "Staged APK identity mismatch: $field" }
         }
-        $aapt = Join-Path $env:LOCALAPPDATA 'Android\Sdk\build-tools\35.0.0\aapt.exe'
+        $aapt = Join-Path $sdkRoot 'build-tools\35.0.0\aapt.exe'
         $tree = @(& $aapt dump xmltree $apk.path AndroidManifest.xml)
         if ($LASTEXITCODE -ne 0 -or ($tree -match '^\s+A: (split=|android:sharedUserId)')) {
             throw 'Split or shared UID APKs are forbidden'
@@ -146,7 +160,7 @@ try {
     Assert-InstallFile $client $adbDigest
     $version = @(& $adb version)
     if ($LASTEXITCODE -ne 0 -or $version[0] -cne 'Android Debug Bridge version 1.0.41' -or
-        $version[1] -cnotmatch '^Version 37\.0\.1-\d+$') { throw 'Unexpected client version' }
+        $version[1] -cnotmatch '^Version 37\.0\.(1|3)-\d+$') { throw 'Unexpected client version' }
     $server = Get-LocalAdbServer
     Write-DeviceEvidence 'adb-identity' "$adb $adbDigest listener=127.0.0.1:$adbPort process=$server client=$($version[1])"
     $inventory = @(Invoke-PinnedAdb @('devices','-l') 'devices' -PrivateOutput | Where-Object { $_ -and $_ -cne 'List of devices attached' })

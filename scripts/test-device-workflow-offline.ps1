@@ -3,7 +3,7 @@ $ErrorActionPreference='Stop'
 $entryRefused=$false
 try { & (Join-Path $PSScriptRoot 'test-device.ps1') -Serial 'FAKE123' } catch { $entryRefused=($_.Exception.Message -match 'device entry is disabled') }
 if (!$entryRefused) { throw 'Device entry must fail closed before any external command' }
-$aapt=Join-Path $env:LOCALAPPDATA 'Android\Sdk\build-tools\35.0.0\aapt.exe'
+$aapt=Join-Path (Resolve-AndroidSdkRoot) 'build-tools\35.0.0\aapt.exe'
 $app='app/build/outputs/apk/instrumented/app-instrumented.apk'
 $test='app/build/outputs/apk/androidTest/instrumented/app-instrumented-androidTest.apk'
 $am='app/build/outputs/apk/instrumented/output-metadata.json'

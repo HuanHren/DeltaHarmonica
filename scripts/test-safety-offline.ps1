@@ -26,7 +26,7 @@ ExpectFailure { Assert-SingleDeviceSerial @('FAKE123') 'OTHER' }
 ExpectSuccess { Assert-NoAdditionalApks @() }
 ExpectFailure { Assert-NoAdditionalApks @('com.huanhren.deltaharmonica') }
 ExpectFailure { Assert-NoAdditionalApks @('unknown.apk') }
-$aapt=Join-Path $env:LOCALAPPDATA 'Android\Sdk\build-tools\35.0.0\aapt.exe'
+$aapt=Join-Path (Resolve-AndroidSdkRoot) 'build-tools\35.0.0\aapt.exe'
 $app='app/build/outputs/apk/instrumented/app-instrumented.apk'
 $test='app/build/outputs/apk/androidTest/instrumented/app-instrumented-androidTest.apk'
 $am='app/build/outputs/apk/instrumented/output-metadata.json'

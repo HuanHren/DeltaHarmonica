@@ -608,6 +608,8 @@ internal fun backendLabel(name: String): String =
 internal fun backendSummary(name: String, status: BackendStatus): String {
     val locales = androidx.compose.ui.platform.LocalConfiguration.current.locales
     if (locales[0]?.language == "zh") return status.message
+    val translated = musicBackendStatus(status.message)
+    if (translated.isNotBlank() && translated != status.message) return translated
     return stringResource(when {
         status.available && name == "Root" -> R.string.engine_root_enabled
         status.available && name == "Accessibility" -> R.string.engine_accessibility_ready
@@ -627,7 +629,8 @@ private fun <T> StudioDropdown(items: List<T>, value: T, label: @Composable (T) 
     ArrowPreference(title = heading, summary = label(value), modifier = Modifier.settingsAnchor(entry).heightIn(min = Spacing.touchTarget),
         enabled = enabled, onClick = { picking = true })
     if (picking) ProductSheet(heading, { picking = false }) {
-        Column(Modifier.heightIn(max = 300.dp).verticalScroll(rememberScrollState()).selectableGroup()) {
+        val maxListHeight = (rememberViewportHeightDp() * 0.56f).coerceIn(160.dp, 320.dp)
+        Column(Modifier.heightIn(max = maxListHeight).verticalScroll(rememberScrollState()).selectableGroup()) {
             items.forEachIndexed { index, item ->
                 val preview: (@Composable () -> Unit)? = if (leading == null) null else { { leading(item) } }
                 ArrowPreference(title = label(item), modifier = Modifier.testTag("${entry.anchor}/option/$index").semantics {

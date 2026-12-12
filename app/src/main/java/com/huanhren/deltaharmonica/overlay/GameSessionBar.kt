@@ -26,8 +26,8 @@ internal class GameSessionBar(
 ) {
     val compactWidth = (if (onToggleMusic != null) 4 else 3) * style.touchSize
     val compactHeight = style.touchSize
-    val expandedWidth = maxOf(compactWidth, style.dp(264))
-    val expandedHeight = style.touchSize + style.dp((76 * style.context.resources.configuration.fontScale.coerceAtLeast(1f)).toInt())
+    val expandedWidth = maxOf(compactWidth, style.dp(272))
+    val expandedHeight = style.touchSize + style.dp((84 * style.context.resources.configuration.fontScale.coerceAtLeast(1f)).toInt())
 
     val view = LinearLayout(style.context).apply {
         orientation = LinearLayout.VERTICAL
@@ -73,9 +73,10 @@ internal class GameSessionBar(
             ellipsize = TextUtils.TruncateAt.END
         }
         info.addView(heading)
-        info.addView(status)
-        info.addView(timeline, LinearLayout.LayoutParams(-1, style.dp(8)))
-        view.addView(info, LinearLayout.LayoutParams(-1, expandedHeight - compactHeight))
+        info.addView(status, LinearLayout.LayoutParams(-1, -2).apply { topMargin = style.dp(2) })
+        info.addView(timeline, LinearLayout.LayoutParams(-1, style.dp(8)).apply { topMargin = style.dp(4) })
+        info.minimumHeight = expandedHeight - compactHeight
+        view.addView(info, LinearLayout.LayoutParams(-1, -2))
         setExpanded(false)
     }
 

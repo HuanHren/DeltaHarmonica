@@ -3,6 +3,12 @@ $script:IsolatedAppId = 'com.huanhren.deltaharmonica.instrumented'
 $script:IsolatedTestId = 'com.huanhren.deltaharmonica.instrumented.test'
 $script:SafetyProjectRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
 
+function Resolve-AndroidSdkRoot {
+    if ($env:ANDROID_HOME -and (Test-Path -LiteralPath $env:ANDROID_HOME -PathType Container)) { return $env:ANDROID_HOME }
+    if ($env:ANDROID_SDK_ROOT -and (Test-Path -LiteralPath $env:ANDROID_SDK_ROOT -PathType Container)) { return $env:ANDROID_SDK_ROOT }
+    return (Join-Path $env:LOCALAPPDATA 'Android\Sdk')
+}
+
 function Assert-SingleDeviceSerial {
     param([string[]]$Serials, [AllowEmptyString()][string]$EnvironmentSerial)
     if ($null -eq $Serials -or $Serials.Count -ne 1 -or $Serials[0] -cnotmatch '^[A-Za-z0-9._:-]+$') { throw 'Exactly one explicit device serial is required' }

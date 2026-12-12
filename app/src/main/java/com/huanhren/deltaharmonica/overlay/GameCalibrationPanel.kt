@@ -88,6 +88,10 @@ internal class GameCalibrationPanel(
     val screenMargin get() = style.dp(8)
     val minimumWidth get() = style.touchSize * 4
     val minimumHeight get() = style.touchSize * 2 + style.dp(19)
+    private val controlRowHeight get() = maxOf(
+        style.touchSize,
+        style.dp((44 * context.resources.configuration.fontScale.coerceAtLeast(1f)).roundToInt()),
+    )
 
     init { render() }
 
@@ -151,7 +155,7 @@ internal class GameCalibrationPanel(
             val title = style.text(text(R.string.game_cal_title), 17f, strong = true).oneLine().apply {
                 gravity = Gravity.CENTER_VERTICAL
             }
-            header.addView(title, LinearLayout.LayoutParams(0, style.touchSize, 1f))
+            header.addView(title, LinearLayout.LayoutParams(0, controlRowHeight, 1f))
             drag(title, null)
             addButton(header, "⋯", width = style.touchSize, selected = more, size = 20f, description = text(R.string.game_cal_more)) {
                 more = !more
@@ -242,6 +246,18 @@ internal class GameCalibrationPanel(
             bind { state -> visibility = if (state.compatible && state.display != null && state.selected != null) View.VISIBLE else View.GONE }
         }, sectionParams())
         val available: (State) -> Boolean = { !it.busy && it.compatible && it.selected != null }
+        body.addView(row().apply {
+            listOf(-10, -1, 1, 10).forEach { dx ->
+                val prefix = if (dx > 0) "X +$dx" else "X $dx"
+                addButton(this, prefix, enabled = available, description = text(R.string.game_cal_nudge_x, dx)) { actions.nudge(dx, 0) }
+            }
+        }, sectionParams())
+        body.addView(row().apply {
+            listOf(-10, -1, 1, 10).forEach { dy ->
+                val prefix = if (dy > 0) "Y +$dy" else "Y $dy"
+                addButton(this, prefix, enabled = available, description = text(R.string.game_cal_nudge_y, dy)) { actions.nudge(0, dy) }
+            }
+        }, sectionParams())
         body.addView(row().apply {
             addButton(this, "X −250", enabled = available, description = text(R.string.game_cal_nudge_x, -250)) { actions.nudge(-250, 0) }
             addButton(this, "X +250", enabled = available, description = text(R.string.game_cal_nudge_x, 250)) { actions.nudge(250, 0) }
@@ -353,7 +369,7 @@ internal class GameCalibrationPanel(
             scaleType = ImageView.ScaleType.CENTER
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         }, FrameLayout.LayoutParams(style.dp(30), -1, Gravity.END))
-        body.addView(field, sectionParams(style.touchSize))
+        body.addView(field, sectionParams(controlRowHeight))
         bind { value ->
             val next = value.targets.map { it.id }
             val nextLabels = value.targets.map(::targetLabel)

@@ -35,7 +35,7 @@ internal class RootVolumeKeyMonitor private constructor(private val readers: Lis
                     ProcessBuilder("/system/bin/getevent", "-ql", device).redirectErrorStream(true).start()
                 }.getOrNull()?.let { process ->
                     val reader = Thread({
-                        runCatching {
+                        val _ = runCatching {
                             process.inputStream.bufferedReader().useLines { lines ->
                                 lines.forEach { if (volumeDown.containsMatchIn(it)) onPress() }
                             }

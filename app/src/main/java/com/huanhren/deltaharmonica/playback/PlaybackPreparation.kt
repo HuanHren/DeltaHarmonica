@@ -4,6 +4,8 @@ import com.huanhren.deltaharmonica.midi.PerformanceScript
 import com.huanhren.deltaharmonica.model.Region
 import com.huanhren.deltaharmonica.model.InstrumentRuntimeState
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
 data class PreparedPlayback(val script: PerformanceScript, val plan: PlaybackPlan, val region: Region,
     val semitone: Boolean, val start: Int, val count: Int, val speed: Double, val warningsConfirmed: Boolean,
@@ -45,6 +47,8 @@ object PlaybackPreparation {
     val progress = MutableStateFlow(PlaybackProgress())
     val runtimeState = MutableStateFlow(InstrumentRuntimeState())
     val actualTimings = mutableMapOf<Int, ActualTiming>()
+    private val mutableTimings = MutableStateFlow<Map<Int, ActualTiming>>(emptyMap())
+    val timingsFlow: StateFlow<Map<Int, ActualTiming>> = mutableTimings.asStateFlow()
 
     internal fun beginSession(songId: String? = null, cancelStart: () -> Unit): Session? {
         if (session != null) return null
@@ -89,11 +93,13 @@ object PlaybackPreparation {
         return true
     }
 
+    @Synchronized
     internal fun recordTiming(index: Int, timing: ActualTiming) {
         if (actualTimings.size >= 1_024 && index !in actualTimings) {
             actualTimings.remove(actualTimings.keys.first())
         }
         actualTimings[index] = timing
+        mutableTimings.value = actualTimings.toMap()
     }
 
     /** Record from acknowledged input progress, independent of the observers of [progress]. */
@@ -127,9 +133,11 @@ object PlaybackPreparation {
         return true
     }
     /** A different score or plan must never inherit another session's measurements. */
+    @Synchronized
     fun clearCompletedHistory() {
         check(activeRunner == null && cancelPendingStart == null) { "播放会话仍在执行" }
         actualTimings.clear()
+        mutableTimings.value = emptyMap()
         progress.value=PlaybackProgress()
     }
 }

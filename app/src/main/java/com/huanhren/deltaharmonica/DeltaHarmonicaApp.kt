@@ -23,6 +23,7 @@ import com.huanhren.deltaharmonica.input.ShizukuBackend
 import com.huanhren.deltaharmonica.input.SuCommandRunner
 import com.huanhren.deltaharmonica.input.displaySnapshot
 import com.huanhren.deltaharmonica.online.OnlineLibraryRepository
+import com.huanhren.deltaharmonica.overlay.MusicCenterPreferences
 
 import com.huanhren.deltaharmonica.ui.AppViewModel
 import com.huanhren.deltaharmonica.ui.PlayerPreferences
@@ -43,6 +44,7 @@ open class DeltaHarmonicaApp : Application() {
 
     open val rootUiAllowed = true
     val preferences by lazy { PlayerPreferences(this) }
+    val musicCenterPreferences by lazy { MusicCenterPreferences(this) }
     private val processScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     override fun onCreate() {
@@ -76,7 +78,7 @@ open class DeltaHarmonicaApp : Application() {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T =
                 AppViewModel(layouts, rootBackend, accessibilityBackend, backends, songs, contentResolver,
-                    preferences, rootUiAllowed, onlineLibrary) as T
+                    preferences, rootUiAllowed, onlineLibrary, musicCenterPreferences) as T
         })[AppViewModel::class]
     }
 

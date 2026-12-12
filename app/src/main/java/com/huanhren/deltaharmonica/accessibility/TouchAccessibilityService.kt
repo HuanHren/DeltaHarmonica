@@ -109,7 +109,7 @@ class TouchAccessibilityService : AccessibilityService() {
                     continuation.invokeOnCancellation { completion.tryFinish() }
                     fun finish(result: TapResult, callback: Boolean = false) {
                         if (completion.tryFinish() && continuation.isActive) {
-                            if (callback) runCatching { onCallback(System.nanoTime()/1_000_000) }
+                            if (callback) { val _ = runCatching { onCallback(System.nanoTime()/1_000_000) } }
                             continuation.resume(result)
                         }
                     }
@@ -132,7 +132,7 @@ class TouchAccessibilityService : AccessibilityService() {
                             finish(TapResult.Unavailable("游戏已失去前台焦点"))
                             return@suspendCancellableCoroutine
                         }
-                        runCatching { onDispatch(System.nanoTime()/1_000_000) }
+                        val _ = runCatching { onDispatch(System.nanoTime()/1_000_000) }
                         val accepted = dispatchGesture(gesture, callback, null)
                         if (!accepted) finish(TapResult.Rejected)
                     } catch (_: SecurityException) {

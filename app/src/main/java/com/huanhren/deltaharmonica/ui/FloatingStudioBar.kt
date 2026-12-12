@@ -112,10 +112,14 @@ private fun StudioTabRow(tabs: List<StudioTab>, selected: StudioTab?, showLabels
         val slotWidth = maxWidth / tabs.size
         if (indicator >= 0) {
             Box(Modifier.offset(x = slotWidth * position).width(slotWidth).height(height),
-                contentAlignment = Alignment.TopCenter) {
-                val trackTop = if (showLabels) (height - 45.dp) / 2 else (height - 28.dp) / 2
-                Box(Modifier.padding(top = trackTop.coerceAtLeast(0.dp)).size(48.dp, 28.dp)
-                    .background(palette.primaryContainer, deck))
+                contentAlignment = Alignment.Center) {
+                val pillWidth = (slotWidth - 8.dp).coerceIn(44.dp, 88.dp)
+                val pillHeight = (height - 8.dp).coerceAtLeast(28.dp)
+                Box(Modifier.size(pillWidth, pillHeight)
+                    .background(palette.primaryContainer.copy(alpha = 0.88f), deck)) {
+                    Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 2.dp)
+                        .size(18.dp, 2.5.dp).background(palette.primary, ShapeTokens.pill))
+                }
             }
         }
         Row(Modifier.fillMaxWidth()) {

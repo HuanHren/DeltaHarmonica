@@ -6,18 +6,20 @@ import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.StringRes
-import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -51,7 +53,6 @@ import com.huanhren.deltaharmonica.overlay.CalibrationOverlayService
 import com.huanhren.deltaharmonica.overlay.OverlayGeometry
 import com.huanhren.deltaharmonica.playback.*
 import com.huanhren.deltaharmonica.ui.theme.*
-
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.*
@@ -61,18 +62,30 @@ import top.yukonga.miuix.kmp.theme.LocalContentColor
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
-fun PlayerScreen(activity: Activity, state: AppUiState, model: AppViewModel, onLibrary: () -> Unit,
-                 onCalibrate: () -> Unit, onOverlay: () -> Unit, onCollapse: () -> Unit = onLibrary,
-                 startRequested: Boolean = false, consumeStartRequest: () -> Boolean = { false },
-                 overlayGranted: Boolean = Settings.canDrawOverlays(activity),
-                 onInputSettings: () -> Unit = {},
-                 isCurrentEntry: () -> Boolean = { true }) {
+fun PlayerScreen(
+    activity: Activity,
+    state: AppUiState,
+    model: AppViewModel,
+    onLibrary: () -> Unit,
+    onCalibrate: () -> Unit,
+    onOverlay: () -> Unit,
+    onCollapse: () -> Unit = onLibrary,
+    startRequested: Boolean = false,
+    consumeStartRequest: () -> Boolean = { false },
+    overlayGranted: Boolean = Settings.canDrawOverlays(activity),
+    onInputSettings: () -> Unit = {},
+    isCurrentEntry: () -> Boolean = { true },
+) {
     val workspace = model.midiWorkspace
     val progress by rememberControlsProgress()
     val runtime by PlaybackPreparation.runtimeState.collectAsStateWithLifecycle()
     val importState by model.imports.state.collectAsStateWithLifecycle()
     val libraryBusy by model.libraryBusy.collectAsStateWithLifecycle()
-    val controls = playbackControls(progress, PlaybackPreparation.activeRunner != null, PlaybackPreparation.cancelPendingStart != null)
+    val controls = playbackControls(
+        progress,
+        PlaybackPreparation.activeRunner != null,
+        PlaybackPreparation.cancelPendingStart != null,
+    )
     val editable = controls.canStart && !importState.active && !libraryBusy
     val backendUnavailable = model.rootUiAllowed && state.playbackInputUnavailable()
     val canPrepare = editable && model.rootUiAllowed && !state.loading && !backendUnavailable
@@ -91,6 +104,17 @@ fun PlayerScreen(activity: Activity, state: AppUiState, model: AppViewModel, onL
     var exportFailure by rememberSaveable(workspace.songId) { mutableStateOf<String?>(null) }
     val layout = state.saved
     val scope = rememberCoroutineScope()
+
+    // Keep MidiWorkspace dialog guards synchronized so background track switches cannot race active dialogs.
+    DisposableEffect(workspace, syncOpen, confirmOpen) {
+        workspace.stateDialog = syncOpen
+        workspace.confirmPlayback = confirmOpen
+        onDispose {
+            workspace.stateDialog = false
+            workspace.confirmPlayback = false
+        }
+    }
+
     val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
         if (uri != null && script != null) scope.launch {
             exporting = true
@@ -145,19 +169,26 @@ fun PlayerScreen(activity: Activity, state: AppUiState, model: AppViewModel, onL
     val colors = StudioTheme.colorScheme
     val title = currentSongTitle(model)
     val id = workspace.songId ?: workspace.name
-    val readyHint = playerReadyHint(state, model.rootUiAllowed, overlayGranted, runtime.syncStatus == SyncStatus.USER_CONFIRMED)
+    val synced = runtime.syncStatus == SyncStatus.USER_CONFIRMED
+    val readyHint = playerReadyHint(state, model.rootUiAllowed, overlayGranted, synced)
     val playerTint = if (script == null) colors.background else lerp(
-        colors.background, coverAmbient(id), if (colors.background.luminance() < .2f) .10f else .05f,
+        colors.background, coverAmbient(id), if (colors.background.luminance() < .2f) .14f else .07f,
     )
     Box(
         Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(playerTint, colors.background, colors.background))),
     ) {
         if (script != null && LocalCoverTransition.current?.destinationOrigin == "mini") {
-            Box(Modifier.coverTransition(id, "player", "container").matchParentSize()
-                .background(colors.surface.copy(alpha = .18f), RoundedCornerShape(12.dp)))
+            Box(
+                Modifier.coverTransition(id, "player", "container").matchParentSize()
+                    .background(colors.surface.copy(alpha = .18f), RoundedCornerShape(12.dp)),
+            )
         }
+        val modalOverlayOpen = details && script != null ||
+            syncOpen ||
+            (confirmOpen && progress.phase == PlaybackStatus.CONFIRMING && workspace.dryRun != null)
         Scaffold(
-            modifier = Modifier.fillMaxSize().padding(LocalStudioGutters.current),
+            modifier = Modifier.fillMaxSize().padding(LocalStudioGutters.current)
+                .then(if (modalOverlayOpen) Modifier.clearAndSetSemantics {} else Modifier),
             containerColor = Color.Transparent,
             contentWindowInsets = WindowInsets(0, 0, 0, 0),
             topBar = {
@@ -165,7 +196,7 @@ fun PlayerScreen(activity: Activity, state: AppUiState, model: AppViewModel, onL
                     CompositionLocalProvider(LocalDensity provides minimumToolbarDensity(TopAppBarDefaults.SmallTopAppBarCenterHeight)) {
                         SmallTopAppBar(
                             title = stringResource(R.string.nav_player),
-                            modifier = Modifier.widthIn(max = 900.dp).fillMaxWidth(),
+                            modifier = Modifier.widthIn(max = 940.dp).fillMaxWidth(),
                             color = Color.Transparent,
                             navigationIcon = {
                                 MusicIconButton(
@@ -192,71 +223,162 @@ fun PlayerScreen(activity: Activity, state: AppUiState, model: AppViewModel, onL
                 val viewportWidth = maxWidth
                 val viewportHeight = maxHeight
                 Column(
-                    Modifier.widthIn(max = 900.dp).fillMaxWidth().verticalScroll(rememberScrollState())
+                    Modifier.widthIn(max = 940.dp).fillMaxWidth().verticalScroll(rememberScrollState())
                         .padding(horizontal = Spacing.page)
                         .padding(top = Spacing.fine, bottom = Spacing.section),
                     verticalArrangement = Arrangement.spacedBy(Spacing.item),
                 ) {
                     if (script == null) {
-                        MusicArtwork("DeltaHarmonica", Modifier.size(88.dp), 12.dp)
-                        Text(stringResource(R.string.player_pick), style = StudioTypography.headlineMedium)
-                        SupportingText(stringResource(R.string.player_pick_detail))
-                        PrimaryButton(stringResource(R.string.player_open_library), onLibrary)
+                        ProductCard {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(Spacing.item),
+                            ) {
+                                MusicArtwork("DeltaHarmonica", Modifier.size(80.dp), 14.dp)
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.fine)) {
+                                    Text(stringResource(R.string.player_pick), style = StudioTypography.headlineMedium)
+                                    SupportingText(stringResource(R.string.player_pick_detail))
+                                }
+                            }
+                            PrimaryButton(stringResource(R.string.player_open_library), onLibrary)
+                        }
                     } else {
                         val wide = viewportWidth >= 580.dp
                         val largeText = LocalDensity.current.fontScale > 1.18f
-                        val columnWidth = (viewportWidth * .32f).coerceIn(174.dp, 272.dp)
+                        val columnWidth = (viewportWidth * .33f).coerceIn(184.dp, 276.dp)
                         val coverSize = if (wide) {
-                            (viewportHeight * .55f).coerceAtLeast(72.dp).coerceAtMost(columnWidth)
+                            (viewportHeight * if (largeText) .42f else .52f).coerceAtLeast(80.dp).coerceAtMost(columnWidth)
                         } else {
-                            ((viewportWidth - Spacing.page * 2) * .76f)
-                                .coerceAtMost((viewportHeight * if (largeText) .32f else .43f).coerceAtLeast(84.dp))
-                                .coerceIn(72.dp, 310.dp)
+                            ((viewportWidth - Spacing.page * 2) * .72f)
+                                .coerceAtMost((viewportHeight * if (largeText) .28f else .38f).coerceAtLeast(88.dp))
+                                .coerceIn(80.dp, 288.dp)
                         }
                         val plannedCount = workspace.range.count(script.events.size)
                         val plannedMs = workspace.plannedPlaybackDuration()
+                        val noteBadge = pluralStringResource(R.plurals.music_note_count, script.events.size, script.events.size)
+
                         val heading: @Composable () -> Unit = {
-                            PlayerHeading(title, id, sessionStatus(progress, readyHint), progress.phase == PlaybackStatus.FAILED)
+                            PlayerHeading(
+                                title = title,
+                                id = id,
+                                format = workspace.sourceFormat,
+                                noteBadge = noteBadge,
+                                status = sessionStatus(progress, readyHint),
+                                failed = progress.phase == PlaybackStatus.FAILED,
+                            )
+                        }
+                        val syncSummaryStrip: @Composable () -> Unit = {
+                            val syncText = if (synced) {
+                                stringResource(
+                                    R.string.player_sync_ready,
+                                    musicRegion(runtime.pitchRegion),
+                                    musicSemitone(runtime.semitoneEnabled),
+                                )
+                            } else {
+                                stringResource(R.string.player_sync_needed)
+                            }
+                            Row(
+                                Modifier.fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(colors.surface)
+                                    .border(1.dp, colors.outline.copy(alpha = 0.22f), RoundedCornerShape(12.dp))
+                                    .padding(horizontal = Spacing.item, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(Spacing.small),
+                            ) {
+                                StudioBadge(
+                                    backendLabel(state.selectedBackend),
+                                    accent = !backendUnavailable,
+                                    error = backendUnavailable,
+                                )
+                                Text(
+                                    syncText,
+                                    Modifier.weight(1f),
+                                    style = StudioTypography.bodySmall,
+                                    color = if (synced) colors.onSurface else colors.onSurfaceSecondary,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                TextAction(onClick = { openSync(false) }, enabled = editable) {
+                                    Text(stringResource(R.string.overlay_sync_action))
+                                }
+                            }
                         }
                         val transport: @Composable ColumnScope.() -> Unit = {
-                            NowPlayingTimeline(plannedCount, plannedMs)
-                            PlayerTransport(progress.phase, ::performMainAction, controls.canStop, canPrepare)
-                            PlayerPlanControls(model, editable)
-                            if (backendUnavailable && controls.canStart) {
-                                TextAction(onClick = onInputSettings) { Text(stringResource(R.string.settings_system)) }
+                            ProductCard {
+                                NowPlayingTimeline(plannedCount, plannedMs)
+                                PlayerTransport(progress.phase, ::performMainAction, controls.canStop, canPrepare)
+                                PlayerPlanControls(model, editable)
+                                if (backendUnavailable && controls.canStart) {
+                                    TextAction(onClick = onInputSettings) { Text(stringResource(R.string.settings_system)) }
+                                }
                             }
                         }
                         val quickOptions: @Composable () -> Unit = {
-                            SwitchPreference(
-                                workspace.skipSemitone, model::setSkipSemitone, stringResource(R.string.player_skip_semitone),
-                                enabled = editable,
-                                modifier = Modifier.heightIn(min = Spacing.touchTarget).testTag("player/skip-semitone"),
-                                insideMargin = PaddingValues(vertical = Spacing.fine),
-                            )
-                            PlayerMediaVolume()
-                        }
-                        if (wide) {
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Spacing.section)) {
-                                Column(Modifier.width(columnWidth), verticalArrangement = Arrangement.spacedBy(Spacing.fine)) {
-                                    MusicArtwork(id, Modifier.size(coverSize), 12.dp, "player")
-                                    quickOptions()
+                            ProductCard {
+                                SwitchPreference(
+                                    workspace.skipSemitone,
+                                    model::setSkipSemitone,
+                                    stringResource(R.string.player_skip_semitone),
+                                    summary = if (largeText && wide) null else stringResource(R.string.player_skip_semitone_summary),
+                                    enabled = editable,
+                                    modifier = Modifier.heightIn(min = Spacing.touchTarget).testTag("player/skip-semitone"),
+                                    insideMargin = PaddingValues(vertical = Spacing.fine),
+                                )
+                                HorizontalDivider(thickness = 0.5.dp)
+                                PlayerMediaVolume(insideMargin = PaddingValues(vertical = Spacing.small))
+                                if (model.rootUiAllowed) {
+                                    HorizontalDivider(thickness = 0.5.dp)
+                                    ArrowPreference(
+                                        title = stringResource(R.string.player_open_game_controls),
+                                        insideMargin = PaddingValues(vertical = Spacing.small),
+                                        onClick = onOverlay,
+                                    )
                                 }
-                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.small)) {
+                            }
+                        }
+
+                        if (wide) {
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(Spacing.section),
+                                verticalAlignment = Alignment.Top,
+                            ) {
+                                Column(
+                                    Modifier.width(columnWidth),
+                                    verticalArrangement = Arrangement.spacedBy(Spacing.item),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                ) {
+                                    MusicArtwork(id, Modifier.size(coverSize), 16.dp, "player")
+                                    syncSummaryStrip()
+                                }
+                                Column(
+                                    Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(Spacing.item),
+                                ) {
                                     heading()
                                     transport()
+                                    quickOptions()
                                 }
                             }
                         } else {
-                            Column(Modifier.widthIn(max = 460.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Spacing.item)) {
+                            Column(
+                                Modifier.widthIn(max = 520.dp).fillMaxWidth().align(Alignment.CenterHorizontally),
+                                verticalArrangement = Arrangement.spacedBy(Spacing.item),
+                            ) {
+                                Row(
+                                    Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.Center,
+                                ) {
+                                    MusicArtwork(id, Modifier.size(coverSize), 16.dp, "player")
+                                }
                                 heading()
-                                MusicArtwork(id, Modifier.size(coverSize), 12.dp, "player")
+                                syncSummaryStrip()
                                 transport()
-                                Column(Modifier.fillMaxWidth()) { quickOptions() }
+                                quickOptions()
                             }
                         }
-                        if (model.rootUiAllowed) {
-                            TextAction(onClick = onOverlay) { Text(stringResource(R.string.player_open_game_controls)) }
-                        }
+
                         if (exportNotice == R.string.player_export_error) {
                             val reason = exportFailure?.let { musicDiagnostic(it) } ?: stringResource(R.string.music_unknown)
                             SupportingText(stringResource(R.string.player_export_error, reason), error = true)
@@ -278,39 +400,52 @@ fun PlayerScreen(activity: Activity, state: AppUiState, model: AppViewModel, onL
         }
     }
     if (details && script != null) ProductSheet(stringResource(R.string.player_more_details), { details = false }) {
-        val display = displaySnapshot(activity)
-        val layoutMessage = when {
-            layout?.referenceDisplay == null -> R.string.player_layout_missing
-            activity.isInMultiWindowMode -> R.string.player_layout_check_game
-            display.supported && OverlayGeometry.compatible(layout, display.size) -> R.string.player_layout_match
-            else -> R.string.player_layout_mismatch
-        }
-        SectionTitle(stringResource(R.string.player_details_status))
-        SupportingText(stringResource(layoutMessage))
-        SupportingText(stringResource(R.string.music_backend_status, backendLabel(state.selectedBackend),
-            musicBackendStatus(state.selectedBackendStatus?.message)))
-        SupportingText(stringResource(R.string.player_runtime, musicRegion(runtime.pitchRegion), musicSemitone(runtime.semitoneEnabled)))
-        SupportingText(stringResource(R.string.player_skip_semitone_summary))
-        Spacer(Modifier.height(Spacing.small))
-        SectionTitle(stringResource(R.string.player_details_actions))
-        if (backendUnavailable) {
+        Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Spacing.small)) {
+            val display = displaySnapshot(activity)
+            val layoutMessage = when {
+                layout?.referenceDisplay == null -> R.string.player_layout_missing
+                activity.isInMultiWindowMode -> R.string.player_layout_check_game
+                display.supported && OverlayGeometry.compatible(layout, display.size) -> R.string.player_layout_match
+                else -> R.string.player_layout_mismatch
+            }
+            SectionTitle(stringResource(R.string.player_details_status))
+            SupportingText(stringResource(layoutMessage))
+            SupportingText(
+                stringResource(
+                    R.string.music_backend_status,
+                    backendLabel(state.selectedBackend),
+                    musicBackendStatus(state.selectedBackendStatus?.message),
+                ),
+            )
+            SupportingText(stringResource(R.string.player_runtime, musicRegion(runtime.pitchRegion), musicSemitone(runtime.semitoneEnabled)))
+            SupportingText(stringResource(R.string.player_skip_semitone_summary))
+            Spacer(Modifier.height(Spacing.fine))
+            SectionTitle(stringResource(R.string.player_details_actions))
+            if (backendUnavailable) {
+                ArrowPreference(
+                    stringResource(R.string.settings_system),
+                    insideMargin = PaddingValues(vertical = Spacing.small),
+                    onClick = { details = false; onInputSettings() },
+                )
+            }
             ArrowPreference(
-                stringResource(R.string.settings_system), insideMargin = PaddingValues(vertical = Spacing.small),
-                onClick = { details = false; onInputSettings() },
+                stringResource(R.string.overlay_sync),
+                enabled = editable,
+                insideMargin = PaddingValues(vertical = Spacing.small),
+                onClick = { details = false; openSync(false) },
+            )
+            ArrowPreference(
+                stringResource(R.string.calibrate),
+                enabled = editable,
+                insideMargin = PaddingValues(vertical = Spacing.small),
+                onClick = { details = false; onCalibrate() },
+            )
+            ArrowPreference(
+                stringResource(R.string.player_show_advanced),
+                insideMargin = PaddingValues(vertical = Spacing.small),
+                onClick = { details = false; advanced = true },
             )
         }
-        ArrowPreference(
-            stringResource(R.string.overlay_sync), enabled = editable, insideMargin = PaddingValues(vertical = Spacing.small),
-            onClick = { details = false; openSync(false) },
-        )
-        ArrowPreference(
-            stringResource(R.string.calibrate), enabled = editable, insideMargin = PaddingValues(vertical = Spacing.small),
-            onClick = { details = false; onCalibrate() },
-        )
-        ArrowPreference(
-            stringResource(R.string.player_show_advanced), insideMargin = PaddingValues(vertical = Spacing.small),
-            onClick = { details = false; advanced = true },
-        )
     }
     if (syncOpen) ProductDialog(stringResource(R.string.overlay_sync), { syncOpen = false }, stringResource(R.string.action_confirm), {
         if (currentPlaybackControls().canStart && region != null && semitone != null) {
@@ -322,7 +457,7 @@ fun PlayerScreen(activity: Activity, state: AppUiState, model: AppViewModel, onL
     }, enabled = editable && region != null && semitone != null) {
         Column(verticalArrangement = Arrangement.spacedBy(Spacing.small)) {
             SupportingText(stringResource(R.string.player_sync_detail))
-            val regions = Region.entries.map { it to musicRegion(it) }.toMap()
+            val regions = Region.entries.associateWith { musicRegion(it) }
             val on = musicSemitone(true)
             val off = musicSemitone(false)
             Choices<Region?>(Region.entries, region, { regions[it].orEmpty() }, { region = it })
@@ -335,8 +470,10 @@ fun PlayerScreen(activity: Activity, state: AppUiState, model: AppViewModel, onL
         ProductDialog(stringResource(R.string.overlay_confirm), close, stringResource(R.string.player_confirm_prepare), {
             confirmOpen = false
             model.confirmPreflight {
-                activity.startService(Intent(activity, CalibrationOverlayService::class.java)
-                    .setAction(CalibrationOverlayService.ACTION_START_PLAYBACK))
+                activity.startService(
+                    Intent(activity, CalibrationOverlayService::class.java)
+                        .setAction(CalibrationOverlayService.ACTION_START_PLAYBACK),
+                )
             }
         }, enabled = calibrated) {
             Column(verticalArrangement = Arrangement.spacedBy(Spacing.small)) {
@@ -345,12 +482,15 @@ fun PlayerScreen(activity: Activity, state: AppUiState, model: AppViewModel, onL
                 if (plan.skippedSemitoneNotes > 0) {
                     SupportingText(stringResource(R.string.player_skip_semitone_count, plan.skippedSemitoneNotes))
                 }
-                if (plan.warnings.isNotEmpty()) LazyColumn(Modifier.heightIn(max = 145.dp)) {
+                if (plan.warnings.isNotEmpty()) LazyColumn(Modifier.heightIn(max = 120.dp)) {
                     items(plan.warnings) { SupportingText(musicDiagnostic(it), error = true) }
                 }
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(Spacing.small),
+                ) {
                     Checkbox(ToggleableState(calibrated), { calibrated = !calibrated })
-                    SupportingText(stringResource(R.string.player_confirm_calibrated))
+                    SupportingText(stringResource(R.string.player_confirm_calibrated), Modifier.weight(1f))
                 }
             }
         }
@@ -358,16 +498,34 @@ fun PlayerScreen(activity: Activity, state: AppUiState, model: AppViewModel, onL
 }
 
 @Composable
-private fun PlayerHeading(title: String, id: String, @StringRes status: Int, failed: Boolean) {
+private fun PlayerHeading(
+    title: String,
+    id: String,
+    format: String,
+    noteBadge: String,
+    @StringRes status: Int,
+    failed: Boolean,
+) {
     val colors = StudioTheme.colorScheme
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.fine)) {
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(Spacing.small),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            if (format.isNotBlank()) StudioBadge(format, accent = true)
+            StudioBadge(noteBadge)
+        }
         Text(
-            title, Modifier.coverTransition(id, "player", "title"),
+            title,
+            Modifier.coverTransition(id, "player", "title"),
             style = StudioTypography.headlineLarge.copy(lineBreak = LineBreak.Paragraph),
-            color = colors.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis,
+            color = colors.onSurface,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
         )
         Text(
-            stringResource(status), style = StudioTypography.bodyMedium,
+            stringResource(status),
+            style = StudioTypography.bodyMedium,
             color = if (failed) colors.error else colors.onSurfaceSecondary,
         )
     }
@@ -388,7 +546,7 @@ private fun PlayerTransport(
         else -> R.string.studio_play
     }
     val target = maxOf(52.dp, Spacing.touchTarget)
-    val margin = PaddingValues(horizontal = Spacing.item, vertical = Spacing.small)
+    val margin = PaddingValues(horizontal = Spacing.card, vertical = Spacing.small)
     FlowRow(
         Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(Spacing.small, Alignment.CenterHorizontally),
@@ -396,9 +554,9 @@ private fun PlayerTransport(
     ) {
         Button(
             onClick = onMain,
-            modifier = Modifier.testTag("player/start"),
+            modifier = Modifier.weight(1.3f, fill = true).testTag("player/start"),
             enabled = phase == PlaybackStatus.PLAYING || phase == PlaybackStatus.PAUSED || canStart,
-            minWidth = maxOf(100.dp, Spacing.touchTarget),
+            minWidth = maxOf(120.dp, Spacing.touchTarget),
             minHeight = target,
             insideMargin = margin,
             colors = ButtonDefaults.buttonColorsPrimary(),
@@ -407,9 +565,9 @@ private fun PlayerTransport(
         }
         Button(
             onClick = { PlaybackPreparation.stopPlayback() },
-            modifier = Modifier.testTag("player/stop"),
+            modifier = Modifier.weight(1f, fill = true).testTag("player/stop"),
             enabled = canStop,
-            minWidth = maxOf(100.dp, Spacing.touchTarget),
+            minWidth = maxOf(104.dp, Spacing.touchTarget),
             minHeight = target,
             insideMargin = margin,
         ) {
@@ -426,13 +584,18 @@ private fun PlayerButtonLabel(icon: ProductIcon, @StringRes label: Int) {
 }
 
 @Composable
+internal fun speedOptionLabel(speed: Double): String = when (speed) {
+    0.5 -> stringResource(R.string.player_speed_050)
+    0.75 -> stringResource(R.string.player_speed_075)
+    else -> stringResource(R.string.player_speed, speed.toInt())
+}
+
+@Composable
 private fun PlayerPlanControls(model: AppViewModel, editable: Boolean) {
     val workspace = model.midiWorkspace
     val rangeLabels = PlaybackRange.entries.map { stringResource(it.rangeLabel()) }
-    val speeds = if (workspace.speed == .5) listOf(.5, 1.0, 2.0) else listOf(1.0, 2.0)
-    val speedLabels = speeds.map { speed ->
-        if (speed == .5) stringResource(R.string.player_slow) else stringResource(R.string.player_speed, speed.toInt())
-    }
+    val speeds = ALL_PLAYBACK_SPEEDS
+    val speedLabels = speeds.map { speedOptionLabel(it) }
     val rangeTabWidth = transportTabWidth(rangeLabels)
     val speedTabWidth = transportTabWidth(speedLabels)
     val rangeWidth = rangeTabWidth * rangeLabels.size + Spacing.fine * (rangeLabels.size - 1)
@@ -440,15 +603,27 @@ private fun PlayerPlanControls(model: AppViewModel, editable: Boolean) {
     val rangeControl: @Composable (Modifier) -> Unit = { modifier ->
         Column(modifier, verticalArrangement = Arrangement.spacedBy(Spacing.fine)) {
             SectionTitle(stringResource(R.string.player_range_title))
-            TransportChoices(PlaybackRange.entries, rangeLabels, workspace.range,
-                { value -> model.changePlan { range = value } }, editable, rangeTabWidth)
+            TransportChoices(
+                PlaybackRange.entries,
+                rangeLabels,
+                workspace.range,
+                { value -> model.changePlan { range = value } },
+                editable,
+                rangeTabWidth,
+            )
         }
     }
     val speedControl: @Composable (Modifier) -> Unit = { modifier ->
         Column(modifier, verticalArrangement = Arrangement.spacedBy(Spacing.fine)) {
             SectionTitle(stringResource(R.string.player_speed_title))
-            TransportChoices(speeds, speedLabels, workspace.speed,
-                { value -> model.changePlan { speed = value } }, editable, speedTabWidth)
+            TransportChoices(
+                speeds,
+                speedLabels,
+                workspace.speed,
+                { value -> model.changePlan { speed = value } },
+                editable,
+                speedTabWidth,
+            )
         }
     }
     val largeText = LocalDensity.current.fontScale > 1.18f
@@ -494,7 +669,8 @@ internal fun PlayerProgress(
         if (showStatus) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    stringResource(sessionStatus(progress, readyHint)), Modifier.weight(1f),
+                    stringResource(sessionStatus(progress, readyHint)),
+                    Modifier.weight(1f),
                     style = StudioTypography.labelLarge,
                     color = if (failed) colors.error else colors.onSurfaceSecondary,
                 )
@@ -508,23 +684,31 @@ internal fun PlayerProgress(
                     stateDescription = spokenTime
                 }
                 .focusable(),
-            verticalArrangement = Arrangement.spacedBy(Spacing.fine, Alignment.CenterVertically),
+            verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically),
         ) {
-            SessionProgressLine(fraction, Modifier.clearAndSetSemantics {})
+            SessionProgressLine(fraction, Modifier.clearAndSetSemantics {}, thickness = 5.dp)
             Row(
-                Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Spacing.small),
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(Spacing.small),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 val timeStyle = StudioTypography.value.copy(fontWeight = FontWeight.Medium)
                 Text(musicDuration(elapsed), Modifier.semantics { hideFromAccessibility() }, style = timeStyle, color = colors.onSurface)
                 if (showStatus) Spacer(Modifier.weight(1f)) else Text(
-                    currentNote, Modifier.weight(1f).testTag("player/current-note"),
-                    color = colors.onSurfaceSecondary, style = StudioTypography.bodySmall,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
+                    currentNote,
+                    Modifier.weight(1f).testTag("player/current-note"),
+                    color = if (currentNote.isNotEmpty()) colors.primary else colors.onSurfaceSecondary,
+                    style = StudioTypography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center,
                 )
                 Text(
-                    musicDuration(duration), Modifier.semantics { hideFromAccessibility() },
-                    style = timeStyle, color = colors.onSurface, textAlign = TextAlign.End,
+                    musicDuration(duration),
+                    Modifier.semantics { hideFromAccessibility() },
+                    style = timeStyle,
+                    color = colors.onSurface,
+                    textAlign = TextAlign.End,
                 )
             }
         }
@@ -548,6 +732,7 @@ internal fun PlaybackRange.rangeLabel() = when (this) {
 private fun PlaybackDiagnostics(model: AppViewModel, progress: PlaybackProgress, editable: Boolean) {
     val workspace = model.midiWorkspace
     val report = workspace.report ?: return
+    val timings by PlaybackPreparation.timingsFlow.collectAsStateWithLifecycle()
     var page by rememberSaveable(workspace.songId, workspace.dryRun?.events?.size) { mutableIntStateOf(0) }
     ProductCard {
         SectionTitle(stringResource(R.string.player_settings))
@@ -556,12 +741,17 @@ private fun PlaybackDiagnostics(model: AppViewModel, progress: PlaybackProgress,
             Text(if (workspace.speed == .5) stringResource(R.string.music_checked, slow) else slow)
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Checkbox(ToggleableState(!workspace.combinedMode),
-                { model.changePlan { combinedMode = !combinedMode } }, enabled = editable)
+            Checkbox(
+                ToggleableState(!workspace.combinedMode),
+                { model.changePlan { combinedMode = !combinedMode } },
+                enabled = editable,
+            )
             SupportingText(stringResource(R.string.player_separate))
         }
-        if (workspace.combinedMode) MillisecondControl(stringResource(R.string.player_control_lead), workspace.combinedLeadMs, 0L..70L, editable) {
-            model.changePlan { combinedLeadMs = it }
+        if (workspace.combinedMode) {
+            MillisecondControl(stringResource(R.string.player_control_lead), workspace.combinedLeadMs, 0L..70L, editable) {
+                model.changePlan { combinedLeadMs = it }
+            }
         }
         MillisecondControl(stringResource(R.string.player_min_touch), workspace.minimumTouchMs, 1L..500L, editable) {
             model.changePlan { minimumTouchMs = it }
@@ -578,9 +768,12 @@ private fun PlaybackDiagnostics(model: AppViewModel, progress: PlaybackProgress,
         val compatibility = report.compatibility
         SupportingText(stringResource(compatibility.status.label()), error = compatibility.errors.isNotEmpty())
         compatibility.errors.forEach { SupportingText(musicDiagnostic(it), error = true) }
-        if (compatibility.unmappedCount > 0)
+        if (compatibility.unmappedCount > 0) {
             SupportingText(stringResource(R.string.score_unmapped, compatibility.unmappedCount), error = true)
-        (report.warnings + workspace.dryRun?.warnings.orEmpty()).distinct().take(100).forEach { SupportingText(musicDiagnostic(it), error = true) }
+        }
+        (report.warnings + workspace.dryRun?.warnings.orEmpty()).distinct().take(100).forEach {
+            SupportingText(musicDiagnostic(it), error = true)
+        }
         workspace.dryRun?.let { plan ->
             plan.fatalErrors.forEach { SupportingText(musicDiagnostic(it), error = true) }
             SupportingText(stringResource(R.string.player_switch_counts, plan.regionSwitches, plan.semitoneSwitches, plan.extendedNotes))
@@ -591,11 +784,25 @@ private fun PlaybackDiagnostics(model: AppViewModel, progress: PlaybackProgress,
                 TextAction(onClick = { page++ }, enabled = page < lastPage) { Text(stringResource(R.string.player_next_page)) }
             }
             plan.events.drop(page * 50).take(50).forEach { event ->
-                SupportingText(stringResource(R.string.player_event_line, event.sourceIndex + 1, event.event.noteKeyId,
-                    event.event.startTimeMs, event.predictedStartMs, event.predictedEndMs))
-                PlaybackPreparation.actualTimings[event.sourceIndex]?.let { actual ->
-                    SupportingText(stringResource(R.string.player_event_actual, actual.dispatchMs,
-                        actual.callbackMs?.let { musicNumber(it) } ?: "—", actual.result))
+                SupportingText(
+                    stringResource(
+                        R.string.player_event_line,
+                        event.sourceIndex + 1,
+                        event.event.noteKeyId,
+                        event.event.startTimeMs,
+                        event.predictedStartMs,
+                        event.predictedEndMs,
+                    ),
+                )
+                timings[event.sourceIndex]?.let { actual ->
+                    SupportingText(
+                        stringResource(
+                            R.string.player_event_actual,
+                            actual.dispatchMs,
+                            actual.callbackMs?.let { musicNumber(it) } ?: "—",
+                            actual.result,
+                        ),
+                    )
                 }
             }
         }
@@ -604,6 +811,12 @@ private fun PlaybackDiagnostics(model: AppViewModel, progress: PlaybackProgress,
 
 @Composable
 private fun MillisecondControl(title: String, value: Long, limits: LongRange, enabled: Boolean, onChange: (Long) -> Unit) {
-    QuantityControl(title, stringResource(R.string.player_ms_control, title, value), enabled && value > limits.first,
-        enabled && value < limits.last, { onChange((value - 10).coerceIn(limits)) }, { onChange((value + 10).coerceIn(limits)) })
+    QuantityControl(
+        title,
+        stringResource(R.string.player_ms_control, title, value),
+        enabled && value > limits.first,
+        enabled && value < limits.last,
+        { onChange((value - 10).coerceIn(limits)) },
+        { onChange((value + 10).coerceIn(limits)) },
+    )
 }

@@ -7,16 +7,21 @@ plugins {
 }
 // Release signing credentials are stored outside the repository.
 val releaseStoreFilePath =
-    providers.gradleProperty("DH_RELEASE_STORE_FILE").get()
+    providers.gradleProperty("DH_RELEASE_STORE_FILE").orNull
 
 val releaseStorePassword =
-    providers.gradleProperty("DH_RELEASE_STORE_PASSWORD").get()
+    providers.gradleProperty("DH_RELEASE_STORE_PASSWORD").orNull
 
 val releaseKeyAlias =
-    providers.gradleProperty("DH_RELEASE_KEY_ALIAS").get()
+    providers.gradleProperty("DH_RELEASE_KEY_ALIAS").orNull
 
 val releaseKeyPassword =
-    providers.gradleProperty("DH_RELEASE_KEY_PASSWORD").get()
+    providers.gradleProperty("DH_RELEASE_KEY_PASSWORD").orNull
+
+val hasReleaseSigning = !releaseStoreFilePath.isNullOrBlank() &&
+    !releaseStorePassword.isNullOrBlank() &&
+    !releaseKeyAlias.isNullOrBlank() &&
+    !releaseKeyPassword.isNullOrBlank()
 
 android {
 
@@ -38,12 +43,14 @@ android {
     }
 
     // 正式 Release 签名
-    signingConfigs {
-        create("release") {
-            storeFile = file(releaseStoreFilePath)
-            storePassword = releaseStorePassword
-            keyAlias = releaseKeyAlias
-            keyPassword = releaseKeyPassword
+    if (hasReleaseSigning) {
+        signingConfigs {
+            create("release") {
+                storeFile = file(releaseStoreFilePath!!)
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+            }
         }
     }
 
@@ -51,7 +58,9 @@ android {
 
         // 正式版本使用自己的长期签名
         getByName("release") {
-            signingConfig = signingConfigs.getByName("release")
+            if (hasReleaseSigning) {
+                signingConfig = signingConfigs.getByName("release")
+            }
         }
 
         // 保留原来的测试版本配置
@@ -92,7 +101,7 @@ androidComponents {
 kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }
 
 dependencies {
-    val miuixVersion = "0.9.5-rc04"
+    val miuixVersion = "0.9.5-rc06"
     val composeVersion = "1.13.0"
 
     implementation("androidx.activity:activity-compose:1.13.0")

@@ -185,12 +185,13 @@ internal fun SettingsScreen(
                 if (query.isNotEmpty()) {
                     SettingsSearchResults(query, model.rootUiAllowed, updatesEnabled, onOpen = ::open)
                 } else {
+                    SettingsReadinessBanner(state, model.rootUiAllowed, overlayGranted, onOpen = ::open)
                     SettingsPage.categoryGroups.forEach { (groupTitle, categories) ->
                         PreferenceGroup(groupTitle) {
                             categories.forEachIndexed { index, category ->
                                 if (index > 0) PreferenceRule(Modifier.padding(horizontal = Spacing.card))
                                 val current = when (category) {
-                                    SettingsPage.PLAYBACK -> stringResource(R.string.player_speed, speed.roundToInt())
+                                    SettingsPage.PLAYBACK -> speedOptionLabel(speed)
                                     SettingsPage.OVERLAY -> stringResource(when {
                                         !model.rootUiAllowed -> R.string.settings_permission_unavailable
                                         overlayGranted -> R.string.settings_permission_granted
@@ -216,6 +217,45 @@ internal fun SettingsScreen(
 }
 
 private val inlineStatusPages = setOf(SettingsPage.PLAYBACK, SettingsPage.OVERLAY, SettingsPage.APPEARANCE)
+
+@Composable
+private fun SettingsReadinessBanner(
+    state: AppUiState,
+    rootUiAllowed: Boolean,
+    overlayGranted: Boolean,
+    onOpen: (SettingsPage, SettingsEntry?) -> Unit,
+) {
+    val layoutOk = state.loadError == null && !state.loading && state.saved != null
+    val backendOk = state.selectedBackendStatus?.available == true
+    val overlayOk = !rootUiAllowed || overlayGranted
+    ProductCard {
+        SectionTitle(stringResource(R.string.settings_overview_title))
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(Spacing.small),
+            verticalArrangement = Arrangement.spacedBy(Spacing.small),
+        ) {
+            StudioFilterChip(
+                label = stringResource(R.string.settings_calibration) + " · " +
+                    stringResource(if (layoutOk) R.string.studio_readiness_ready else R.string.studio_readiness_attention),
+                selected = layoutOk,
+                onClick = { onOpen(SettingsPage.CALIBRATION, null) },
+            )
+            StudioFilterChip(
+                label = selectedBackendLabel(state, rootUiAllowed),
+                selected = backendOk,
+                onClick = { onOpen(SettingsPage.SYSTEM, null) },
+            )
+            if (rootUiAllowed) {
+                StudioFilterChip(
+                    label = stringResource(R.string.settings_overlay) + " · " +
+                        stringResource(if (overlayOk) R.string.settings_permission_granted else R.string.settings_permission_required),
+                    selected = overlayOk,
+                    onClick = { onOpen(SettingsPage.OVERLAY, null) },
+                )
+            }
+        }
+    }
+}
 
 @Composable
 private fun SettingsCategoryRow(category: SettingsPage, current: String?,

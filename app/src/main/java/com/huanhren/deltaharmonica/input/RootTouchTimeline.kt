@@ -137,7 +137,7 @@ internal object RootTouchTimeline {
 
         fun interrupted(status: String): RootTouchOutcome {
             // Complete the note normally. Cancel partially performed control strokes.
-            if (note in active && noteDown != null && pendingUp == null) runCatching { up(note, now()) }
+            if (note in active && noteDown != null && pendingUp == null) { val _ = runCatching { up(note, now()) } }
             return release(status)
         }
 

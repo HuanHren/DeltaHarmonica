@@ -819,7 +819,7 @@ private class RootCommandPipe(
                 }
             } finally {
                 close()
-                runCatching { stream.close() }
+                val _ = runCatching { stream.close() }
                 onShutdown()
             }
         }, "DeltaRootCommands").apply { isDaemon = true; start() }

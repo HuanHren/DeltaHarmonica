@@ -5,8 +5,9 @@ $script:SupportedApkAgpVersion = '9.5.1'
 
 function Get-ApkAudit {
     param([Parameter(Mandatory)][string]$Apk,[switch]$Instrumentation)
-    $aapt=Join-Path $env:LOCALAPPDATA 'Android\Sdk\build-tools\35.0.0\aapt.exe'
-    $signer=Join-Path $env:LOCALAPPDATA 'Android\Sdk\build-tools\35.0.0\apksigner.bat'
+    $sdkRoot=Resolve-AndroidSdkRoot
+    $aapt=Join-Path $sdkRoot 'build-tools\35.0.0\aapt.exe'
+    $signer=Join-Path $sdkRoot 'build-tools\35.0.0\apksigner.bat'
     if (!(Test-Path -LiteralPath $signer -PathType Leaf)) { throw 'apksigner is unavailable' }
     $path=(Resolve-Path -LiteralPath $Apk -ErrorAction Stop).ProviderPath
     $before=(Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant()
@@ -38,7 +39,7 @@ function Get-ApkAudit {
 
 function New-ApkProvenance {
     param([Parameter(Mandatory)][string]$HostApk,[Parameter(Mandatory)][string]$TestApk)
-    $aapt=Join-Path $env:LOCALAPPDATA 'Android\Sdk\build-tools\35.0.0\aapt.exe'
+    $aapt=Join-Path (Resolve-AndroidSdkRoot) 'build-tools\35.0.0\aapt.exe'
     $hostMetadata=Join-Path $script:SafetyProjectRoot 'app/build/outputs/apk/instrumented/output-metadata.json'
     $testMetadata=Join-Path $script:SafetyProjectRoot 'app/build/outputs/apk/androidTest/instrumented/output-metadata.json'
     $rootBuild=Join-Path $script:SafetyProjectRoot 'build.gradle.kts'

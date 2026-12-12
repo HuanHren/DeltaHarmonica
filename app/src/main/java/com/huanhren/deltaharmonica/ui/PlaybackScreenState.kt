@@ -19,6 +19,9 @@ enum class PlaybackRange { FIRST_8, FIRST_16, ALL;
     fun count(total: Int): Int = when(this) { FIRST_8 -> minOf(8,total); FIRST_16 -> minOf(16,total); ALL -> total }
 }
 
+internal val ALL_PLAYBACK_SPEEDS = listOf(0.5, 0.75, 1.0, 2.0)
+internal val COMPACT_PLAYBACK_SPEEDS = listOf(1.0, 2.0)
+
 internal fun currentPlaybackControls() = playbackControls(PlaybackPreparation.progress.value,
     PlaybackPreparation.activeRunner != null, PlaybackPreparation.cancelPendingStart != null)
 

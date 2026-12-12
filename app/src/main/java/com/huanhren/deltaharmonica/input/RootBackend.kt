@@ -81,6 +81,7 @@ class RootBackend internal constructor(
         }
     }
     internal val releaseUncertain: Boolean get() = sessionState.value.recoveryRequired
+    internal val supportsContinuousTouch: Boolean get() = apkPath != null
     @Volatile private var lease: RootLease? = null
 
     private class RootLease(val record: RootReleaseRecord, val connection: RootGestureConnection) {

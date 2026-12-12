@@ -3,6 +3,8 @@ package com.huanhren.deltaharmonica.overlay
 import android.content.Context
 import android.content.SharedPreferences
 import androidx.core.content.edit
+import com.huanhren.deltaharmonica.data.OnlineSongOrigin
+import com.huanhren.deltaharmonica.data.SongLibraryItem
 import com.huanhren.deltaharmonica.model.ScreenPoint
 import com.huanhren.deltaharmonica.model.ScreenSize
 import com.huanhren.deltaharmonica.online.OnlineEntry
@@ -23,33 +25,51 @@ internal fun rememberMusicQuery(history: List<String>, query: String): List<Stri
     return (listOf(value) + history.filterNot { it.equals(value, ignoreCase = true) }).take(12)
 }
 
-internal class MusicCenterPreferences(context: Context) {
+internal fun SongLibraryItem.toOnlineFavoriteEntry(origin: OnlineSongOrigin = requireNotNull(online)): OnlineEntry =
+    OnlineEntry(
+        id = origin.remoteId,
+        title = originalFileName.removeSuffix(".dfhs"),
+        composer = origin.composer,
+        uploader = origin.uploader,
+        tags = origin.tags,
+        difficulty = origin.difficulty ?: 0,
+        bpm = origin.bpm ?: 0.0,
+        durationMs = origin.remoteDurationMs ?: durationMs ?: 0,
+        noteCount = origin.noteCount ?: eventCount,
+        updatedAt = origin.updatedAt,
+    )
+
+class MusicCenterPreferences(context: Context) {
     private val storage = context.applicationContext.getSharedPreferences("overlay_music", Context.MODE_PRIVATE)
     private val mutableFavorites = MutableStateFlow(readFavorites())
-    private val favoriteChanges = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+    private val mutableSearches = MutableStateFlow(readSearches())
+    private val preferenceChanges = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
         if (key == FAVORITES || key == null) mutableFavorites.value = readFavorites()
+        if (key == SEARCHES || key == null) mutableSearches.value = readSearches()
     }
     val favoriteEntries = mutableFavorites.asStateFlow()
     val favorites get() = favoriteEntries.value
-
-    var searches = read<List<String>>("searches").orEmpty()
-        private set
+    val searchHistory = mutableSearches.asStateFlow()
+    val searches: List<String> get() = searchHistory.value
 
     init {
-        storage.registerOnSharedPreferenceChangeListener(favoriteChanges)
+        storage.registerOnSharedPreferenceChangeListener(preferenceChanges)
     }
 
-    fun remember(query: String) {
-        val next = rememberMusicQuery(searches, query)
-        if (next != searches) {
-            searches = next
-            storage.edit { putString("searches", Json.encodeToString(next)) }
+    fun remember(query: String) = synchronized(storage) {
+        val current = readSearches()
+        val next = rememberMusicQuery(current, query)
+        if (next != current) {
+            storage.edit { putString(SEARCHES, Json.encodeToString(next)) }
+            mutableSearches.value = next
+        } else if (mutableSearches.value != current) {
+            mutableSearches.value = current
         }
     }
 
-    fun clearSearches() {
-        searches = emptyList()
-        storage.edit { remove("searches") }
+    fun clearSearches() = synchronized(storage) {
+        storage.edit { remove(SEARCHES) }
+        mutableSearches.value = emptyList()
     }
 
     fun toggleFavorite(entry: OnlineEntry) = toggleFavorite(entry, setOf(entry.id))
@@ -64,12 +84,15 @@ internal class MusicCenterPreferences(context: Context) {
     private fun readFavorites(): Map<String, OnlineEntry> =
         read<List<OnlineEntry>>(FAVORITES).orEmpty().associateBy(OnlineEntry::id)
 
+    private fun readSearches(): List<String> = read<List<String>>(SEARCHES).orEmpty()
+
     private inline fun <reified T> read(key: String): T? = runCatching {
         storage.getString(key, null)?.let { Json.decodeFromString<T>(it) }
     }.getOrNull()
 
     private companion object {
         const val FAVORITES = "favorites"
+        const val SEARCHES = "searches"
     }
 }
 

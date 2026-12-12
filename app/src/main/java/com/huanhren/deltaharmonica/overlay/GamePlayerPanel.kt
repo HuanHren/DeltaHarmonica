@@ -136,6 +136,12 @@ internal class GamePlayerPanel(
         musicCenter?.dispose()
         musicCenter = null
         cancelOwnedConfirmation()
+        syncWorkspaceDialogFlags(Page.BUBBLE)
+    }
+
+    private fun syncWorkspaceDialogFlags(target: Page) {
+        workspace.stateDialog = target == Page.SYNC
+        workspace.confirmPlayback = target == Page.CONFIRM
     }
 
     private fun cancelOwnedConfirmation() {
@@ -219,6 +225,7 @@ internal class GamePlayerPanel(
         if (page == Page.MUSIC && next != Page.MUSIC) musicCenter?.hide()
         if (next == Page.BUBBLE) preflightJob?.cancel()
         page = next
+        syncWorkspaceDialogFlags(next)
         localError = null
         render()
     }
@@ -291,7 +298,7 @@ internal class GamePlayerPanel(
         addHeader(card)
         if (page == Page.MUSIC) {
             val center = music()
-            val contentHeight = minOf(style.dp(292),
+            val contentHeight = minOf(style.dp(348),
                 (displayHeight - headerHeight - screenMargin * 2 - card.paddingTop - card.paddingBottom).coerceAtLeast(1))
             (center.view.parent as? LinearLayout)?.removeView(center.view)
             card.addView(center.view, LinearLayout.LayoutParams(-1, contentHeight))
@@ -399,8 +406,14 @@ internal class GamePlayerPanel(
             }
         }
         addRow(body) {
-            listOf(1.0, 2.0).forEach { value ->
-                control(label(R.string.overlay_speed, value.toInt()), workspace.speed == value, enabled = allowed(), quiet = true) {
+            val speeds = if (workspace.speed == 0.5) listOf(0.5, 0.75, 1.0, 2.0) else listOf(0.75, 1.0, 2.0)
+            speeds.forEach { value ->
+                val speedText = when (value) {
+                    0.5 -> label(R.string.player_speed_050)
+                    0.75 -> label(R.string.player_speed_075)
+                    else -> label(R.string.overlay_speed, value.toInt())
+                }
+                control(speedText, workspace.speed == value, enabled = allowed(), quiet = true) {
                     model.changePlan { speed = value }
                     render()
                 }
@@ -618,6 +631,7 @@ internal class GamePlayerPanel(
             control(label(R.string.overlay_confirm_start), primary = true, enabled = calibrated) {
                 ownedConfirmation = false
                 page = Page.PLAYER
+                syncWorkspaceDialogFlags(Page.PLAYER)
                 model.confirmPreflight(onArm)
                 render()
             }

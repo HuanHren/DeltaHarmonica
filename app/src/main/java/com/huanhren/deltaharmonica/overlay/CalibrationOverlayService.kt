@@ -60,13 +60,12 @@ class CalibrationOverlayService : Service() {
     }
 
     private val app get() = application as DeltaHarmonicaApp
-    private val overlayPrefs by lazy { getSharedPreferences("overlay_ui", MODE_PRIVATE) }
+    private val anchorStore by lazy { OverlayAnchorStore(getSharedPreferences("overlay_ui", MODE_PRIVATE)) }
     private var gamePanel: GamePlayerPanel? = null
     private var gameMotion: ValueAnimator? = null
     private var gameDisplay: ScreenSize? = null
     private var gameInsets = OverlayInsets()
-    private val defaultGameAnchor = NormalizedPoint(1f, .24f)
-    private var gameAnchor = defaultGameAnchor
+    private var gameAnchor = NormalizedPoint(1f, .24f)
     private var settlingGameDrag = false
     private var settlingGamePosition: ScreenPoint? = null
     private var calibrationPanel: GameCalibrationPanel? = null
@@ -78,12 +77,13 @@ class CalibrationOverlayService : Service() {
     private var calibrationTesting = false
     private var activePanelDrag: OverlayDrag? = null
     private var gameSizingMode = -1
-    private val musicPrefs by lazy { MusicCenterPreferences(this) }
+    private val musicPrefs get() = app.musicCenterPreferences
     private var sessionMusicView: View? = null
     private var closeAfterPlayback = false
     private var gameTargetWidth = 0
     private var gameTargetHeight = 0
     private var gamePanelJob: Job? = null
+    private var calibrationStatusJob: Job? = null
     private var openAsPlayer = false
     private var attachedLayout: InstrumentLayout? = null
 
@@ -221,6 +221,8 @@ class CalibrationOverlayService : Service() {
     private fun detachPanel() {
         gamePanelJob?.cancel()
         gamePanelJob = null
+        calibrationStatusJob?.cancel()
+        calibrationStatusJob = null
         cancelGameMotion()
         gameDisplay = null
         activePanelDrag = null
@@ -296,29 +298,8 @@ class CalibrationOverlayService : Service() {
         }
     }
 
-    private fun anchorKey(name: String, size: ScreenSize) = "anchor_" + name + "_" + size.orientation.name
-
-    private fun readAnchor(key: String): NormalizedPoint? {
-        val x = overlayPrefs.getFloat(key + "_x", Float.NaN)
-        val y = overlayPrefs.getFloat(key + "_y", Float.NaN)
-        return if (x in 0f..1f && y in 0f..1f) NormalizedPoint(x, y) else null
-    }
-
-    private fun writeAnchor(key: String, value: NormalizedPoint) {
-        overlayPrefs.edit().putFloat(key + "_x", value.x).putFloat(key + "_y", value.y).apply()
-    }
-
-    private fun readPlayerAnchor(size: ScreenSize, game: GamePlayerPanel): NormalizedPoint {
-        val key = anchorKey("player", size)
-        readAnchor(key)?.let { return it }
-        val old = size.orientation.name.lowercase(java.util.Locale.ROOT)
-        if (!overlayPrefs.contains("y_$old") && !overlayPrefs.contains("y")) return defaultGameAnchor
-        val x = overlayPrefs.getFloat("x_$old", overlayPrefs.getFloat("x", 1f))
-        val y = overlayPrefs.getFloat("y_$old", overlayPrefs.getFloat("y", .24f))
-        val migrated = playerCapsule(size, game).legacyAnchor(x, y)
-        writeAnchor(key, migrated)
-        return migrated
-    }
+    private fun readPlayerAnchor(size: ScreenSize, game: GamePlayerPanel): NormalizedPoint =
+        anchorStore.readPlayerAnchor(size) { playerCapsule(it, game) }
 
     private fun playerCapsule(size: ScreenSize, game: GamePlayerPanel) = OverlayFootprint(
         size,
@@ -438,7 +419,7 @@ class CalibrationOverlayService : Service() {
         val next = playerCapsule(size, game).anchorAfterPlayerDrag(footprint.clamp(point), footprint, gameAnchor, cancelled)
         if (next == gameAnchor) return
         gameAnchor = next
-        writeAnchor(anchorKey("player", size), gameAnchor)
+        anchorStore.writePlayerAnchor(size, gameAnchor)
     }
 
     @android.annotation.SuppressLint("ClickableViewAccessibility")
@@ -562,7 +543,7 @@ class CalibrationOverlayService : Service() {
         try {
             gamePanel?.music()?.hide()
         } finally {
-            runCatching { wm.removeViewImmediate(window) }
+            val _ = runCatching { wm.removeViewImmediate(window) }
         }
     }
 
@@ -757,7 +738,7 @@ class CalibrationOverlayService : Service() {
         selected = selected?.takeIf { id -> layout?.targets.orEmpty().any { it.id == id } }
             ?: layout?.targets?.firstOrNull()?.id
         controlsCalibrated = PlaybackPreparation.controlsConfirmed
-        calibrationAnchor = readAnchor(anchorKey("calibration", current.size)) ?: NormalizedPoint(1f, .16f)
+        calibrationAnchor = anchorStore.readCalibrationAnchor(current.size)
         val frame = calibrationFrame(current, editor) ?: fallbackCalibrationCapsule(current.size, editor)
         val lp = params(frame.width, frame.height).apply { x = frame.left; y = frame.top }
         panelParams = lp
@@ -766,6 +747,12 @@ class CalibrationOverlayService : Service() {
         wm.addView(editor.view, lp)
         panelAttached = true
         markersNeedOrdering = false
+        calibrationStatusJob?.cancel()
+        calibrationStatusJob = scope.launch {
+            launch { com.huanhren.deltaharmonica.accessibility.AccessibilityConnection.connected.collect { updateServiceStatus() } }
+            launch { app.rootBackend.authorization.state.collect { updateServiceStatus() } }
+            launch { app.rootBackend.sessionState.collect { updateServiceStatus() } }
+        }
     }
 
     private fun calibrationCapsule(display: ScreenSize, editor: GameCalibrationPanel) =
@@ -827,7 +814,7 @@ class CalibrationOverlayService : Service() {
                 val anchor = calibrationCapsule(size, editor)
                     .freeAnchorAt(release, footprint, calibrationAnchor ?: NormalizedPoint(1f, .16f))
                 calibrationAnchor = anchor
-                writeAnchor(anchorKey("calibration", size), anchor)
+                anchorStore.writeCalibrationAnchor(size, anchor)
             }
             if (calibrationStylePending) {
                 calibrationStylePending = false
@@ -851,8 +838,8 @@ class CalibrationOverlayService : Service() {
             } else {
                 calibrationNotice = ""
             }
-            if (before?.size?.orientation != next.size.orientation) {
-                calibrationAnchor = readAnchor(anchorKey("calibration", next.size)) ?: calibrationAnchor
+            if (before.size.orientation != next.size.orientation) {
+                calibrationAnchor = anchorStore.read("calibration", next.size) ?: calibrationAnchor
             }
         }
         resizeCalibrationPanel()
@@ -1495,8 +1482,12 @@ class CalibrationOverlayService : Service() {
                     setPadding(style.dp(9), style.dp(5), style.dp(9), style.dp(7))
                     trackRoundedGameTouchRegion { style.gamePanelRadius() }
                 }
-                val actions = LinearLayout(style.context)
-                val volume = style.text("", 13f, strong = true).apply { gravity = Gravity.CENTER_VERTICAL }
+                val actions = LinearLayout(style.context).apply { gravity = Gravity.CENTER_VERTICAL }
+                val volume = style.text("", 12f, strong = true).apply {
+                    gravity = Gravity.CENTER
+                    fontFeatureSettings = "'tnum'"
+                    setPadding(style.dp(4), 0, style.dp(4), 0)
+                }
                 fun action(icon: GameOverlayIcon, desc: Int, enabled: Boolean = true, invoke: () -> Unit): View =
                     style.gameIconButton(icon, overlayText(desc), quiet = true, action = invoke).apply {
                         isEnabled = enabled
@@ -1511,11 +1502,11 @@ class CalibrationOverlayService : Service() {
                 action(GameOverlayIcon.BACK, R.string.game_music_previous, player.adjacentSong(-1) != null) { queueTrack(-1) }
                 action(GameOverlayIcon.NEXT, R.string.game_music_next, player.adjacentSong(1) != null) { queueTrack(1) }
                 val lower = action(GameOverlayIcon.VOL_DOWN, R.string.game_music_volume_down) { player.mediaVolume.change(-1) }
+                actions.addView(volume, LinearLayout.LayoutParams(-2, -2))
                 val raise = action(GameOverlayIcon.VOL_UP, R.string.game_music_volume_up) { player.mediaVolume.change(1) }
                 player.mediaVolume.bind(volume, lower, raise)
                 action(GameOverlayIcon.CLOSE, R.string.overlay_close) { removeSessionMusic(); updateSessionBar() }
                 window.addView(actions)
-                window.addView(volume)
                 window.addView(center.view, LinearLayout.LayoutParams(-1, 0, 1f))
                 center.show(duringPlayback = true)
                 val lp = gameParams(width, height).apply { x = origin.x.toInt(); y = origin.y.toInt() }
@@ -1745,9 +1736,10 @@ class CalibrationOverlayService : Service() {
                                 resizeGamePanel()
                                 refreshMarkers()
                             } catch(e: Exception) {
-                                if(restoreFailure == null) restoreFailure=e else restoreFailure!!.addSuppressed(e)
+                                val existing = restoreFailure
+                                if (existing == null) restoreFailure = e else existing.addSuppressed(e)
                             }
-                            if(restoreFailure != null) throw restoreFailure!!
+                            restoreFailure?.let { throw it }
                             overlayRestored=true
                         }
                     }, onPhase = phaseChanged@{ phase ->
@@ -1943,32 +1935,33 @@ class CalibrationOverlayService : Service() {
                 val origin = runner.stopOrigin
                 val abort = environmentAbort ?:
                     if (origin == PlaybackStopOrigin.OVERLAY_CLOSED) PlaybackEnvironmentAbort.OVERLAY_CLOSED else null
+                val finalOutcome = outcome
                 val failure = when {
                     root.releaseUncertain -> root.status().message
                     cleanup?.confirmed == false -> "Root 清理未确认，请在设置中恢复 Root 输入状态"
                     cleanup == RootCleanup.OBSERVED_IDLE -> "游戏触摸中断，Android 输入队列已清理"
-                    outcome?.failure != null -> abort?.message ?: outcome?.failure
+                    finalOutcome?.failure != null -> abort?.message ?: finalOutcome.failure
                     else -> executionFailure
                 }
-                if (failure != null || outcome?.stopped != false) {
+                if (failure != null || finalOutcome?.stopped != false) {
                     runtimeState = runtimeState.reset()
                 }
                 playbackRunner = null
                 playbackSession = null
                 clearPlaybackFocus()
                 val current = PlaybackPreparation.progress.value
-                val completed = outcome?.completed ?: current.completed
-                val elapsedMs = outcome?.elapsedMs ?: runner.elapsedMs()
-                val rootTermination = outcome?.rootTermination
+                val completed = finalOutcome?.completed ?: current.completed
+                val elapsedMs = finalOutcome?.elapsedMs ?: runner.elapsedMs()
+                val rootTermination = finalOutcome?.rootTermination
                 val diagnosticResult = when {
                     rootTermination == RootSequenceTermination.COMPLETED -> rootTermination.name
-                    outcome?.stopped == true -> origin?.name ?: "STOP_CONFIRMED"
+                    finalOutcome?.stopped == true -> origin?.name ?: "STOP_CONFIRMED"
                     abort != null -> abort.name
                     rootTermination != null -> rootTermination.name
                     executionFailure != null -> "PLAYBACK_EXCEPTION"
                     coroutineCancelled -> "COROUTINE_CANCELLED"
-                    outcome == null -> "INTERRUPTED"
-                    outcome?.failure != null -> "PLAYBACK_FAILED"
+                    finalOutcome == null -> "INTERRUPTED"
+                    finalOutcome.failure != null -> "PLAYBACK_FAILED"
                     else -> "COMPLETED"
                 }
                 val conflictSummary = fresh.rootTimingConflicts.take(4).joinToString(",") {
@@ -1990,11 +1983,11 @@ class CalibrationOverlayService : Service() {
                         Log.w("DeltaPlayback", "session=$id could not record diagnostics", it)
                     }
                 }
-                val terminal = current.copy(phase=if(outcome == null || failure != null) PlaybackStatus.FAILED else PlaybackStatus.COMPLETED,
-                    elapsedMs = elapsedMs, stopped = outcome?.stopped == true, state = when {
+                val terminal = current.copy(phase=if(finalOutcome == null || failure != null) PlaybackStatus.FAILED else PlaybackStatus.COMPLETED,
+                    elapsedMs = elapsedMs, stopped = finalOutcome?.stopped == true, state = when {
                     failure != null -> "失败：$failure"
-                    outcome == null -> abort?.message ?: overlayText(R.string.overlay_interrupted)
-                    outcome?.stopped == true -> overlayText(
+                    finalOutcome == null -> abort?.message ?: overlayText(R.string.overlay_interrupted)
+                    finalOutcome.stopped -> overlayText(
                         if (!destroyed && panelAttached) R.string.overlay_stopped_restored else R.string.overlay_stopped_check,
                     )
                     else -> overlayText(
@@ -2052,15 +2045,15 @@ class CalibrationOverlayService : Service() {
             if (PlaybackPreparation.pending === prepared) rejectPendingStart(overlayText(R.string.overlay_interrupted))
         }
         scope.cancel()
-        runCatching { gamePanel?.releaseMusicKeyboard() }
-        runCatching { removeSessionMusic() }
-        runCatching { cancelGameMotion() }
+        val _ = runCatching { gamePanel?.releaseMusicKeyboard() }
+        val _ = runCatching { removeSessionMusic() }
+        val _ = runCatching { cancelGameMotion() }
         clearPlaybackFocus()
-        stopView?.let { runCatching { wm.removeViewImmediate(it) } }
+        stopView?.let { val _ = runCatching { wm.removeViewImmediate(it) } }
         stopView = null
         displayManager.unregisterDisplayListener(listener)
-        runCatching { removeMarkers() }
-        panel?.let { if (panelAttached) runCatching { wm.removeViewImmediate(it) } }; panelAttached = false; panel = null
+        val _ = runCatching { removeMarkers() }
+        panel?.let { if (panelAttached) { val _ = runCatching { wm.removeViewImmediate(it) } } }; panelAttached = false; panel = null
         gamePanel?.dispose()
         super.onDestroy()
     }

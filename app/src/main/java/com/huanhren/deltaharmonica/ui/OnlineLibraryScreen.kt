@@ -91,15 +91,20 @@ import com.huanhren.deltaharmonica.ui.theme.LocalAppearance
 import com.huanhren.deltaharmonica.ui.theme.LocalDeviceDensity
 import com.huanhren.deltaharmonica.ui.theme.LocalStudioGutters
 import com.huanhren.deltaharmonica.ui.theme.PrimaryButton
+import com.huanhren.deltaharmonica.ui.theme.ProductCard
 import com.huanhren.deltaharmonica.ui.theme.ProductSheet
 import com.huanhren.deltaharmonica.ui.theme.SecondaryAction
 import com.huanhren.deltaharmonica.ui.theme.SectionTitle
 import com.huanhren.deltaharmonica.ui.theme.Spacing
+import com.huanhren.deltaharmonica.ui.theme.StudioBadge
+import com.huanhren.deltaharmonica.ui.theme.StudioFilterChip
 import com.huanhren.deltaharmonica.ui.theme.StudioTheme
 import com.huanhren.deltaharmonica.ui.theme.SupportingText
 import com.huanhren.deltaharmonica.ui.theme.TextAction
 import com.huanhren.deltaharmonica.ui.theme.minimumToolbarDensity
 import com.huanhren.deltaharmonica.ui.theme.onSurfaceVariant
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.drop
@@ -152,7 +157,7 @@ internal fun OnlineLibraryScreen(
     val imports by model.imports.state.collectAsStateWithLifecycle()
     val canStart = rememberLibraryPlaybackIdle()
     val context = LocalContext.current.applicationContext
-    val musicPreferences = remember(context) { MusicCenterPreferences(context) }
+    val musicPreferences = model.musicPreferences ?: remember(context) { MusicCenterPreferences(context) }
     val favorites by musicPreferences.favoriteEntries.collectAsStateWithLifecycle()
     val workspace = model.midiWorkspace
     val defaultOptions = OnlineConversionOptions(workspace.candidatePolicy, workspace.candidateTranspose)
@@ -390,17 +395,32 @@ private fun OnlineCatalogScreen(
             }
             if (tags.isNotEmpty()) item(key = "tags") {
                 val allTags = stringResource(R.string.online_all_tags)
-                OverlayDropdownPreference(
-                    items = listOf(allTags) + tags,
-                    selectedIndex = tag?.let { tags.indexOf(it) + 1 } ?: 0,
-                    title = stringResource(R.string.online_tags),
-                    summary = tag ?: allTags,
-                    showValue = false,
-                    insideMargin = PaddingValues(vertical = Spacing.small),
-                    modifier = Modifier.heightIn(min = Spacing.touchTarget).testTag("online/tag-filter"),
-                    onSelectedIndexChange = { onTag(tags.getOrNull(it - 1)) },
-                )
-                HorizontalDivider(thickness = Dp.Hairline)
+                Column(verticalArrangement = Arrangement.spacedBy(Spacing.fine)) {
+                    LazyRow(
+                        Modifier.padding(top = Spacing.small),
+                        horizontalArrangement = Arrangement.spacedBy(Spacing.small),
+                    ) {
+                        item(key = "tag-all") {
+                            StudioFilterChip(allTags, tag == null, { onTag(null) })
+                        }
+                        items(tags.take(10), key = { "tag-$it" }) { candidate ->
+                            StudioFilterChip(candidate, tag == candidate, {
+                                onTag(if (tag == candidate) null else candidate)
+                            })
+                        }
+                    }
+                    OverlayDropdownPreference(
+                        items = listOf(allTags) + tags,
+                        selectedIndex = tag?.let { tags.indexOf(it) + 1 } ?: 0,
+                        title = stringResource(R.string.online_tags),
+                        summary = tag ?: allTags,
+                        showValue = false,
+                        insideMargin = PaddingValues(vertical = Spacing.small),
+                        modifier = Modifier.heightIn(min = Spacing.touchTarget).testTag("online/tag-filter"),
+                        onSelectedIndexChange = { onTag(tags.getOrNull(it - 1)) },
+                    )
+                    HorizontalDivider(thickness = Dp.Hairline)
+                }
             }
             if (loading || results == null) item(key = "loading") {
                 val label = if (loading) R.string.online_loading_catalog else R.string.online_searching_catalog
@@ -493,7 +513,7 @@ private fun OnlinePage(
     val gutters = LocalStudioGutters.current
     val background = StudioTheme.colorScheme.background
     Scaffold(
-        modifier = Modifier.widthIn(max = Spacing.contentWidth).fillMaxSize(),
+        modifier = Modifier.widthIn(max = 880.dp).fillMaxSize(),
         containerColor = background,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
@@ -541,21 +561,36 @@ private fun OnlineCatalogTab(label: String, selected: Boolean, modifier: Modifie
 private fun OnlineCatalogRow(entry: OnlineEntry, downloaded: Boolean, onClick: () -> Unit) {
     BasicComponent(
         modifier = Modifier.heightIn(min = Spacing.touchTarget).testTag("online/song/${entry.id}"),
-        startAction = { MusicArtwork(entry.id, Modifier.size(44.dp), corner = 12.dp) },
+        startAction = { MusicArtwork(entry.id, Modifier.size(46.dp), corner = 12.dp) },
         insideMargin = PaddingValues(vertical = Spacing.item),
         onClick = onClick,
         role = Role.Button,
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(Spacing.fine)) {
-            Text(entry.title, style = StudioTheme.typography.titleMedium.copy(lineBreak = LineBreak.Heading),
-                maxLines = 2, overflow = TextOverflow.Ellipsis)
-            if (entry.composer.isNotBlank()) SupportingText(entry.composer, maxLines = 2)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.small)) {
-                Text(musicDuration(entry.durationMs), style = StudioTheme.typography.value)
-                Text(stringResource(R.string.online_bpm_value, onlineBpm(entry.bpm)), style = StudioTheme.typography.value)
-                if (entry.difficulty > 0) Text(onlineDifficulty(entry.difficulty), style = StudioTheme.typography.value)
-                if (downloaded) Text(stringResource(R.string.online_downloaded),
-                    color = StudioTheme.colorScheme.primary, style = StudioTheme.typography.labelLarge)
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(Spacing.small),
+            ) {
+                Text(
+                    entry.title,
+                    Modifier.weight(1f, fill = false),
+                    style = StudioTheme.typography.titleMedium.copy(lineBreak = LineBreak.Heading),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (downloaded) {
+                    StudioBadge(stringResource(R.string.online_downloaded), accent = true)
+                }
+            }
+            if (entry.composer.isNotBlank()) SupportingText(entry.composer, maxLines = 1)
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(Spacing.small),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                StudioBadge(musicDuration(entry.durationMs))
+                StudioBadge(stringResource(R.string.online_bpm_value, onlineBpm(entry.bpm)))
+                if (entry.difficulty > 0) StudioBadge(onlineDifficulty(entry.difficulty))
+                entry.tags.take(2).forEach { tagName -> StudioBadge(tagName) }
             }
         }
     }
@@ -664,13 +699,29 @@ private fun OnlineDetailScreen(
         LazyColumn(page.testTag("online/details"), contentPadding = padding,
             verticalArrangement = Arrangement.spacedBy(Spacing.item)) {
             item(key = "title") {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Spacing.item),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    MusicArtwork(entry.id, Modifier.size(88.dp), corner = 12.dp)
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.fine)) {
-                        Text(current.title, Modifier.semantics { heading() },
-                            style = StudioTheme.typography.headlineMedium.copy(lineBreak = LineBreak.Heading))
-                        if (current.composer.isNotBlank()) SupportingText(current.composer)
+                ProductCard {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(Spacing.item),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        MusicArtwork(entry.id, Modifier.size(84.dp), corner = 14.dp)
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.fine)) {
+                            Text(
+                                current.title,
+                                Modifier.semantics { heading() },
+                                style = StudioTheme.typography.headlineMedium.copy(lineBreak = LineBreak.Heading),
+                            )
+                            if (current.composer.isNotBlank()) SupportingText(current.composer)
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(Spacing.small),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                StudioBadge(musicDuration(current.durationMs))
+                                StudioBadge(stringResource(R.string.online_bpm_value, onlineBpm(current.bpm)))
+                                if (current.difficulty > 0) StudioBadge(onlineDifficulty(current.difficulty))
+                            }
+                        }
                     }
                 }
             }
@@ -727,31 +778,39 @@ private fun OnlineDetailScreen(
                 }
             }
             item(key = "conversion") {
-                Column {
-                    HorizontalDivider(thickness = Dp.Hairline)
-                    ArrowPreference(title = stringResource(R.string.online_conversion_options),
-                        summary = stringResource(R.string.online_conversion_summary,
+                ProductCard {
+                    ArrowPreference(
+                        title = stringResource(R.string.online_conversion_options),
+                        summary = stringResource(
+                            R.string.online_conversion_summary,
                             stringResource(onlinePolicyLabel(chosen.policy)),
-                            stringResource(R.string.import_transpose, chosen.transpose)),
+                            stringResource(R.string.import_transpose, chosen.transpose),
+                        ),
                         modifier = Modifier.heightIn(min = Spacing.touchTarget).testTag("online/conversion-options"),
-                        insideMargin = PaddingValues(vertical = Spacing.item), enabled = canPrepare && stage == null,
-                        onClick = { editing = chosen })
+                        insideMargin = PaddingValues(vertical = Spacing.small),
+                        enabled = canPrepare && stage == null,
+                        onClick = { editing = chosen },
+                    )
                     if (onToggleFavorite != null) {
-                        BasicComponent(title = stringResource(if (favorite) R.string.game_music_unfavorite else R.string.game_music_favorite),
+                        HorizontalDivider(thickness = Dp.Hairline)
+                        BasicComponent(
+                            title = stringResource(if (favorite) R.string.game_music_unfavorite else R.string.game_music_favorite),
                             modifier = Modifier.heightIn(min = Spacing.touchTarget).testTag("online/favorite"),
-                            insideMargin = PaddingValues(vertical = Spacing.small), role = Role.Button,
-                            onClick = { onToggleFavorite(current) })
+                            insideMargin = PaddingValues(vertical = Spacing.small),
+                            role = Role.Button,
+                            onClick = { onToggleFavorite(current) },
+                        )
                     }
                 }
             }
             if (inspect != null && detail != null) item(key = "compatibility") {
-                Column(verticalArrangement = Arrangement.spacedBy(Spacing.fine)) {
+                ProductCard {
                     val report = compatibility
                     if (report == null) {
                         SupportingText(stringResource(R.string.score_compatibility_checking))
                     } else {
                         val invalid = report.status == SongCompatibility.INCOMPATIBLE
-                        SupportingText(stringResource(report.status.label()), error = invalid)
+                        StudioBadge(stringResource(report.status.label()), accent = !invalid, error = invalid)
                         report.errors.forEach { SupportingText(musicDiagnostic(it), error = true) }
                         if (report.unmappedCount > 0) {
                             SupportingText(stringResource(R.string.score_unmapped, report.unmappedCount), error = true)
@@ -759,7 +818,7 @@ private fun OnlineDetailScreen(
                     }
                 }
             }
-            item(key = "metadata") { OnlineDetails(current) }
+            item(key = "metadata") { ProductCard { OnlineDetails(current) } }
         }
     }
     editing?.let { draft ->
@@ -863,7 +922,6 @@ private fun onlinePolicyLabel(policy: MonophonyPolicy): Int = when (policy) {
 @Composable
 private fun OnlineDetails(entry: OnlineEntry) {
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.small)) {
-        HorizontalDivider(thickness = Dp.Hairline)
         SectionTitle(stringResource(R.string.online_score_metadata))
         if (entry.uploader.isNotBlank()) OnlineMetadata(stringResource(R.string.online_uploader), entry.uploader)
         OnlineMetadata(stringResource(R.string.online_tempo), onlineBpm(entry.bpm), numeric = true)

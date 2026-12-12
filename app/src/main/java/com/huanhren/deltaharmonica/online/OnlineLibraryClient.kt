@@ -115,7 +115,7 @@ internal class OnlineLibraryClient(
                 // Some URLConnection implementations lock while reading. Disconnect on
                 // I/O so a blocked socket can't hold up cancellation on the UI thread.
                 Dispatchers.IO.dispatch(EmptyCoroutineContext, Runnable {
-                    runCatching { connection.disconnect() }
+                    val _ = runCatching { connection.disconnect() }
                 })
             }
             try {

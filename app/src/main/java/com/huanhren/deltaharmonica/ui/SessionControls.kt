@@ -280,41 +280,56 @@ internal fun MiniPlayer(
         active -> R.string.session_pause
         else -> R.string.studio_play
     }
-    val shape = RoundedCornerShape(12.dp)
+    val shape = RoundedCornerShape(16.dp)
     val expand = stringResource(R.string.session_expand)
-    val panel = lerp(colors.surface, coverAmbient(id), if (colors.surface.luminance() < .2f) .12f else .07f)
-    Box(modifier.padding(horizontal = Spacing.page, vertical = Spacing.fine).testTag("mini/player")) {
+    val compactViewport = rememberViewportHeightDp() < 440.dp
+    val panel = lerp(colors.surface, coverAmbient(id), if (colors.surface.luminance() < .2f) .14f else .08f)
+    val rim = if (active || paused) colors.primary.copy(alpha = .45f) else colors.outline.copy(alpha = .36f)
+    Box(
+        modifier.padding(
+            horizontal = Spacing.page,
+            vertical = if (compactViewport) 2.dp else Spacing.fine,
+        ).testTag("mini/player"),
+    ) {
         Box(
             Modifier.coverTransition(id, "mini", "container").matchParentSize()
-                .background(panel, shape).border(1.dp, colors.outline.copy(alpha = .45f), shape),
+                .background(panel, shape).border(1.dp, rim, shape),
         )
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            Modifier.fillMaxWidth().padding(end = Spacing.fine),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             Column(
                 Modifier.weight(1f).heightIn(min = Spacing.touchTarget).testTag("mini/open")
                     .clip(shape)
                     .clickable(role = Role.Button, onClickLabel = expand) { onOpen(false) }
-                    .padding(horizontal = Spacing.small, vertical = Spacing.fine),
-                verticalArrangement = Arrangement.spacedBy(Spacing.fine),
+                    .padding(horizontal = Spacing.item, vertical = if (compactViewport) 4.dp else 6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(Spacing.small),
+                    horizontalArrangement = Arrangement.spacedBy(Spacing.item),
                 ) {
-                    MusicArtwork(id, Modifier.size(36.dp), 12.dp, "mini")
-                    Column(Modifier.weight(1f)) {
+                    MusicArtwork(id, Modifier.size(if (compactViewport) 34.dp else 40.dp), 10.dp, "mini")
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
                         Text(
                             title, Modifier.coverTransition(id, "mini", "title"),
                             style = StudioTypography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                            color = colors.onSurface,
                             maxLines = 1, overflow = TextOverflow.Ellipsis,
                         )
                         Text(
                             stringResource(sessionStatus(progress, readyHint)), style = StudioTypography.bodySmall,
-                            color = if (progress.phase == PlaybackStatus.FAILED) colors.error else colors.onSurfaceSecondary,
-                            maxLines = 2, overflow = TextOverflow.Ellipsis,
+                            color = when {
+                                progress.phase == PlaybackStatus.FAILED -> colors.error
+                                active -> colors.primary
+                                else -> colors.onSurfaceSecondary
+                            },
+                            maxLines = if (compactViewport) 1 else 2, overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }
-                MiniTimeline(workspace, Modifier.testTag("mini/progress"))
+                MiniTimeline(workspace, Modifier.fillMaxWidth().testTag("mini/progress"))
             }
             MusicIconButton(
                 glyph, stringResource(actionLabel), {
@@ -326,6 +341,7 @@ internal fun MiniPlayer(
                 },
                 Modifier.testTag("mini/control"),
                 enabled = paused || canCancel || progress.phase == PlaybackStatus.PLAYING || controls.canStart && allowStart,
+                background = if (active || paused) colors.primaryContainer else Color.Transparent,
                 foreground = colors.primary, animateGlyph = true, shape = CircleShape,
             )
             if (controls.canStop && !canCancel) {

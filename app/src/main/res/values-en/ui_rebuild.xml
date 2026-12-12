@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="studio_hub_subtitle">Find, import, and play harmonica scores with precision</string>
+    <string name="studio_discover_online_desc">Search public scores, check compatibility, and save offline</string>
+    <string name="studio_import_file_desc">Supports MIDI, RMID, ZIP, DFHS1, and JSON scripts</string>
+    <string name="studio_overlay_desc">Launch floating controls and the in-game music center</string>
+    <string name="studio_readiness_ready">Ready</string>
+    <string name="studio_readiness_attention">Setup needed</string>
+    <string name="studio_filter_all">All</string>
+    <string name="studio_filter_favorites">Favorites</string>
+    <string name="studio_local_tab">Local</string>
+    <string name="studio_online_entry_subtitle">Search public scores, preview compatibility, and save offline</string>
+    <string name="import_supported_formats">Formats: MIDI (.mid) · RMID (.rmi) · Single-MIDI ZIP · DFHS1 (.dfhs) · JSON script</string>
+    <string name="import_reset_transpose">Reset 0</string>
+    <string name="player_speed_075">0.75×</string>
+    <string name="player_speed_050">0.5×</string>
+    <string name="player_sync_ready">Synced: %1$s · %2$s</string>
+    <string name="player_sync_needed">Sync game register &amp; semitone</string>
+    <string name="calibration_move_panel">Move panel corner</string>
+    <string name="calibration_fine_nudge">Pixel fine-tune</string>
+    <string name="calibration_legend_notes">Notes 1–8</string>
+    <string name="calibration_legend_controls">Register &amp; Semitone</string>
+    <string name="settings_overview_title">Performance readiness</string>
+    <string name="game_music_local_favorite_tag">Local favorite</string>
+</resources>

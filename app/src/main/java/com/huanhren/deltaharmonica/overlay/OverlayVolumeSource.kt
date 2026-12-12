@@ -2,10 +2,12 @@ package com.huanhren.deltaharmonica.overlay
 
 import android.content.Context
 import android.media.AudioManager
-import android.os.Build
 import android.view.View
 import android.widget.TextView
 import com.huanhren.deltaharmonica.R
+import com.huanhren.deltaharmonica.playback.MediaVolumeState
+import com.huanhren.deltaharmonica.playback.adjustMediaVolumeStep
+import com.huanhren.deltaharmonica.playback.readMediaVolumeState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -21,7 +23,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 internal data class OverlayMediaVolume(val level: Int, val min: Int, val max: Int, val adjustable: Boolean) {
-    val percent get() = (level * 100 / max.coerceAtLeast(1)).coerceIn(0, 100)
+    private val state = MediaVolumeState(level = level, minimum = min, maximum = max, fixed = !adjustable)
+    val percent get() = state.percent
     val canLower get() = adjustable && level > min
     val canRaise get() = adjustable && level < max
 }
@@ -80,22 +83,16 @@ internal fun overlayVolumeSource(context: Context, scope: CoroutineScope): Overl
     val audio = context.getSystemService(AudioManager::class.java)
     return OverlayVolumeSource(scope, read = {
         withContext(Dispatchers.IO) {
-            if (audio == null) return@withContext null
-            runCatching {
+            audio?.readMediaVolumeState()?.let {
                 OverlayMediaVolume(
-                    level = audio.getStreamVolume(AudioManager.STREAM_MUSIC),
-                    min = if (Build.VERSION.SDK_INT >= 28) audio.getStreamMinVolume(AudioManager.STREAM_MUSIC) else 0,
-                    max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC),
-                    adjustable = !audio.isVolumeFixed,
+                    level = it.level,
+                    min = it.minimum,
+                    max = it.maximum,
+                    adjustable = it.adjustable,
                 )
-            }.getOrNull()
+            }
         }
     }, adjust = { step ->
-        val direction = if (step > 0) AudioManager.ADJUST_RAISE else AudioManager.ADJUST_LOWER
-        try {
-            audio?.adjustStreamVolume(AudioManager.STREAM_MUSIC, direction, 0)
-        } catch (_: RuntimeException) {
-            // Some routes or system policies refuse volume adjustments.
-        }
+        audio?.adjustMediaVolumeStep(step)
     })
 }

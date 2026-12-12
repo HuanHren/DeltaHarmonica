@@ -199,6 +199,9 @@ internal class GameMusicCenter(
             prefs.favoriteEntries.collect { if (shown && (tab == Tab.FAVORITES || currentEntry != null)) render() }
         }
         scope.launch {
+            prefs.searchHistory.collect { if (shown && tab == Tab.ONLINE && history) render() }
+        }
+        scope.launch {
             PlaybackPreparation.progress
                 .collect { if (shown && !activeSession && (currentEntry != null || currentLocal != null)) render() }
         }
@@ -453,7 +456,13 @@ internal class GameMusicCenter(
                     }
                 }
             }
-            Tab.FAVORITES -> prefs.favorites.values.toList().asReversed().map(::onlineRow)
+            Tab.FAVORITES -> {
+                val localFavorites = model.songs.items.value
+                    .filter { it.online == null && it.favorite && it.id !in model.songs.problems.value }
+                    .map { Row("★ " + it.displayName, label(R.string.game_music_local_favorite_tag), item = it) }
+                val onlineFavorites = prefs.favorites.values.toList().asReversed().map(::onlineRow)
+                localFavorites + onlineFavorites
+            }
         }
         tools.visibility = if (tools.isEmpty()) View.GONE else View.VISIBLE
         adapter.submit(rows)
@@ -492,6 +501,19 @@ internal class GameMusicCenter(
         val actions = row()
         actions.action(label(R.string.action_back)) { backToList() }
         if (entry == null) {
+            if (item != null) {
+                val localFav = model.isSongFavorite(item, prefs.favorites)
+                actions.action(
+                    label(if (localFav) R.string.game_music_unfavorite else R.string.game_music_favorite),
+                    selected = localFav,
+                    enabled = mayActivate(),
+                ) {
+                    model.toggleSongFavorite(item, prefs) { failure ->
+                        if (failure != null) transferMessage = failure
+                        render()
+                    }
+                }
+            }
             detailBody.addView(actions)
             if (item != null) {
                 detailBody.addView(style.text(localSource(item)))

@@ -1,5 +1,6 @@
 package com.huanhren.deltaharmonica.ui
 
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
@@ -15,7 +16,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -61,33 +66,63 @@ internal fun BoxScope.CalibrationCanvasPanel(
     val margin = with(density) { Spacing.small.roundToPx() }
     val left = safe.getLeft(density, direction) + margin
     val top = safe.getTop(density) + margin
-    val width = geometry.size.width - left - safe.getRight(density, direction) - margin
-    val height = geometry.size.height - top - safe.getBottom(density) - margin
+    val width = (geometry.size.width - left - safe.getRight(density, direction) - margin).coerceAtLeast(1)
+    val height = (geometry.size.height - top - safe.getBottom(density) - margin).coerceAtLeast(1)
     val bounds = CalibrationPanelFrame(left, top, width, height)
     val points = remember(geometry, targets) {
         targets.map { Coordinates.toLocal(it.position, geometry.origin, geometry.display.size) }
     }
-    val preferred = ScreenPoint(left.toFloat(), top.toFloat())
-    val expandedFrame = with(density) {
-        placeCalibrationPanel(bounds, 352.dp.roundToPx(), (touch * 4).roundToPx(), (touch * 2).roundToPx(),
-            440.dp.roundToPx(), points, 28.dp.roundToPx(), preferred)
+    var cornerIndex by rememberSaveable { mutableIntStateOf(0) }
+    val preferred = remember(bounds, cornerIndex) {
+        when (cornerIndex % 4) {
+            1 -> ScreenPoint((bounds.right - 1).toFloat(), bounds.top.toFloat())
+            2 -> ScreenPoint((bounds.right - 1).toFloat(), (bounds.bottom - 1).toFloat())
+            3 -> ScreenPoint(bounds.left.toFloat(), (bounds.bottom - 1).toFloat())
+            else -> ScreenPoint(bounds.left.toFloat(), bounds.top.toFloat())
+        }
     }
-    val showExpanded = expanded && expandedFrame != null
-    val frame = (if (showExpanded) expandedFrame else with(density) {
-        placeCalibrationPanel(bounds, 236.dp.roundToPx(), (touch * 3).roundToPx(), touch.roundToPx(),
-            touch.roundToPx(), points, 28.dp.roundToPx(), preferred)
-    }) ?: return
+    val headerRowPx = with(density) {
+        maxOf(touch, (44.dp * density.fontScale.coerceAtLeast(1f))).roundToPx()
+    }
+    // Always guarantee a docked fallback frame if markers leave no gap, so the user can never be locked out of Save.
+    val expandedFrame = with(density) {
+        val preferredWidthPx = 368.dp.roundToPx().coerceAtMost(bounds.width)
+        val minWidthPx = (touch * 4).roundToPx().coerceAtMost(bounds.width)
+        val minHeightPx = (headerRowPx * 2).coerceAtMost(bounds.height)
+        val maxHeightPx = minOf(460.dp.roundToPx(), (bounds.height * 0.86f).toInt().coerceAtLeast(minHeightPx))
+        placeCalibrationPanel(
+            bounds, preferredWidthPx, minWidthPx, minHeightPx,
+            maxHeightPx, points, 26.dp.roundToPx(), preferred,
+        ) ?: dockedCornerFrame(bounds, preferredWidthPx, maxHeightPx, cornerIndex)
+    }
+    val collapsedFrame = with(density) {
+        val preferredWidthPx = 264.dp.roundToPx().coerceAtMost(bounds.width)
+        val minWidthPx = (touch * 3).roundToPx().coerceAtMost(bounds.width)
+        val collapsedHeightPx = headerRowPx.coerceAtMost(bounds.height)
+        placeCalibrationPanel(
+            bounds, preferredWidthPx, minWidthPx, collapsedHeightPx,
+            collapsedHeightPx, points, 26.dp.roundToPx(), preferred,
+        ) ?: dockedCornerFrame(bounds, preferredWidthPx, collapsedHeightPx, cornerIndex)
+    }
+    val showExpanded = expanded
+    val frame = if (showExpanded) expandedFrame else collapsedFrame
+    val shape = if (showExpanded) ShapeTokens.card else ShapeTokens.pill
+    val colors = StudioTheme.colorScheme
     Surface(
         modifier = Modifier.align(AbsoluteAlignment.TopLeft)
             .absoluteOffset { IntOffset(frame.left, frame.top) }
             .width(with(density) { frame.width.toDp() })
             .heightIn(max = with(density) { frame.height.toDp() })
+            .border(1.dp, colors.outline.copy(alpha = 0.35f), shape)
             .testTag("$tag/panel"),
-        shape = if (showExpanded) ShapeTokens.card else ShapeTokens.pill,
-        color = StudioTheme.colorScheme.surface,
+        shape = shape,
+        color = colors.surface,
     ) {
         Column {
-            Row(Modifier.fillMaxWidth().heightIn(min = touch), verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = touch),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 val backLabel = stringResource(R.string.action_back)
                 IconButton(
                     onClick = onBack,
@@ -96,7 +131,7 @@ internal fun BoxScope.CalibrationCanvasPanel(
                     minHeight = touch,
                     modifier = Modifier.semantics { contentDescription = backLabel },
                 ) {
-                    ProductGlyph(ProductIcon.Back, StudioTheme.colorScheme.onSurface)
+                    ProductGlyph(ProductIcon.Back, colors.onSurface)
                 }
                 Text(
                     title,
@@ -105,21 +140,29 @@ internal fun BoxScope.CalibrationCanvasPanel(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                val label = stringResource(when {
-                    expandedFrame == null -> R.string.calibration_panel_no_space
-                    showExpanded -> R.string.calibration_collapse
-                    else -> R.string.calibration_show
-                })
+                val moveCornerLabel = stringResource(R.string.calibration_move_panel)
+                IconButton(
+                    onClick = { cornerIndex = (cornerIndex + 1) % 4 },
+                    minWidth = touch,
+                    minHeight = touch,
+                    modifier = Modifier.testTag("$tag/move-corner")
+                        .semantics { contentDescription = moveCornerLabel },
+                ) {
+                    ProductGlyph(ProductIcon.Overlay, colors.onSurfaceSecondary)
+                }
+                val label = stringResource(if (showExpanded) R.string.calibration_collapse else R.string.calibration_show)
                 IconButton(
                     onClick = { onExpandedChange(!showExpanded) },
-                    enabled = expandedFrame != null,
                     minWidth = touch,
                     minHeight = touch,
                     modifier = Modifier.testTag(if (showExpanded) "$tag/collapse" else "$tag/expand")
                         .semantics { contentDescription = label },
                 ) {
-                    ProductGlyph(ProductIcon.Chevron, StudioTheme.colorScheme.onSurface,
-                        Modifier.rotate(if (showExpanded) -90f else 90f))
+                    ProductGlyph(
+                        ProductIcon.Chevron,
+                        colors.onSurface,
+                        Modifier.rotate(if (showExpanded) -90f else 90f),
+                    )
                 }
             }
             if (showExpanded) {
@@ -132,6 +175,19 @@ internal fun BoxScope.CalibrationCanvasPanel(
             }
         }
     }
+}
+
+private fun dockedCornerFrame(
+    bounds: CalibrationPanelFrame,
+    width: Int,
+    height: Int,
+    cornerIndex: Int,
+): CalibrationPanelFrame {
+    val w = width.coerceIn(1, bounds.width)
+    val h = height.coerceIn(1, bounds.height)
+    val left = if (cornerIndex % 4 == 1 || cornerIndex % 4 == 2) bounds.right - w else bounds.left
+    val top = if (cornerIndex % 4 == 2 || cornerIndex % 4 == 3) bounds.bottom - h else bounds.top
+    return CalibrationPanelFrame(left, top, w, h)
 }
 
 @Composable
