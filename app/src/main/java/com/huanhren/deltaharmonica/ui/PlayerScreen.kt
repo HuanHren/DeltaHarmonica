@@ -254,9 +254,14 @@ fun PlayerScreen(
                 contentAlignment = Alignment.TopCenter,
             ) {
                 val viewportWidth = maxWidth
-                val viewportHeight = maxHeight
+                val navigation = LocalNavigationBarSpace.current
+                // Keep the cover size fixed while the scroll viewport gains or loses space.
+                val viewportHeight = (maxHeight - navigation.height).coerceAtLeast(0.dp)
                 Column(
-                    Modifier.widthIn(max = 940.dp).fillMaxWidth().verticalScroll(rememberScrollState())
+                    Modifier.widthIn(max = 940.dp).fillMaxWidth().padding(navigation.visible)
+                        .testTag("player/scroll")
+                        .verticalScroll(rememberScrollState(), overscrollEffect = null)
+                        .padding(navigation.hidden)
                         .padding(horizontal = Spacing.page)
                         .padding(top = Spacing.fine, bottom = Spacing.section),
                     verticalArrangement = Arrangement.spacedBy(Spacing.item),

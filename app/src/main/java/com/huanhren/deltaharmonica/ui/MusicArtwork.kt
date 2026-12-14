@@ -43,7 +43,7 @@ internal object MusicMotion {
     const val transport = 180
     const val navigation = 210
     const val navigationReturn = 240L
-    const val navigationExit = 96
+    const val navigationSlide = 160
 
     fun pressSpring(pressed: Boolean): SpringSpec<Float> =
         if (pressed) folmeSpring(damping = 0.94f, response = 0.12f)
@@ -57,9 +57,6 @@ internal object MusicMotion {
         folmeSpring(damping = 0.92f, response = 0.26f, visibilityThreshold = IntOffset.VisibilityThreshold)
 
     fun tabFadeSpring(): SpringSpec<Float> = folmeSpring(damping = 0.96f, response = 0.20f)
-
-    fun capsuleOffsetSpring(): SpringSpec<IntOffset> =
-        folmeSpring(damping = 1f, response = 0.12f, visibilityThreshold = IntOffset.VisibilityThreshold)
 
     fun capsuleFadeSpring(): SpringSpec<Float> = folmeSpring(damping = 0.96f, response = 0.12f)
 
@@ -122,7 +119,7 @@ internal val LocalCoverTransition = staticCompositionLocalOf<CoverTransition?> {
 internal fun Modifier.coverTransition(id: String, origin: String, part: String = "cover"): Modifier {
     val transition = LocalCoverTransition.current ?: return this
     val source = if (origin == "player") transition.destinationOrigin else origin
-    if (part == "container" && source != "mini") return this
+    if (source != "mini") return this
     return with(transition.shared) {
         val state = rememberSharedContentState(key = Triple(id, source, part))
         when (part) {
@@ -140,7 +137,6 @@ internal fun Modifier.coverTransition(id: String, origin: String, part: String =
 @Composable
 internal fun Modifier.playerToolbarReveal(): Modifier {
     val cover = LocalCoverTransition.current ?: return this
-    if (cover.destinationOrigin == "tab") return this
     val opacity by cover.visibility.transition.animateFloat(
         transitionSpec = {
             if (targetState == EnterExitState.Visible) tween(90, delayMillis = 112)

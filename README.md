@@ -4,9 +4,9 @@ Android 游戏口琴演奏助手。可搜索和下载公开曲谱，也可导入
 
 ## 下载
 
-[正式版下载](https://github.com/HuanHren/DeltaHarmonica/releases/latest) · [更新日志](CHANGELOG.md) · [2.5.1 发布验收](docs/RELEASE_2_5_1_REPORT.md)
+[正式版下载](https://github.com/HuanHren/DeltaHarmonica/releases/latest) · [更新日志](CHANGELOG.md) · [2.5.2 发布验收](docs/RELEASE_2_5_2_REPORT.md)
 
-> **从 GitHub v2.5.0 升级需要先备份，再卸载旧版、安装新版。** 该版本与 v2.5.1 的签名不同，无法直接覆盖。请先导出要保留的曲谱，确认备份可用，并记录校准和偏好设置。卸载会清除应用本地数据。使用新签名的同包名版本可直接覆盖升级，无需卸载。
+> **GitHub v2.5.1 可直接覆盖升级，无需卸载。** 如果你仍在使用 GitHub v2.5.0，因签名已更换，请先导出曲谱并确认备份可用，记录校准和偏好设置，再卸载旧版、安装新版。卸载会清除应用本地数据。
 
 ## 使用
 

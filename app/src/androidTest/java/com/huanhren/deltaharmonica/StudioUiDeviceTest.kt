@@ -115,6 +115,8 @@ class StudioUiDeviceTest {
         openSettings()
         compose.onNodeWithTag("studio/settings/back").assertDoesNotExist()
         captureStudioFrame(compose, "settings-index")
+        checkLastRowAboveNavigation(compose, "studio/settings-scroll", "studio/settings/category/about", "settings-bottom")
+        compose.onNodeWithTag("studio/settings/search").performScrollTo()
         val categories = listOf("playback", "overlay", "calibration", "library", "appearance", "system", "about")
         for (category in categories) {
             openSettingsCategory(category)
@@ -332,18 +334,32 @@ class StudioUiDeviceTest {
         val initialViewport = settings.fetchSemanticsNode()
         val scrollBefore = initialViewport.config[SemanticsProperties.VerticalScrollAxisRange].value()
         val visibleBottom = initialViewport.boundsInRoot.bottom
+        val fullRange = initialViewport.config[SemanticsProperties.VerticalScrollAxisRange].maxValue()
         captureStudioFrame(compose, "settings-landscape-docked")
         compose.mainClock.autoAdvance = false
         try {
             settings.performTouchInput {
                 down(Offset(centerX, height * .66f))
-                for (fraction in listOf(.16f, .34f, .54f, .72f, .86f, .96f, .992f, 1f)) {
-                    moveTo(Offset(centerX, height * (.66f - .31f * fraction)), delayMillis = 48)
-                }
+                // Each injected move advances the test clock. Pause after crossing touch slop.
+                moveBy(Offset(0f, -height * .24f), delayMillis = 48)
+            }
+            compose.mainClock.advanceTimeBy(80)
+            val halfway = settings.fetchSemanticsNode()
+            val middleBottom = halfway.boundsInRoot.bottom
+            val movingBar = compose.onNodeWithTag("studio/bar-docked").fetchSemanticsNode()
+            assertTrue("List should expand with the moving navigation bar", middleBottom > visibleBottom)
+            assertEquals(middleBottom, movingBar.boundsInRoot.top, 2f)
+            assertEquals(fullRange, halfway.config[SemanticsProperties.VerticalScrollAxisRange].maxValue(), 1f)
+            captureIsolatedFrame("settings-navigation-mid")
+            settings.performTouchInput {
+                moveBy(Offset(0f, -height * .07f), delayMillis = 120)
+                moveBy(Offset(0f, -1f), delayMillis = 120)
                 up()
             }
-            compose.mainClock.advanceTimeBy(176)
+            compose.mainClock.advanceTimeBy(112)
             val hiddenViewport = settings.fetchSemanticsNode()
+            assertEquals(fullRange, hiddenViewport.config[SemanticsProperties.VerticalScrollAxisRange].maxValue(), 1f)
+            assertTrue(hiddenViewport.boundsInRoot.bottom > middleBottom)
             val scrollAfter = hiddenViewport.config[SemanticsProperties.VerticalScrollAxisRange].value()
             assertTrue("Touch input did not scroll Settings: $scrollBefore to $scrollAfter", scrollAfter > scrollBefore)
             assertTrue("The hidden bottom bar should give the viewport extra room",
@@ -358,7 +374,7 @@ class StudioUiDeviceTest {
                 down(Offset(centerX, height * .38f))
                 moveBy(Offset(0f, height * .24f), delayMillis = 120)
             }
-            compose.mainClock.advanceTimeBy(176)
+            compose.mainClock.advanceTimeBy(192)
             capsule.assertIsNotDisplayed()
             settings.performTouchInput {
                 moveBy(Offset(0f, -height * .18f), delayMillis = 120)
@@ -1003,6 +1019,25 @@ internal fun ComposeTestRule.recreateStudioActivity() {
         }
         replaced
     }
+}
+
+internal fun checkLastRowAboveNavigation(
+    compose: ComposeTestRule,
+    scrollTag: String,
+    rowTag: String,
+    frame: String,
+) {
+    val viewport = compose.onNodeWithTag(scrollTag)
+    val last = compose.onNodeWithTag(rowTag)
+    last.performScrollTo()
+    viewport.performTouchInput { swipeUp() }
+    compose.mainClock.advanceTimeBy(1_200)
+    val bar = compose.waitForTag("studio/capsule", displayed = true)
+    val row = last.assertIsDisplayed().fetchSemanticsNode()
+    // A clipped row can still satisfy assertIsDisplayed.
+    assertEquals(row.size.height.toFloat(), row.boundsInRoot.height, 2f)
+    assertTrue("Last row extends under navigation", row.boundsInRoot.bottom <= bar.fetchSemanticsNode().boundsInRoot.top)
+    captureStudioFrame(compose, frame)
 }
 
 internal fun captureStudioFrame(compose: ComposeTestRule, name: String, includeSystemUi: Boolean = false) {

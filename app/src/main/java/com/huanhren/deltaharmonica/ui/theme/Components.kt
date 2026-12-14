@@ -56,6 +56,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.huanhren.deltaharmonica.R
+import com.huanhren.deltaharmonica.ui.LocalNavigationBarSpace
 import com.huanhren.deltaharmonica.ui.ProductGlyph
 import com.huanhren.deltaharmonica.ui.ProductIcon
 import top.yukonga.miuix.kmp.basic.Button as MiuixButton
@@ -161,12 +162,15 @@ fun Page(
                 }
             },
         ) { padding ->
+            val navigation = LocalNavigationBarSpace.current
             val headerScroll = if (scrollBehavior == null) Modifier else Modifier.nestedScroll(scrollBehavior.nestedScrollConnection)
             Column(
                 modifier.fillMaxSize()
                     .padding(padding)
+                    .padding(navigation.visible)
                     .then(headerScroll)
                     .verticalScroll(rememberScrollState())
+                    .padding(navigation.hidden)
                     .padding(horizontal = Spacing.page, vertical = if (windowHeight < 440.dp) Spacing.small else Spacing.item),
                 verticalArrangement = Arrangement.spacedBy(if (windowHeight < 440.dp) Spacing.small else Spacing.item),
                 content = content,

@@ -149,9 +149,11 @@ internal fun SettingsScreen(
                 }
             },
         ) { padding ->
-            Column(Modifier.fillMaxSize().padding(padding).testTag("studio/settings-scroll")
+            val navigation = LocalNavigationBarSpace.current
+            Column(Modifier.fillMaxSize().padding(padding).padding(navigation.visible).testTag("studio/settings-scroll")
                 .then(if (expanded) Modifier.nestedScroll(header.nestedScrollConnection) else Modifier)
-                .verticalScroll(scroll).padding(horizontal = Spacing.page)
+                .verticalScroll(scroll, overscrollEffect = null).padding(navigation.hidden)
+                .padding(horizontal = Spacing.page)
                 .padding(top = Spacing.small, bottom = Spacing.section),
                 verticalArrangement = Arrangement.spacedBy(Spacing.section)) {
                 if (searching) {

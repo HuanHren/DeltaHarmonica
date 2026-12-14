@@ -43,6 +43,7 @@ import com.huanhren.deltaharmonica.ui.theme.ThemeMode
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Assert.assertEquals
 import org.junit.Before
 import org.junit.Rule
@@ -197,6 +198,24 @@ class ProductUiDeviceTest {
         compose.onNodeWithTag("player/collapse").performClick()
         compose.waitForTag("mini/open", displayed = true).assertExists()
         captureStudioFrame(compose, "library-mini-player")
+        // Open the already active song directly from its library row, as opposed to the dock.
+        compose.mainClock.autoAdvance = false
+        try {
+            compose.onNode(hasText("雨后的站台") and hasAnyAncestor(hasTestTag("library/list")) and hasClickAction()).performSemanticsAction(SemanticsActions.OnClick)
+            compose.mainClock.advanceTimeBy(64)
+            captureStudioFrame(compose, "library-player-early")
+            compose.mainClock.advanceTimeBy(80)
+            captureStudioFrame(compose, "library-player-entering")
+            val handle = compose.onNodeWithTag("player/drag-handle").fetchSemanticsNode()
+            val bar = compose.onNodeWithTag("studio/capsule").fetchSemanticsNode()
+            assertTrue("Row tap triggered full-screen sheet travel", handle.boundsInRoot.top < bar.boundsInRoot.top / 4)
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+        compose.waitForTag("player/current-note")
+        checkLastRowAboveNavigation(compose, "player/scroll", "player/volume", "player-bottom")
+        compose.onNodeWithTag("player/collapse").performClick()
+        compose.waitForTag("mini/open", displayed = true)
         val beforeExpand = PlaybackPreparation.progress.value
         compose.mainClock.autoAdvance = false
         try {

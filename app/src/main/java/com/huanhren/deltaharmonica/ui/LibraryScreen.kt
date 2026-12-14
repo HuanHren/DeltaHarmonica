@@ -300,7 +300,7 @@ internal fun LibraryScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(Spacing.small),
                             ) {
-                                MusicArtwork(item.id, Modifier.size(38.dp), 10.dp, "recent")
+                                MusicArtwork(item.id, Modifier.size(38.dp), 10.dp)
                                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
                                     Text(
                                         item.displayTitle(),
@@ -437,6 +437,9 @@ internal fun LibraryScreen(
                         actionsId = item.id
                     },
                 )
+            }
+            item(key = "navigation-tail") {
+                Spacer(Modifier.padding(LocalNavigationBarSpace.current.hidden))
             }
         }
     }
@@ -660,7 +663,7 @@ private fun LibraryRow(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(Spacing.item),
         ) {
-            MusicArtwork(item.id, Modifier.size(44.dp), 12.dp, "list")
+            MusicArtwork(item.id, Modifier.size(44.dp), 12.dp)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
                     title,

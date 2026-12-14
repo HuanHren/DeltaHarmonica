@@ -234,7 +234,7 @@ private fun HomeStageCard(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(Spacing.item),
         ) {
-            MusicArtwork(seedKey, Modifier.size(72.dp), 14.dp, origin = if (current) "home" else null)
+            MusicArtwork(seedKey, Modifier.size(72.dp), 14.dp)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.fine)) {
                 if (selected) {
                     FlowRow(

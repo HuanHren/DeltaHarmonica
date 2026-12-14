@@ -9,7 +9,11 @@ import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.*
-import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.core.FastOutLinearInEasing
+import androidx.compose.animation.core.LinearOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -18,6 +22,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
@@ -32,7 +37,6 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
@@ -87,8 +91,6 @@ fun AppNavigation(model: AppViewModel, activity: Activity) {
     var startRequestEntry by remember { mutableStateOf<String?>(null) }
     val capsuleScroll = remember(route, appearance.hideOnScroll) { Channel<Unit>(Channel.CONFLATED) }
     var capsuleVisible by remember(capsuleScroll) { mutableStateOf(true) }
-    val capsuleTransition = remember(capsuleScroll) { MutableTransitionState(true) }
-    capsuleTransition.targetState = capsuleVisible
     val effects = effectiveSurfaceEffects()
     var materialReady by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
@@ -107,17 +109,13 @@ fun AppNavigation(model: AppViewModel, activity: Activity) {
     val gesture = remember(capsuleScroll, density) { NavigationScrollGesture(with(density) { 18.dp.toPx() }) }
     val scroll = remember(capsuleScroll, gesture) {
         object : NestedScrollConnection {
-            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-                if (source == NestedScrollSource.UserInput && available.y != 0f) {
-                    capsuleVisible = gesture.visibleAfterScroll(capsuleVisible, available.y)
-                    capsuleScroll.trySend(Unit)
-                }
-                return Offset.Zero
-            }
-
             override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
-                if (source == NestedScrollSource.SideEffect && consumed.y != 0f && !capsuleVisible) {
-                    capsuleScroll.trySend(Unit)
+                // Dragging against an edge should not make the navigation bar disappear.
+                if (consumed.y != 0f) {
+                    if (source == NestedScrollSource.UserInput) {
+                        capsuleVisible = gesture.visibleAfterScroll(capsuleVisible, consumed.y)
+                    }
+                    if (!capsuleVisible) capsuleScroll.trySend(Unit)
                 }
                 return Offset.Zero
             }
@@ -215,19 +213,32 @@ fun AppNavigation(model: AppViewModel, activity: Activity) {
     val navLabelSpace = if (appearance.showLabels) 18.dp * density.fontScale.coerceAtLeast(1f) else 4.dp
     val barHeight = Spacing.touchTarget + navLabelSpace
     val canvas = StudioTheme.colorScheme.background
-    val captureNavigation = floating && materialReady && showNavigation &&
-        (capsuleTransition.currentState || capsuleTransition.targetState)
+    val hiddenFraction = key(capsuleScroll) {
+        animateFloatAsState(
+            targetValue = if (capsuleVisible) 0f else 1f,
+            animationSpec = if (animate) tween(MusicMotion.navigationSlide) else snap(),
+            label = "bottom navigation slide",
+        )
+    }
+    val barOnScreen by remember(hiddenFraction) { derivedStateOf { hiddenFraction.value < 1f } }
+    val captureNavigation = floating && materialReady && showNavigation && barOnScreen
     val backdrop = if (captureNavigation && (effects.blur || effects.glass)) {
         rememberLayerBackdrop(backgroundColor = canvas)
     } else null
-    fun AnimatedContentTransitionScope<NavBackStackEntry>.playerSheetTransfer(): Boolean {
-        val enteringPlayer = targetState.destination.route == StudioTab.PLAYER.route &&
-            (targetState.savedStateHandle.get<String>("player-cover-origin") ?: "tab") != "tab"
-        val exitingPlayer = initialState.destination.route == StudioTab.PLAYER.route &&
-            (initialState.savedStateHandle.get<String>("player-cover-origin") ?: "tab") != "tab"
-        val draggedDown = initialState.destination.route == StudioTab.PLAYER.route && sheetHandoff.collapseOffsetPx > 0f
-        return enteringPlayer || exitingPlayer || draggedDown
-    }
+    fun NavBackStackEntry.playerOrigin(): String? = if (destination.route == StudioTab.PLAYER.route) {
+        savedStateHandle.get<String>("player-cover-origin") ?: "tab"
+    } else null
+    fun AnimatedContentTransitionScope<NavBackStackEntry>.closingSheet(): Boolean =
+        initialState.playerOrigin() == "mini" ||
+            (initialState.destination.route == StudioTab.PLAYER.route && sheetHandoff.collapseOffsetPx > 0f)
+
+    fun NavBackStackEntry.openedFromSong(): Boolean =
+        playerOrigin()?.let { it != "tab" && it != "mini" } == true
+
+    // The old row fades away before the new title appears. Only the dock expands as a sheet.
+    val songExit = fadeOut(tween(76, easing = FastOutLinearInEasing))
+    fun songEnter(direction: Int) = fadeIn(tween(150, delayMillis = 76, easing = LinearOutSlowInEasing)) +
+        slideInVertically(tween(210)) { direction * it / 18 }
     fun AnimatedContentTransitionScope<NavBackStackEntry>.tabDirection(): Int {
         val from = StudioTab.entries.firstOrNull { it.route == initialState.destination.route }?.ordinal ?: return 0
         val to = StudioTab.entries.firstOrNull { it.route == targetState.destination.route }?.ordinal ?: return 0
@@ -236,7 +247,8 @@ fun AppNavigation(model: AppViewModel, activity: Activity) {
     val enterPage: AnimatedContentTransitionScope<NavBackStackEntry>.() -> EnterTransition = {
         when {
             !animate -> EnterTransition.None
-            playerSheetTransfer() -> {
+            targetState.openedFromSong() -> songEnter(1)
+            targetState.playerOrigin() == "mini" -> {
                 val lift = sheetHandoff.expandLiftPx.roundToInt()
                 slideInVertically(MusicMotion.playerSlideSpring()) { fullHeight ->
                     (fullHeight + lift).coerceAtLeast(1)
@@ -254,7 +266,8 @@ fun AppNavigation(model: AppViewModel, activity: Activity) {
         when {
             !animate -> ExitTransition.None
             // The opaque player surface travels over the outgoing route without mixing their text.
-            playerSheetTransfer() -> ExitTransition.KeepUntilTransitionsFinished
+            targetState.playerOrigin() == "mini" -> ExitTransition.KeepUntilTransitionsFinished
+            targetState.openedFromSong() -> songExit
             tabDirection() != 0 -> {
                 val dir = tabDirection()
                 fadeOut(MusicMotion.tabFadeSpring()) +
@@ -264,17 +277,22 @@ fun AppNavigation(model: AppViewModel, activity: Activity) {
         }
     }
     val popEnterPage: AnimatedContentTransitionScope<NavBackStackEntry>.() -> EnterTransition = {
-        if (playerSheetTransfer()) EnterTransition.None else enterPage()
+        when {
+            !animate || closingSheet() -> EnterTransition.None
+            initialState.openedFromSong() -> songEnter(-1)
+            else -> enterPage()
+        }
     }
     val popExitPage: AnimatedContentTransitionScope<NavBackStackEntry>.() -> ExitTransition = {
         when {
             !animate -> ExitTransition.None
-            playerSheetTransfer() -> {
+            closingSheet() -> {
                 val pulled = sheetHandoff.collapseOffsetPx.roundToInt()
                 slideOutVertically(MusicMotion.playerSlideSpring()) { fullHeight ->
                     (fullHeight - pulled).coerceAtLeast(1)
                 }
             }
+            initialState.openedFromSong() -> songExit
             initialState.destination.route == StudioTab.PLAYER.route ->
                 fadeOut(MusicMotion.tabFadeSpring()) +
                     slideOutVertically(MusicMotion.tabOffsetSpring()) { it / 14 }
@@ -283,21 +301,9 @@ fun AppNavigation(model: AppViewModel, activity: Activity) {
     }
     val bottomBar: @Composable () -> Unit = {
         if (showNavigation) {
-            AnimatedVisibility(
-                visibleState = capsuleTransition,
-                enter = if (animate) {
-                    fadeIn(MusicMotion.capsuleFadeSpring()) +
-                        slideInVertically(MusicMotion.capsuleOffsetSpring()) { it }
-                } else EnterTransition.None,
-                exit = if (animate) {
-                    fadeOut(MusicMotion.capsuleFadeSpring()) +
-                        slideOutVertically(MusicMotion.capsuleOffsetSpring()) { it }
-                } else ExitTransition.None,
-            ) {
-                CompositionLocalProvider(LocalStudioBackdrop provides backdrop) {
-                    StudioBottomBar(appearance.tabs, primary, appearance.showLabels, barHeight,
-                        appearance.navigationStyle, onSelect = ::tab)
-                }
+            CompositionLocalProvider(LocalStudioBackdrop provides backdrop) {
+                StudioBottomBar(appearance.tabs, primary, appearance.showLabels, barHeight,
+                    appearance.navigationStyle, onSelect = ::tab)
             }
         }
     }
@@ -310,10 +316,9 @@ fun AppNavigation(model: AppViewModel, activity: Activity) {
         Box(Modifier.fillMaxSize().background(canvas)
             .then(if (immersive) Modifier else Modifier.safeDrawingPadding())
             .then(if (modalIsolated) Modifier.clearAndSetSemantics {}.focusProperties { canFocus = false } else Modifier)) {
-            NavigationViewport(bottomBar) { reservedHeight ->
+            NavigationViewport(bottomBar, hiddenFraction) {
                 Box(Modifier.fillMaxSize()
                     .then(if (backdrop == null) Modifier else Modifier.layerBackdrop(backdrop))
-                    .padding(bottom = reservedHeight)
                     .then(if (showNavigation && appearance.hideOnScroll) Modifier.nestedScroll(scroll)
                         .pointerInput(gesture) {
                             awaitEachGesture {
@@ -334,22 +339,19 @@ fun AppNavigation(model: AppViewModel, activity: Activity) {
                             enterTransition = enterPage, exitTransition = exitPage,
                             popEnterTransition = popEnterPage, popExitTransition = popExitPage) {
                             composable(StudioTab.HOME.route) { homeEntry ->
-                                CompositionLocalProvider(LocalCoverTransition provides
-                                    if (animate) CoverTransition(this@SharedTransitionLayout, this@composable, "none") else null) {
-                                    HomeScreen(
-                                        state = state,
-                                        model = model,
-                                        onCalibrate = ::calibrate,
-                                        onLibrary = { tab(StudioTab.LIBRARY) },
-                                        onPlayer = {
-                                            if (nav.currentBackStackEntry?.id == homeEntry.id) openPlayer("home")
-                                        },
-                                        onSettings = ::openSettingsFromSource,
-                                        onImport = { nav.navigate("import") { launchSingleTop = true } },
-                                        onOverlay = { activity.openOverlay(CalibrationOverlayService.ACTION_SHOW_PLAYER) },
-                                        onOnline = { nav.navigate("online-library") { launchSingleTop = true } },
-                                    )
-                                }
+                                HomeScreen(
+                                    state = state,
+                                    model = model,
+                                    onCalibrate = ::calibrate,
+                                    onLibrary = { tab(StudioTab.LIBRARY) },
+                                    onPlayer = {
+                                        if (nav.currentBackStackEntry?.id == homeEntry.id) openPlayer("home")
+                                    },
+                                    onSettings = ::openSettingsFromSource,
+                                    onImport = { nav.navigate("import") { launchSingleTop = true } },
+                                    onOverlay = { activity.openOverlay(CalibrationOverlayService.ACTION_SHOW_PLAYER) },
+                                    onOnline = { nav.navigate("online-library") { launchSingleTop = true } },
+                                )
                             }
                             composable(StudioTab.LIBRARY.route) { libraryEntry ->
                                 BackHandler(enabled = !appearance.predictiveBack && entry?.id == libraryEntry.id) {
@@ -373,7 +375,7 @@ fun AppNavigation(model: AppViewModel, activity: Activity) {
                                 }
                                 val origin = playerEntry.savedStateHandle.get<String>("player-cover-origin") ?: "tab"
                                 CompositionLocalProvider(LocalCoverTransition provides
-                                    if (animate) CoverTransition(this@SharedTransitionLayout, this@composable, origin) else null) {
+                                    if (animate && origin == "mini") CoverTransition(this@SharedTransitionLayout, this@composable, origin) else null) {
                                     PlayerScreen(
                                         activity, state, model, onLibrary = { tab(StudioTab.LIBRARY) },
                                         onCalibrate = ::calibrate,
@@ -559,17 +561,24 @@ fun AppNavigation(model: AppViewModel, activity: Activity) {
 @Composable
 private fun NavigationViewport(
     bottomBar: @Composable () -> Unit,
-    content: @Composable (Dp) -> Unit,
+    hiddenFraction: State<Float>,
+    content: @Composable () -> Unit,
 ) {
-    // Slide the bar at its measured height. The viewport changes once when the bar
-    // mounts or unmounts, rather than on every frame of the visibility animation.
-    SubcomposeLayout(Modifier.fillMaxSize()) { bounds ->
+    // Keep the host and the bar measured at their resting sizes throughout the slide.
+    SubcomposeLayout(Modifier.fillMaxSize().clipToBounds()) { bounds ->
         val bar = subcompose("bottom-bar") { Box(Modifier.fillMaxWidth()) { bottomBar() } }
             .single().measure(bounds.copy(minHeight = 0))
-        val screen = subcompose("content") { content(bar.height.toDp()) }.single().measure(bounds)
+        val screen = subcompose("content") {
+            val density = LocalDensity.current
+            val space = remember(bar.height, density, hiddenFraction) {
+                NavigationBarSpace(bar.height, density, hiddenFraction)
+            }
+            CompositionLocalProvider(LocalNavigationBarSpace provides space, content = content)
+        }.single().measure(bounds)
         layout(screen.width, screen.height) {
             screen.placeRelative(0, 0)
-            bar.placeRelative(0, screen.height - bar.height)
+            val visible = visibleNavigationPixels(bar.height, hiddenFraction.value)
+            if (visible > 0) bar.placeRelativeWithLayer(0, screen.height - visible)
         }
     }
 }
@@ -586,7 +595,7 @@ private fun WithPlayerDock(
     val gutters = LocalStudioGutters.current
     val workspace = model.midiWorkspace
     val animate = studioMotionEnabled()
-    Column(Modifier.fillMaxSize().padding(gutters), horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(Modifier.fillMaxSize().padding(gutters).padding(LocalNavigationBarSpace.current.visible), horizontalAlignment = Alignment.CenterHorizontally) {
         Box(Modifier.weight(1f).fillMaxWidth()) {
             CompositionLocalProvider(LocalStudioGutters provides PaddingValues(), content = content)
         }
