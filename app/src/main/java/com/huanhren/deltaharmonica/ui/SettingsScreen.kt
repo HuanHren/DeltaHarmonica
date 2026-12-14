@@ -90,7 +90,6 @@ internal fun SettingsScreen(
     overlayGranted: Boolean,
     updatesEnabled: Boolean,
     isCurrentEntry: Boolean,
-    onMenu: () -> Unit,
     showBack: Boolean,
     onBack: () -> Unit,
     onCategory: (SettingsPage, SettingsEntry?) -> Unit,
@@ -146,10 +145,6 @@ internal fun SettingsScreen(
                         navigationIcon = {
                             if (searching) SettingsBackButton(::closeSearch)
                             else if (showBack) SettingsBackButton(onBack)
-                        },
-                        actions = {
-                            if (!searching) MusicIconButton(ProductIcon.More, stringResource(R.string.studio_routes), onMenu,
-                                Modifier.testTag("studio/menu"))
                         })
                 }
             },

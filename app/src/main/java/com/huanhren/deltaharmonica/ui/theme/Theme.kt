@@ -105,10 +105,12 @@ fun DeltaTheme(appearance: StudioAppearance, content: @Composable () -> Unit) {
         Density(platformDensity.density * appearance.scale, platformDensity.fontScale)
     }
     val controller = appearanceThemeController(appearance)
+    val modalPresence = remember { ModalPresenceRegistry() }
     CompositionLocalProvider(
         LocalAppearance provides appearance,
         LocalDensity provides scaled,
         LocalDeviceDensity provides platformDensity,
+        LocalModalPresence provides modalPresence,
     ) {
         MiuixTheme(controller = controller) {
             val indication = if (appearance.reducedEffects || !ValueAnimator.areAnimatorsEnabled()) {

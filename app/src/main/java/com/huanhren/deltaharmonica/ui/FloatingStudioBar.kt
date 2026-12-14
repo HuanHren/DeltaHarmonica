@@ -1,22 +1,25 @@
 package com.huanhren.deltaharmonica.ui
 
-import android.animation.ValueAnimator
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
@@ -24,12 +27,13 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.Dp
 import com.huanhren.deltaharmonica.ui.theme.*
-import top.yukonga.miuix.kmp.basic.FloatingNavigationBar
 import top.yukonga.miuix.kmp.basic.NavigationBar
 import top.yukonga.miuix.kmp.basic.Text
 
@@ -42,106 +46,196 @@ private val StudioTab.icon: ProductIcon
     }
 
 @Composable
-internal fun StudioBottomBar(tabs: List<StudioTab>, selected: StudioTab?, showLabels: Boolean,
-                             height: Dp, style: NavigationStyle, modifier: Modifier = Modifier,
-                             onSelect: (StudioTab) -> Unit) {
+internal fun StudioBottomBar(
+    tabs: List<StudioTab>,
+    selected: StudioTab?,
+    showLabels: Boolean,
+    height: Dp,
+    style: NavigationStyle,
+    modifier: Modifier = Modifier,
+    onSelect: (StudioTab) -> Unit,
+) {
     BoxWithConstraints(modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-        val floatingWidth = 460.dp
+        val floatingWidth = 468.dp
         val gutters = Spacing.small * 2
-        val floatingMinimum = Spacing.touchTarget * tabs.size + gutters + 40.dp
+        val floatingMinimum = Spacing.touchTarget * tabs.size + gutters + 16.dp
         val docked = style == NavigationStyle.DOCKED || maxWidth.coerceAtMost(floatingWidth) < floatingMinimum
         if (docked) {
-            val sideInset = ((maxWidth - Spacing.touchTarget * tabs.size) / 2).coerceIn(0.dp, 8.dp)
-            NavigationBar(defaultWindowInsetsPadding = false, showDivider = true) {
-                StudioTabRow(tabs, selected, showLabels, height, sideInset = sideInset, onSelect = onSelect)
+            val sideInset = ((maxWidth - Spacing.touchTarget * tabs.size) / 2).coerceIn(0.dp, 10.dp)
+            Box(Modifier.fillMaxWidth().testTag("studio/bar-docked")) {
+                NavigationBar(defaultWindowInsetsPadding = false, showDivider = true) {
+                    StudioTabRow(tabs, selected, showLabels, height, sideInset = sideInset, onSelect = onSelect)
+                }
             }
         } else {
-            val effects = effectiveSurfaceEffects()
-            Box(Modifier.widthIn(max = floatingWidth).fillMaxWidth().padding(horizontal = Spacing.small)
-                .padding(bottom = Spacing.small)) {
-                if (effects.glass || effects.blur) {
-                    val shape = androidx.compose.foundation.shape.RoundedCornerShape(22.dp)
-                    StudioTabRow(tabs, selected, showLabels, height,
-                        modifier = Modifier.studioSurface(shape).clip(shape), onSelect = onSelect)
-                } else {
-                    FloatingNavigationBar(
-                        horizontalOutSidePadding = 0.dp,
-                        defaultWindowInsetsPadding = false,
-                        showDivider = true,
-                        shadowElevation = 0.dp,
-                    ) {
-                        StudioTabRow(tabs, selected, showLabels, height, onSelect = onSelect)
-                    }
-                }
+            val shape = RoundedCornerShape(26.dp)
+            Box(
+                Modifier.widthIn(max = floatingWidth)
+                    .fillMaxWidth()
+                    .padding(horizontal = Spacing.small)
+                    .padding(bottom = Spacing.small)
+                    .testTag("studio/bar-floating"),
+            ) {
+                StudioTabRow(
+                    tabs,
+                    selected,
+                    showLabels,
+                    height,
+                    modifier = Modifier.studioSurface(shape).clip(shape),
+                    sideInset = 6.dp,
+                    onSelect = onSelect,
+                )
             }
         }
     }
 }
 
 @Composable
-private fun StudioTabRow(tabs: List<StudioTab>, selected: StudioTab?, showLabels: Boolean, height: Dp,
-                         modifier: Modifier = Modifier, sideInset: Dp = 8.dp, onSelect: (StudioTab) -> Unit) {
+private fun StudioTabRow(
+    tabs: List<StudioTab>,
+    selected: StudioTab?,
+    showLabels: Boolean,
+    height: Dp,
+    modifier: Modifier = Modifier,
+    sideInset: Dp = 8.dp,
+    onSelect: (StudioTab) -> Unit,
+) {
     val palette = StudioTheme.colorScheme
-    val animate = !LocalAppearance.current.reducedEffects && ValueAnimator.areAnimatorsEnabled()
+    val dark = palette.background.luminance() < 0.2f
+    val animate = studioMotionEnabled()
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val select by rememberUpdatedState(onSelect)
     val activeIndex = tabs.indexOf(selected)
     var dragSlot by remember(tabs) { mutableIntStateOf(-1) }
-    val indicator = if (dragSlot >= 0) dragSlot else activeIndex
-    val position by animateFloatAsState(indicator.coerceAtLeast(0).toFloat(), if (animate) tween(MusicMotion.navigation) else snap(), label = "studio-tab")
-    val deck = androidx.compose.foundation.shape.RoundedCornerShape(12.dp)
-    BoxWithConstraints(modifier.fillMaxWidth().height(height).testTag("studio/capsule")
-        .pointerInput(tabs, rtl, sideInset) {
-            fun tabAt(x: Float): Int {
-                val inset = sideInset.toPx().coerceAtMost((size.width - 1) / 2f)
-                return studioTabAt(x - inset, size.width - 2 * inset, tabs.size, rtl)
+    var dragProgress by remember(tabs) { mutableFloatStateOf(Float.NaN) }
+    // A cancelled swipe can begin and end before Compose observes a dragging frame.
+    var releaseCount by remember(tabs) { mutableIntStateOf(0) }
+    val dragging = dragSlot >= 0
+    val indicator = if (dragging) dragSlot else activeIndex
+    val track = remember(tabs) { Animatable(activeIndex.coerceAtLeast(0).toFloat()) }
+    LaunchedEffect(track, activeIndex, dragging, releaseCount, animate) {
+        if (dragging) return@LaunchedEffect
+        // Retain the finger position until the spring can take over without a jump.
+        if (dragProgress.isFinite()) {
+            track.snapTo(dragProgress)
+            dragProgress = Float.NaN
+        }
+        val target = activeIndex.coerceAtLeast(0).toFloat()
+        if (animate) track.animateTo(target, MusicMotion.tabTrackSpring())
+        else track.snapTo(target)
+    }
+    val pillStretch by animateFloatAsState(
+        targetValue = if (dragging && animate) 1.05f else 1f,
+        animationSpec = if (animate) MusicMotion.pressSpring(dragging) else snap(),
+        label = "studio-tab-stretch",
+    )
+    val pillShape = if (showLabels) RoundedCornerShape(18.dp) else ShapeTokens.pill
+    BoxWithConstraints(
+        modifier.fillMaxWidth().height(height).testTag("studio/capsule")
+            .pointerInput(tabs, rtl, sideInset) {
+                fun updateDrag(x: Float) {
+                    val inset = sideInset.toPx().coerceAtMost((size.width - 1) / 2f)
+                    val trackWidth = (size.width - 2 * inset).coerceAtLeast(1f)
+                    dragSlot = studioTabAt(x - inset, trackWidth, tabs.size, rtl)
+                    dragProgress = studioTabProgressAt(x - inset, trackWidth, tabs.size, rtl)
+                }
+                if (tabs.size > 1) detectHorizontalDragGestures(
+                    onDragStart = { updateDrag(it.x) },
+                    onHorizontalDrag = { change, _ ->
+                        change.consume()
+                        updateDrag(change.position.x)
+                    },
+                    onDragEnd = {
+                        val target = tabs.getOrNull(dragSlot)
+                        dragSlot = -1
+                        releaseCount++
+                        target?.let(select)
+                    },
+                    onDragCancel = {
+                        dragSlot = -1
+                        releaseCount++
+                    },
+                )
             }
-            if (tabs.size > 1) detectHorizontalDragGestures(
-                onDragStart = { dragSlot = tabAt(it.x) },
-                onHorizontalDrag = { change, _ ->
-                    change.consume()
-                    dragSlot = tabAt(change.position.x)
-                },
-                onDragEnd = {
-                    tabs.getOrNull(dragSlot)?.let(select)
-                    dragSlot = -1
-                },
-                onDragCancel = { dragSlot = -1 },
-            )
-        }.selectableGroup().padding(horizontal = sideInset)) {
+            .selectableGroup()
+            .padding(horizontal = sideInset),
+    ) {
         val slotWidth = maxWidth / tabs.size
         if (indicator >= 0) {
-            Box(Modifier.offset(x = slotWidth * position).width(slotWidth).height(height),
-                contentAlignment = Alignment.Center) {
-                val pillWidth = (slotWidth - 8.dp).coerceIn(44.dp, 88.dp)
-                val pillHeight = (height - 8.dp).coerceAtLeast(28.dp)
-                Box(Modifier.size(pillWidth, pillHeight)
-                    .background(palette.primaryContainer.copy(alpha = 0.88f), deck)) {
-                    Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 2.dp)
-                        .size(18.dp, 2.5.dp).background(palette.primary, ShapeTokens.pill))
-                }
+            Box(
+                Modifier.offset {
+                    val position = if (dragProgress.isFinite()) dragProgress else track.value
+                    IntOffset((slotWidth * position).roundToPx(), 0)
+                }.width(slotWidth).height(height).testTag("studio/indicator"),
+                contentAlignment = Alignment.Center,
+            ) {
+                val pillWidth = (slotWidth - 12.dp).coerceIn(44.dp, if (showLabels) 74.dp else 56.dp)
+                val pillHeight = (height - 10.dp).coerceIn(32.dp, if (showLabels) 48.dp else 40.dp)
+                Box(
+                    Modifier.size(pillWidth, pillHeight)
+                        .graphicsLayer { scaleX = pillStretch }
+                        .background(palette.primaryContainer.copy(alpha = if (dark) 0.78f else 0.88f), pillShape)
+                        .border(1.dp, palette.primary.copy(alpha = if (dark) 0.28f else 0.16f), pillShape),
+                )
             }
         }
         Row(Modifier.fillMaxWidth()) {
             tabs.forEachIndexed { index, tab ->
+                val isSelected = index == indicator
                 val label = stringResource(tab.labelRes())
                 val interaction = remember { MutableInteractionSource() }
                 val pressed by interaction.collectIsPressedAsState()
-                val pressScale by animateFloatAsState(if (pressed && animate) .95f else 1f,
-                    if (animate) tween(MusicMotion.feedback) else snap(), label = "studio-press")
-                val tint by animateColorAsState(if (index == indicator) palette.primary else palette.onSurfaceSecondary,
-                    if (animate) tween(MusicMotion.navigation) else snap(), label = "studio-tab color")
-                Column(Modifier.weight(1f).height(height).testTag("nav/${tab.route}").clip(deck)
-                    .selectable(tab == selected, interactionSource = interaction, indication = null,
-                        role = Role.Tab, onClick = { select(tab) })
-                    .semantics { if (!showLabels) contentDescription = label }
-                    .graphicsLayer { scaleX = pressScale; scaleY = pressScale },
+                val pressScale by animateFloatAsState(
+                    targetValue = if (pressed && animate) 0.93f else 1f,
+                    animationSpec = if (animate) MusicMotion.pressSpring(pressed) else snap(),
+                    label = "studio-press",
+                )
+                val activeLift by animateFloatAsState(
+                    targetValue = if (isSelected && animate) 1.04f else 1f,
+                    animationSpec = if (animate) MusicMotion.pressSpring(false) else snap(),
+                    label = "studio-lift",
+                )
+                val tint by animateColorAsState(
+                    targetValue = if (isSelected) palette.primary else palette.onSurfaceSecondary,
+                    animationSpec = if (animate) MusicMotion.tabColorSpring() else snap(),
+                    label = "studio-tab-color",
+                )
+                Column(
+                    Modifier.weight(1f).height(height).testTag("nav/${tab.route}").clip(pillShape)
+                        .selectable(
+                            selected = tab == selected,
+                            interactionSource = interaction,
+                            indication = if (animate) null else LocalIndication.current,
+                            role = Role.Tab,
+                            onClick = { select(tab) },
+                        )
+                        .semantics { if (!showLabels) contentDescription = label }
+                        .graphicsLayer {
+                            scaleX = pressScale
+                            scaleY = pressScale
+                        },
                     verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
-                    horizontalAlignment = Alignment.CenterHorizontally) {
-                    ProductGlyph(tab.icon, tint, weight = if (index == indicator) 550f else 400f)
-                    if (showLabels) Text(label, color = tint, style = StudioTypography.bodySmall,
-                        fontWeight = if (index == indicator) androidx.compose.ui.text.font.FontWeight.SemiBold else null,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    ProductGlyph(
+                        tab.icon,
+                        tint,
+                        Modifier.size(22.dp).graphicsLayer {
+                            scaleX = activeLift
+                            scaleY = activeLift
+                        },
+                        weight = if (isSelected) 600f else 410f,
+                    )
+                    if (showLabels) {
+                        Text(
+                            label,
+                            color = tint,
+                            style = StudioTypography.bodySmall,
+                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
             }
         }

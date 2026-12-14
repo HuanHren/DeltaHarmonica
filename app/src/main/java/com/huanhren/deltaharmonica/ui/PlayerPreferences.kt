@@ -1,20 +1,30 @@
 package com.huanhren.deltaharmonica.ui
 
 import android.content.Context
+import android.content.SharedPreferences
 import com.huanhren.deltaharmonica.ui.theme.ThemeMode
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
-class PlayerPreferences(context: Context) {
-    private val storage = context.getSharedPreferences("player_ui", Context.MODE_PRIVATE)
+class PlayerPreferences internal constructor(private val storage: SharedPreferences) {
+    constructor(context: Context) : this(context.getSharedPreferences("player_ui", Context.MODE_PRIVATE))
+
+    init {
+        val allTabNames = StudioTab.primary.map(StudioTab::name).toSet()
+        val storedTabs = storage.getStringSet("studio_tabs", null)
+        if (storedTabs != null && storedTabs != allTabNames) {
+            @android.annotation.SuppressLint("UseKtx")
+            val editor = storage.edit()
+            editor.putStringSet("studio_tabs", allTabNames).apply()
+        }
+    }
+
     private val mutableAppearance = MutableStateFlow(
         StudioAppearance(
             theme = storedEnum("theme", ThemeMode.SYSTEM),
             seed = storage.getString("seed", null)?.let { value -> StudioSeed.entries.firstOrNull { it.name == value } },
             layout = storedEnum("home_layout", HomeLayout.WORKBENCH),
-            navigation = StudioTab.entries.filter {
-                it.name in storage.getStringSet("studio_tabs", StudioTab.primary.map(StudioTab::name).toSet()).orEmpty()
-            }.toSet(),
+            navigation = StudioTab.primary,
             showLabels = storage.getBoolean("navigation_labels", true),
             hideOnScroll = storage.getBoolean("hide_navigation_on_scroll", true),
             blur = storage.getBoolean("studio_blur", true),

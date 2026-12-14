@@ -3,19 +3,22 @@ package com.huanhren.deltaharmonica.ui
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionScope
-import top.yukonga.miuix.kmp.anim.SinOutEasing
+import androidx.compose.animation.EnterExitState
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
+import androidx.compose.animation.core.SpringSpec
+import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -23,20 +26,63 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import top.yukonga.miuix.kmp.anim.folmeSpring
 
 internal object MusicMotion {
     const val feedback = 130
     const val page = 280
-    const val cover = 380
-    const val dock = 260
-    const val playerContainer = 360
+    const val cover = 340
+    const val dock = 240
+    const val playerContainer = 320
     const val transport = 180
     const val navigation = 210
     const val navigationReturn = 240L
     const val navigationExit = 96
+
+    fun pressSpring(pressed: Boolean): SpringSpec<Float> =
+        if (pressed) folmeSpring(damping = 0.94f, response = 0.12f)
+        else folmeSpring(damping = 0.80f, response = 0.24f)
+
+    fun tabTrackSpring(): SpringSpec<Float> = folmeSpring(damping = 0.86f, response = 0.27f)
+
+    fun tabColorSpring(): SpringSpec<Color> = folmeSpring(damping = 0.94f, response = 0.22f)
+
+    fun tabOffsetSpring(): SpringSpec<IntOffset> =
+        folmeSpring(damping = 0.92f, response = 0.26f, visibilityThreshold = IntOffset.VisibilityThreshold)
+
+    fun tabFadeSpring(): SpringSpec<Float> = folmeSpring(damping = 0.96f, response = 0.20f)
+
+    fun capsuleOffsetSpring(): SpringSpec<IntOffset> =
+        folmeSpring(damping = 1f, response = 0.12f, visibilityThreshold = IntOffset.VisibilityThreshold)
+
+    fun capsuleFadeSpring(): SpringSpec<Float> = folmeSpring(damping = 0.96f, response = 0.12f)
+
+    // Move the toolbar ahead of the cover as the sheet rises.
+    fun playerSlideSpring(): SpringSpec<IntOffset> =
+        folmeSpring(damping = 0.94f, response = 0.23f, visibilityThreshold = IntOffset.VisibilityThreshold)
+
+    fun gestureSettleSpring(): SpringSpec<Float> =
+        folmeSpring(damping = 0.88f, response = 0.24f)
+
+    fun sharedRectSpring(): SpringSpec<Rect> =
+        folmeSpring(damping = 0.90f, response = 0.28f, visibilityThreshold = Rect.VisibilityThreshold)
+
+    fun dockSizeSpring(): SpringSpec<IntSize> =
+        folmeSpring(damping = 0.90f, response = 0.24f, visibilityThreshold = IntSize.VisibilityThreshold)
+
+    fun floatingOffsetSpring(): SpringSpec<IntOffset> =
+        folmeSpring(damping = 0.88f, response = 0.26f, visibilityThreshold = IntOffset.VisibilityThreshold)
+
+    fun floatingDpSpring(): SpringSpec<Dp> =
+        folmeSpring(damping = 0.88f, response = 0.26f, visibilityThreshold = Dp.VisibilityThreshold)
+
+    fun transportMorphSpring(): SpringSpec<Float> = folmeSpring(damping = 0.86f, response = 0.20f)
 }
 
 private data class CoverPalette(val shadow: Color, val field: Color, val ink: Color)
@@ -81,16 +127,28 @@ internal fun Modifier.coverTransition(id: String, origin: String, part: String =
         val state = rememberSharedContentState(key = Triple(id, source, part))
         when (part) {
             "cover" -> sharedElement(state, transition.visibility,
-                boundsTransform = { _, _ -> tween(MusicMotion.cover, easing = SinOutEasing) }, zIndexInOverlay = 1f)
-            "container" -> sharedBounds(state, transition.visibility,
-                boundsTransform = { _, _ -> tween(MusicMotion.playerContainer, easing = SinOutEasing) },
-                renderInOverlayDuringTransition = false)
+                boundsTransform = { _, _ -> MusicMotion.sharedRectSpring() }, zIndexInOverlay = 1f)
             else -> sharedBounds(state, transition.visibility,
-                enter = fadeIn(tween(MusicMotion.transport, easing = SinOutEasing)),
-                exit = fadeOut(tween(MusicMotion.transport, easing = SinOutEasing)),
-                boundsTransform = { _, _ -> tween(MusicMotion.cover, easing = SinOutEasing) }, zIndexInOverlay = 1f)
+                boundsTransform = { _, _ -> MusicMotion.sharedRectSpring() },
+                renderInOverlayDuringTransition = false)
         }
     }
+}
+
+// Titles stay in their own layout. Only the artwork and mini-player surface
+// are shared, so different text sizes never draw over one another.
+@Composable
+internal fun Modifier.playerToolbarReveal(): Modifier {
+    val cover = LocalCoverTransition.current ?: return this
+    if (cover.destinationOrigin == "tab") return this
+    val opacity by cover.visibility.transition.animateFloat(
+        transitionSpec = {
+            if (targetState == EnterExitState.Visible) tween(90, delayMillis = 112)
+            else tween(64)
+        },
+        label = "player toolbar",
+    ) { if (it == EnterExitState.Visible) 1f else 0f }
+    return graphicsLayer { alpha = opacity }
 }
 
 @Composable

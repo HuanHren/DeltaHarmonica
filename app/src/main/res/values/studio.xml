@@ -1,6 +1,5 @@
 <resources>
     <string name="studio_name">Harmonica Studio</string>
-    <string name="studio_routes">所有页面</string>
     <string name="nav_home">首页</string>
     <string name="nav_library">曲库</string>
     <string name="nav_player">演奏</string>
@@ -31,7 +30,6 @@
     <string name="navigation_layout">导航配置</string>
     <string name="show_labels">显示导航标签</string>
     <string name="hide_nav_scroll">滚动时隐藏</string>
-    <string name="nav_visible_hint">至少保留一个入口。所有页面均可从顶部菜单访问。</string>
     <string name="interface_scale">界面缩放</string>
     <string name="scale_label">界面缩放 %1$d%%</string>
     <string name="scale_detail">保留系统字体倍率和游戏校准坐标。</string>
@@ -49,9 +47,7 @@
     <string name="about_studio">关于 DeltaHarmonica</string>
     <string name="version_info">版本 %1$s · Android</string>
     <string name="quick_actions">快捷操作</string>
-    <string name="play_mode">播放模式</string>
     <string name="performance_settings">演奏设置</string>
-    <string name="overlay_settings">悬浮窗设置</string>
     <string name="studio_empty_song">选一首曲目</string>
     <string name="studio_current_song">当前曲目</string>
     <string name="studio_last_played">最近演奏</string>

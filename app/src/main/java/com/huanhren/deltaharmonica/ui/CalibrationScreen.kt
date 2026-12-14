@@ -141,14 +141,17 @@ fun CalibrationScreen(
                 }
             }
         }
-        if (resetOpen) ProductDialog(
+        ProductDialog(
             stringResource(R.string.calibration_restore_question),
             { resetOpen = false },
             stringResource(R.string.calibration_restore_draft),
             {
+                if (!resetOpen || state.saving) return@ProductDialog
                 resetOpen = false
                 onReset(if (compatible) null else geometry?.display?.size?.orientation)
             },
+            enabled = !state.saving,
+            show = resetOpen && !state.saving,
         ) { SupportingText(stringResource(R.string.calibration_restore_detail)) }
     }
 }

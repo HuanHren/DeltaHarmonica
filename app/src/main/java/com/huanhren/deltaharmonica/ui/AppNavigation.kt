@@ -1,7 +1,5 @@
 package com.huanhren.deltaharmonica.ui
 
-import android.animation.ValueAnimator
-
 import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Intent
@@ -12,7 +10,6 @@ import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.*
 import androidx.compose.animation.core.MutableTransitionState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -21,6 +18,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
@@ -33,9 +31,11 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import kotlin.math.roundToInt
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -49,7 +49,6 @@ import androidx.navigation.compose.rememberNavController
 import com.huanhren.deltaharmonica.R
 import com.huanhren.deltaharmonica.model.SyncStatus
 import com.huanhren.deltaharmonica.playback.PlaybackPreparation
-import top.yukonga.miuix.kmp.anim.SinOutEasing
 import com.huanhren.deltaharmonica.update.releaseUpdates
 import com.huanhren.deltaharmonica.overlay.CalibrationOverlayService
 import com.huanhren.deltaharmonica.ui.theme.*
@@ -79,12 +78,11 @@ private fun Activity.openOverlay(action: String) {
 fun AppNavigation(model: AppViewModel, activity: Activity) {
     val nav = rememberNavController()
     val entry by nav.currentBackStackEntryAsState()
-    val route = entry?.destination?.route ?: StudioTab.LIBRARY.route
+    val route = entry?.destination?.route ?: StudioTab.HOME.route
     val state by model.state.collectAsStateWithLifecycle()
     val appearance = LocalAppearance.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     var overlayGranted by remember { mutableStateOf(Settings.canDrawOverlays(activity)) }
-    var quickMenu by rememberSaveable { mutableStateOf(false) }
     // Explicit play requests belong to one live navigation entry.
     var startRequestEntry by remember { mutableStateOf<String?>(null) }
     val capsuleScroll = remember(route, appearance.hideOnScroll) { Channel<Unit>(Channel.CONFLATED) }
@@ -150,20 +148,39 @@ fun AppNavigation(model: AppViewModel, activity: Activity) {
         lifecycle.addObserver(observer)
         onDispose { lifecycle.removeObserver(observer); model.cancelTest() }
     }
-    fun tab(next: StudioTab) {
-        if (nav.currentDestination?.route == next.route) return
-        startRequestEntry = null
-        if (next == StudioTab.LIBRARY && nav.popBackStack(StudioTab.LIBRARY.route, inclusive = false, saveState = true)) return
-        nav.navigate(next.route) {
-            popUpTo(StudioTab.LIBRARY.route) { saveState = true }
-            launchSingleTop = true
-            restoreState = true
-        }
+    val sheetHandoff = remember { PlayerSheetHandoff() }
+    fun applyTabMetadata(next: StudioTab) {
         when (next) {
             StudioTab.PLAYER -> nav.currentBackStackEntry?.savedStateHandle?.set("player-cover-origin", "tab")
             StudioTab.SETTINGS -> nav.currentBackStackEntry?.savedStateHandle?.set("settings-shortcut", false)
             else -> Unit
         }
+    }
+    fun tab(next: StudioTab) {
+        if (nav.currentDestination?.route == next.route) return
+        startRequestEntry = null
+        sheetHandoff.clearExpand()
+        sheetHandoff.clearCollapse()
+        if (next == StudioTab.HOME) {
+            if (!nav.popBackStack(StudioTab.HOME.route, inclusive = false, saveState = true)) {
+                nav.navigate(StudioTab.HOME.route) { launchSingleTop = true }
+            }
+            applyTabMetadata(next)
+            return
+        }
+        if (nav.popBackStack(next.route, inclusive = false)) {
+            applyTabMetadata(next)
+            return
+        }
+        nav.navigate(next.route) {
+            popUpTo(StudioTab.HOME.route) { saveState = true }
+            launchSingleTop = true
+            restoreState = true
+        }
+        if (nav.currentDestination?.route != next.route) {
+            nav.popBackStack(next.route, inclusive = false)
+        }
+        applyTabMetadata(next)
     }
     fun openSettingsFromSource() {
         if (nav.currentDestination?.route == StudioTab.SETTINGS.route) return
@@ -172,6 +189,8 @@ fun AppNavigation(model: AppViewModel, activity: Activity) {
     }
     fun openPlayer(origin: String, start: Boolean = false) {
         if (nav.currentDestination?.route == StudioTab.PLAYER.route) return
+        sheetHandoff.clearCollapse()
+        if (origin != "mini") sheetHandoff.clearExpand()
         nav.navigate(StudioTab.PLAYER.route) { launchSingleTop = true }
         val player = nav.currentBackStackEntry?.takeIf { it.destination.route == StudioTab.PLAYER.route }
         player?.savedStateHandle?.set("player-cover-origin", origin)
@@ -180,7 +199,8 @@ fun AppNavigation(model: AppViewModel, activity: Activity) {
     fun collapsePlayer() {
         if (nav.currentDestination?.route != StudioTab.PLAYER.route) return
         startRequestEntry = null
-        if (!nav.popBackStack()) tab(StudioTab.LIBRARY)
+        sheetHandoff.clearExpand()
+        if (!nav.popBackStack()) tab(StudioTab.HOME)
     }
     fun calibrate() {
         model.beginCalibration()
@@ -189,10 +209,10 @@ fun AppNavigation(model: AppViewModel, activity: Activity) {
     val landscapePlayer = route == StudioTab.PLAYER.route &&
         LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     val showNavigation = primary != null && !landscapePlayer && WindowInsets.ime.getBottom(density) == 0
-    val animate = !appearance.reducedEffects && ValueAnimator.areAnimatorsEnabled()
+    val animate = studioMotionEnabled()
     val settingsDirection = if (LocalLayoutDirection.current == LayoutDirection.Rtl) -1 else 1
     val floating = appearance.navigationStyle == NavigationStyle.FLOATING
-    val navLabelSpace = if (appearance.showLabels) 16.dp * density.fontScale.coerceAtLeast(1f) else 0.dp
+    val navLabelSpace = if (appearance.showLabels) 18.dp * density.fontScale.coerceAtLeast(1f) else 4.dp
     val barHeight = Spacing.touchTarget + navLabelSpace
     val canvas = StudioTheme.colorScheme.background
     val captureNavigation = floating && materialReady && showNavigation &&
@@ -200,38 +220,80 @@ fun AppNavigation(model: AppViewModel, activity: Activity) {
     val backdrop = if (captureNavigation && (effects.blur || effects.glass)) {
         rememberLayerBackdrop(backgroundColor = canvas)
     } else null
-    fun AnimatedContentTransitionScope<NavBackStackEntry>.transfersPlayer(): Boolean =
-        initialState.destination.route == StudioTab.PLAYER.route || targetState.destination.route == StudioTab.PLAYER.route
+    fun AnimatedContentTransitionScope<NavBackStackEntry>.playerSheetTransfer(): Boolean {
+        val enteringPlayer = targetState.destination.route == StudioTab.PLAYER.route &&
+            (targetState.savedStateHandle.get<String>("player-cover-origin") ?: "tab") != "tab"
+        val exitingPlayer = initialState.destination.route == StudioTab.PLAYER.route &&
+            (initialState.savedStateHandle.get<String>("player-cover-origin") ?: "tab") != "tab"
+        val draggedDown = initialState.destination.route == StudioTab.PLAYER.route && sheetHandoff.collapseOffsetPx > 0f
+        return enteringPlayer || exitingPlayer || draggedDown
+    }
+    fun AnimatedContentTransitionScope<NavBackStackEntry>.tabDirection(): Int {
+        val from = StudioTab.entries.firstOrNull { it.route == initialState.destination.route }?.ordinal ?: return 0
+        val to = StudioTab.entries.firstOrNull { it.route == targetState.destination.route }?.ordinal ?: return 0
+        return if (from == to) 0 else (if (to > from) 1 else -1) * settingsDirection
+    }
     val enterPage: AnimatedContentTransitionScope<NavBackStackEntry>.() -> EnterTransition = {
         when {
             !animate -> EnterTransition.None
-            transfersPlayer() -> slideInVertically(tween(MusicMotion.page, easing = SinOutEasing)) { it }
-            else -> fadeIn(tween(MusicMotion.navigation))
+            playerSheetTransfer() -> {
+                val lift = sheetHandoff.expandLiftPx.roundToInt()
+                slideInVertically(MusicMotion.playerSlideSpring()) { fullHeight ->
+                    (fullHeight + lift).coerceAtLeast(1)
+                }
+            }
+            tabDirection() != 0 -> {
+                val dir = tabDirection()
+                fadeIn(MusicMotion.tabFadeSpring()) +
+                    slideInHorizontally(MusicMotion.tabOffsetSpring()) { dir * it / 16 }
+            }
+            else -> fadeIn(MusicMotion.tabFadeSpring())
         }
     }
     val exitPage: AnimatedContentTransitionScope<NavBackStackEntry>.() -> ExitTransition = {
         when {
             !animate -> ExitTransition.None
             // The opaque player surface travels over the outgoing route without mixing their text.
-            transfersPlayer() -> ExitTransition.KeepUntilTransitionsFinished
-            else -> fadeOut(tween(MusicMotion.navigation))
+            playerSheetTransfer() -> ExitTransition.KeepUntilTransitionsFinished
+            tabDirection() != 0 -> {
+                val dir = tabDirection()
+                fadeOut(MusicMotion.tabFadeSpring()) +
+                    slideOutHorizontally(MusicMotion.tabOffsetSpring()) { -dir * it / 20 }
+            }
+            else -> fadeOut(MusicMotion.tabFadeSpring())
         }
     }
     val popEnterPage: AnimatedContentTransitionScope<NavBackStackEntry>.() -> EnterTransition = {
-        if (transfersPlayer()) EnterTransition.None else enterPage()
+        if (playerSheetTransfer()) EnterTransition.None else enterPage()
     }
     val popExitPage: AnimatedContentTransitionScope<NavBackStackEntry>.() -> ExitTransition = {
-        if (animate && transfersPlayer()) {
-            slideOutVertically(tween(MusicMotion.page, easing = SinOutEasing)) { it }
-        } else exitPage()
+        when {
+            !animate -> ExitTransition.None
+            playerSheetTransfer() -> {
+                val pulled = sheetHandoff.collapseOffsetPx.roundToInt()
+                slideOutVertically(MusicMotion.playerSlideSpring()) { fullHeight ->
+                    (fullHeight - pulled).coerceAtLeast(1)
+                }
+            }
+            initialState.destination.route == StudioTab.PLAYER.route ->
+                fadeOut(MusicMotion.tabFadeSpring()) +
+                    slideOutVertically(MusicMotion.tabOffsetSpring()) { it / 14 }
+            else -> exitPage()
+        }
     }
     val bottomBar: @Composable () -> Unit = {
         if (showNavigation) {
-            AnimatedVisibility(visibleState = capsuleTransition,
-                enter = if (animate) fadeIn(tween(MusicMotion.feedback)) +
-                    expandVertically(tween(MusicMotion.feedback), expandFrom = Alignment.Bottom) else EnterTransition.None,
-                exit = if (animate) fadeOut(tween(MusicMotion.navigationExit)) +
-                    shrinkVertically(tween(MusicMotion.navigationExit), shrinkTowards = Alignment.Bottom) else ExitTransition.None) {
+            AnimatedVisibility(
+                visibleState = capsuleTransition,
+                enter = if (animate) {
+                    fadeIn(MusicMotion.capsuleFadeSpring()) +
+                        slideInVertically(MusicMotion.capsuleOffsetSpring()) { it }
+                } else EnterTransition.None,
+                exit = if (animate) {
+                    fadeOut(MusicMotion.capsuleFadeSpring()) +
+                        slideOutVertically(MusicMotion.capsuleOffsetSpring()) { it }
+                } else ExitTransition.None,
+            ) {
                 CompositionLocalProvider(LocalStudioBackdrop provides backdrop) {
                     StudioBottomBar(appearance.tabs, primary, appearance.showLabels, barHeight,
                         appearance.navigationStyle, onSelect = ::tab)
@@ -239,9 +301,15 @@ fun AppNavigation(model: AppViewModel, activity: Activity) {
             }
         }
     }
+    val modalIsolated = LocalModalPresence.current?.hasActiveModal == true
     Scaffold(containerColor = StudioTheme.colorScheme.background, contentWindowInsets = WindowInsets(0, 0, 0, 0)) {
+        CompositionLocalProvider(
+            LocalModalViewportIsolated provides true,
+            LocalPlayerSheetHandoff provides sheetHandoff,
+        ) {
         Box(Modifier.fillMaxSize().background(canvas)
-            .then(if (immersive) Modifier else Modifier.safeDrawingPadding())) {
+            .then(if (immersive) Modifier else Modifier.safeDrawingPadding())
+            .then(if (modalIsolated) Modifier.clearAndSetSemantics {}.focusProperties { canFocus = false } else Modifier)) {
             NavigationViewport(bottomBar) { reservedHeight ->
                 Box(Modifier.fillMaxSize()
                     .then(if (backdrop == null) Modifier else Modifier.layerBackdrop(backdrop))
@@ -262,32 +330,47 @@ fun AppNavigation(model: AppViewModel, activity: Activity) {
                             }
                         } else Modifier)) {
                     SharedTransitionLayout(Modifier.fillMaxSize()) {
-                        NavHost(navController = nav, startDestination = StudioTab.LIBRARY.route, modifier = Modifier.fillMaxSize(),
+                        NavHost(navController = nav, startDestination = StudioTab.HOME.route, modifier = Modifier.fillMaxSize(),
                             enterTransition = enterPage, exitTransition = exitPage,
                             popEnterTransition = popEnterPage, popExitTransition = popExitPage) {
-                            composable(StudioTab.HOME.route) {
-                                HomeScreen(state, model, onCalibrate = ::calibrate,
-                                    onLibrary = { tab(StudioTab.LIBRARY) }, onPlayer = { tab(StudioTab.PLAYER) },
-                                    onSettings = ::openSettingsFromSource, onImport = { nav.navigate("import") { launchSingleTop = true } },
-                                    onOverlay = { activity.openOverlay(CalibrationOverlayService.ACTION_SHOW_PLAYER) },
-                                    onOnline = { nav.navigate("online-library") { launchSingleTop = true } },
-                                    onMenu = { quickMenu = true })
-                            }
-                            composable(StudioTab.LIBRARY.route) { libraryEntry ->
+                            composable(StudioTab.HOME.route) { homeEntry ->
                                 CompositionLocalProvider(LocalCoverTransition provides
                                     if (animate) CoverTransition(this@SharedTransitionLayout, this@composable, "none") else null) {
-                                    WithPlayerDock(model, state, overlayGranted, {
+                                    HomeScreen(
+                                        state = state,
+                                        model = model,
+                                        onCalibrate = ::calibrate,
+                                        onLibrary = { tab(StudioTab.LIBRARY) },
+                                        onPlayer = {
+                                            if (nav.currentBackStackEntry?.id == homeEntry.id) openPlayer("home")
+                                        },
+                                        onSettings = ::openSettingsFromSource,
+                                        onImport = { nav.navigate("import") { launchSingleTop = true } },
+                                        onOverlay = { activity.openOverlay(CalibrationOverlayService.ACTION_SHOW_PLAYER) },
+                                        onOnline = { nav.navigate("online-library") { launchSingleTop = true } },
+                                    )
+                                }
+                            }
+                            composable(StudioTab.LIBRARY.route) { libraryEntry ->
+                                BackHandler(enabled = !appearance.predictiveBack && entry?.id == libraryEntry.id) {
+                                    nav.popBackStack()
+                                }
+                                CompositionLocalProvider(LocalCoverTransition provides
+                                    if (animate) CoverTransition(this@SharedTransitionLayout, this@composable, "none") else null) {
+                                    WithPlayerDock(model, state, overlayGranted, entry?.id == libraryEntry.id, {
                                         if (nav.currentBackStackEntry?.id == libraryEntry.id) openPlayer("mini", it)
                                     }) {
                                         LibraryScreen(model, onImport = { nav.navigate("import") { launchSingleTop = true } },
                                             onPlayer = { origin -> if (nav.currentBackStackEntry?.id == libraryEntry.id) openPlayer(origin) },
-                                            onMenu = { quickMenu = true },
                                             onOnline = { nav.navigate("online-library") { launchSingleTop = true } },
                                             isCurrentEntry = entry?.id == libraryEntry.id)
                                     }
                                 }
                             }
                             composable(StudioTab.PLAYER.route) { playerEntry ->
+                                BackHandler(enabled = !appearance.predictiveBack && entry?.id == playerEntry.id) {
+                                    collapsePlayer()
+                                }
                                 val origin = playerEntry.savedStateHandle.get<String>("player-cover-origin") ?: "tab"
                                 CompositionLocalProvider(LocalCoverTransition provides
                                     if (animate) CoverTransition(this@SharedTransitionLayout, this@composable, origin) else null) {
@@ -296,6 +379,16 @@ fun AppNavigation(model: AppViewModel, activity: Activity) {
                                         onCalibrate = ::calibrate,
                                         onOverlay = { activity.openOverlay(CalibrationOverlayService.ACTION_SHOW_PLAYER) },
                                         onCollapse = { if (nav.currentBackStackEntry?.id == playerEntry.id) collapsePlayer() },
+                                        onImport = {
+                                            if (nav.currentBackStackEntry?.id == playerEntry.id) {
+                                                nav.navigate("import") { launchSingleTop = true }
+                                            }
+                                        },
+                                        onOnline = {
+                                            if (nav.currentBackStackEntry?.id == playerEntry.id) {
+                                                nav.navigate("online-library") { launchSingleTop = true }
+                                            }
+                                        },
                                         startRequested = startRequestEntry == playerEntry.id && entry?.id == playerEntry.id,
                                         consumeStartRequest = {
                                             val current = startRequestEntry == playerEntry.id &&
@@ -314,9 +407,12 @@ fun AppNavigation(model: AppViewModel, activity: Activity) {
                                 }
                             }
                             composable("online-library") { onlineEntry ->
+                                BackHandler(enabled = !appearance.predictiveBack && entry?.id == onlineEntry.id) {
+                                    if (nav.currentDestination?.route == "online-library") nav.popBackStack()
+                                }
                                 CompositionLocalProvider(LocalCoverTransition provides
                                     if (animate) CoverTransition(this@SharedTransitionLayout, this@composable, "none") else null) {
-                                    WithPlayerDock(model, state, overlayGranted, {
+                                    WithPlayerDock(model, state, overlayGranted, entry?.id == onlineEntry.id, {
                                         if (nav.currentBackStackEntry?.id == onlineEntry.id) openPlayer("mini", it)
                                     }) {
                                         OnlineLibraryScreen(model, state.saved,
@@ -326,23 +422,40 @@ fun AppNavigation(model: AppViewModel, activity: Activity) {
                                     }
                                 }
                             }
-                            composable("import") {
+                            composable("import") { importEntry ->
+                                BackHandler(enabled = !appearance.predictiveBack && entry?.id == importEntry.id) {
+                                    nav.popBackStack()
+                                }
                                 ImportScreen(activity, state.saved, model, onBack = { nav.popBackStack() },
                                     onPlayer = { tab(StudioTab.PLAYER) }, onLibrary = { tab(StudioTab.LIBRARY) })
                             }
-                            composable("calibration") {
+                            composable("calibration") { calibrationEntry ->
+                                BackHandler(
+                                    enabled = entry?.id == calibrationEntry.id && (state.saving || !appearance.predictiveBack),
+                                ) {
+                                    if (!state.saving && nav.currentDestination?.route == "calibration") {
+                                        nav.popBackStack()
+                                    }
+                                }
                                 UnscaledCanvas {
                                     CalibrationScreen(state, activity, model::select, model::move, model::nudge,
-                                        model::reset, model::save, onBack = { nav.popBackStack() })
+                                        model::reset, model::save, onBack = { if (!state.saving) nav.popBackStack() })
                                 }
                             }
                             composable(StudioTab.SETTINGS.route) { settingsEntry ->
+                                BackHandler(
+                                    enabled = !appearance.predictiveBack &&
+                                        entry?.id == settingsEntry.id &&
+                                        nav.previousBackStackEntry != null,
+                                ) {
+                                    nav.popBackStack()
+                                }
                                 val fromShortcut by settingsEntry.savedStateHandle.getStateFlow("settings-shortcut", false)
                                     .collectAsStateWithLifecycle()
                                 SettingsScreen(
                                     state, model, overlayGranted, updatesEnabled = updates.enabled,
                                     isCurrentEntry = entry?.id == settingsEntry.id,
-                                    showBack = fromShortcut, onBack = { nav.popBackStack() }, onMenu = { quickMenu = true },
+                                    showBack = fromShortcut, onBack = { nav.popBackStack() },
                                     onCategory = { page, target ->
                                         if (nav.currentBackStackEntry?.id == settingsEntry.id) {
                                             nav.navigate(page.route)
@@ -352,18 +465,32 @@ fun AppNavigation(model: AppViewModel, activity: Activity) {
                                 )
                             }
                             SettingsPage.entries.forEach { page ->
-                                composable(page.route,
+                                composable(
+                                    page.route,
                                     enterTransition = {
-                                        if (animate) fadeIn(tween(MusicMotion.page)) +
-                                            slideInHorizontally(tween(MusicMotion.page)) { settingsDirection * it / 8 }
+                                        if (animate) fadeIn(MusicMotion.tabFadeSpring()) +
+                                            slideInHorizontally(MusicMotion.tabOffsetSpring()) { settingsDirection * it / 7 }
+                                        else EnterTransition.None
+                                    },
+                                    exitTransition = {
+                                        if (animate) fadeOut(MusicMotion.tabFadeSpring()) +
+                                            slideOutHorizontally(MusicMotion.tabOffsetSpring()) { -settingsDirection * it / 14 }
+                                        else ExitTransition.None
+                                    },
+                                    popEnterTransition = {
+                                        if (animate) fadeIn(MusicMotion.tabFadeSpring()) +
+                                            slideInHorizontally(MusicMotion.tabOffsetSpring()) { -settingsDirection * it / 14 }
                                         else EnterTransition.None
                                     },
                                     popExitTransition = {
-                                        if (animate) fadeOut(tween(MusicMotion.page)) +
-                                            slideOutHorizontally(tween(MusicMotion.page)) { settingsDirection * it / 8 }
+                                        if (animate) fadeOut(MusicMotion.tabFadeSpring()) +
+                                            slideOutHorizontally(MusicMotion.tabOffsetSpring()) { settingsDirection * it / 7 }
                                         else ExitTransition.None
                                     },
                                 ) { detailEntry ->
+                                    BackHandler(enabled = !appearance.predictiveBack && entry?.id == detailEntry.id) {
+                                        if (nav.currentDestination?.route == page.route) nav.popBackStack()
+                                    }
                                     val targetName by detailEntry.savedStateHandle.getStateFlow<String?>("settings-target", null)
                                         .collectAsStateWithLifecycle()
                                     val highlight = SettingsEntry.entries.firstOrNull { it.page == page && it.name == targetName }
@@ -405,35 +532,26 @@ fun AppNavigation(model: AppViewModel, activity: Activity) {
                     }
                 }
             }
-            BackHandler(enabled = !appearance.predictiveBack && route != StudioTab.LIBRARY.route &&
-                route != StudioTab.SETTINGS.route && route != "test" && !quickMenu) {
-                nav.popBackStack()
+            val visibleOffer = updateOffer?.takeIf {
+                !immersive && route != StudioTab.PLAYER.route && route != SettingsPage.UPDATES.route
             }
-            updateOffer?.let { release ->
-                if (!immersive && !quickMenu && route != StudioTab.PLAYER.route && route != SettingsPage.UPDATES.route) {
-                    ProductDialog(
-                        title = stringResource(R.string.update_available),
-                        onClose = updates::dismissOffer,
-                        confirm = stringResource(R.string.update_show),
-                        onConfirm = {
-                            updates.dismissOffer()
-                            nav.navigate(SettingsPage.UPDATES.route) { launchSingleTop = true }
-                        },
-                    ) {
-                        SupportingText(stringResource(R.string.update_latest, release.tag))
-                        SupportingText(versionSummary())
-                    }
+            ModalSlot(visibleOffer) { release, show, onDismissFinished ->
+                ProductDialog(
+                    title = stringResource(R.string.update_available),
+                    onClose = updates::dismissOffer,
+                    confirm = stringResource(R.string.update_show),
+                    onConfirm = {
+                        updates.dismissOffer()
+                        nav.navigate(SettingsPage.UPDATES.route) { launchSingleTop = true }
+                    },
+                    show = show,
+                    onDismissFinished = onDismissFinished,
+                ) {
+                    SupportingText(stringResource(R.string.update_latest, release.tag))
+                    SupportingText(versionSummary())
                 }
             }
-            if (quickMenu) ProductSheet(stringResource(R.string.studio_routes), { quickMenu = false }) {
-                StudioTab.entries.forEach { item ->
-                    top.yukonga.miuix.kmp.preference.ArrowPreference(title = stringResource(item.labelRes()),
-                        modifier = Modifier.testTag("studio/menu/${item.route}"), onClick = {
-                        quickMenu = false
-                        if (item == StudioTab.SETTINGS) openSettingsFromSource() else tab(item)
-                    })
-                }
-            }
+        }
         }
     }
 }
@@ -443,7 +561,8 @@ private fun NavigationViewport(
     bottomBar: @Composable () -> Unit,
     content: @Composable (Dp) -> Unit,
 ) {
-    // The backdrop captures the full viewport. Only the content inside it avoids the measured bar.
+    // Slide the bar at its measured height. The viewport changes once when the bar
+    // mounts or unmounts, rather than on every frame of the visibility animation.
     SubcomposeLayout(Modifier.fillMaxSize()) { bounds ->
         val bar = subcompose("bottom-bar") { Box(Modifier.fillMaxWidth()) { bottomBar() } }
             .single().measure(bounds.copy(minHeight = 0))
@@ -460,19 +579,22 @@ private fun WithPlayerDock(
     model: AppViewModel,
     state: AppUiState,
     overlayGranted: Boolean,
+    isActiveRoute: Boolean,
     onOpen: (Boolean) -> Unit,
     content: @Composable () -> Unit,
 ) {
     val gutters = LocalStudioGutters.current
     val workspace = model.midiWorkspace
-    val animate = !LocalAppearance.current.reducedEffects && ValueAnimator.areAnimatorsEnabled()
+    val animate = studioMotionEnabled()
     Column(Modifier.fillMaxSize().padding(gutters), horizontalAlignment = Alignment.CenterHorizontally) {
         Box(Modifier.weight(1f).fillMaxWidth()) {
             CompositionLocalProvider(LocalStudioGutters provides PaddingValues(), content = content)
         }
-        AnimatedVisibility(workspace.songId != null && workspace.report != null,
-            enter = if (animate) fadeIn(tween(MusicMotion.dock)) + expandVertically(tween(MusicMotion.dock)) else EnterTransition.None,
-            exit = if (animate) fadeOut(tween(MusicMotion.feedback)) + shrinkVertically(tween(MusicMotion.dock)) else ExitTransition.None) {
+        AnimatedVisibility(
+            workspace.songId != null && workspace.report != null,
+            enter = if (animate) fadeIn(MusicMotion.tabFadeSpring()) + expandVertically(MusicMotion.dockSizeSpring()) else EnterTransition.None,
+            exit = if (animate) fadeOut(MusicMotion.capsuleFadeSpring()) + shrinkVertically(MusicMotion.dockSizeSpring()) else ExitTransition.None,
+        ) {
             val runtime by PlaybackPreparation.runtimeState.collectAsStateWithLifecycle()
             val importing by model.imports.state.collectAsStateWithLifecycle()
             val busy by model.libraryBusy.collectAsStateWithLifecycle()
@@ -482,6 +604,7 @@ private fun WithPlayerDock(
                     !importing.active && !busy,
                 title = currentSongTitle(model),
                 readyHint = playerReadyHint(state, model.rootUiAllowed, overlayGranted, runtime.syncStatus == SyncStatus.USER_CONFIRMED),
+                isActiveRoute = isActiveRoute,
             )
         }
     }

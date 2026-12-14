@@ -1,20 +1,23 @@
 package com.huanhren.deltaharmonica.ui
 
-import android.animation.ValueAnimator
 import android.app.Activity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -32,7 +35,6 @@ import com.huanhren.deltaharmonica.ui.theme.*
 import top.yukonga.miuix.kmp.basic.Checkbox
 import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 
 @Composable
@@ -168,13 +170,22 @@ fun ImportScreen(
                 )
                 if (midi.requiresConfirmation) {
                     Row(
+                        Modifier.fillMaxWidth()
+                            .heightIn(min = Spacing.touchTarget)
+                            .clip(RoundedCornerShape(10.dp))
+                            .toggleable(
+                                value = recoveryAccepted,
+                                enabled = allowed,
+                                role = Role.Checkbox,
+                                onValueChange = { recoveryAccepted = it },
+                            )
+                            .padding(vertical = Spacing.fine),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(Spacing.small),
                     ) {
                         Checkbox(
                             ToggleableState(recoveryAccepted),
-                            { recoveryAccepted = !recoveryAccepted },
-                            modifier = Modifier.sizeIn(minWidth = Spacing.touchTarget, minHeight = Spacing.touchTarget),
+                            null,
                             enabled = allowed,
                         )
                         SupportingText(stringResource(R.string.import_recovery_accept), Modifier.weight(1f))
@@ -202,34 +213,38 @@ fun ImportScreen(
                 ProductCard(content = conversionSection)
             }
 
-            if (tracksOpen) {
-                val trackListMaxHeight = (windowHeight * 0.45f).coerceIn(132.dp, 260.dp)
-                OverlayDialog(
-                    show = true,
-                    title = stringResource(R.string.import_select_track),
-                    onDismissRequest = { tracksOpen = false },
+            val trackListMaxHeight = (windowHeight * 0.45f).coerceIn(132.dp, 260.dp)
+            ProductCustomDialog(
+                title = stringResource(R.string.import_select_track),
+                onClose = { tracksOpen = false },
+                show = tracksOpen,
+            ) {
+                LazyColumn(
+                    Modifier.weight(1f, fill = false)
+                        .heightIn(max = trackListMaxHeight)
+                        .testTag("import/track-options"),
                 ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(Spacing.small)) {
-                        LazyColumn(Modifier.heightIn(max = trackListMaxHeight).testTag("import/track-options")) {
-                            itemsIndexed(midi.tracks) { index, track ->
-                                TextAction(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    enabled = track.notes.isNotEmpty(),
-                                    onClick = {
-                                        workspace.candidateTrack = index
-                                        tracksOpen = false
-                                    },
-                                ) {
-                                    val noteCount = pluralStringResource(R.plurals.music_note_count, track.notes.size, track.notes.size)
-                                    val label = stringResource(R.string.import_track_note_count, trackTitle(index, track.name), noteCount)
-                                    Text(if (index == workspace.candidateTrack) stringResource(R.string.music_checked, label) else label)
-                                }
-                            }
-                        }
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                            TextAction(onClick = { tracksOpen = false }) { Text(stringResource(R.string.import_done)) }
+                    itemsIndexed(midi.tracks) { index, track ->
+                        TextAction(
+                            modifier = Modifier.fillMaxWidth(),
+                            enabled = tracksOpen && track.notes.isNotEmpty(),
+                            onClick = {
+                                if (!tracksOpen) return@TextAction
+                                workspace.candidateTrack = index
+                                tracksOpen = false
+                            },
+                        ) {
+                            val noteCount = pluralStringResource(R.plurals.music_note_count, track.notes.size, track.notes.size)
+                            val label = stringResource(R.string.import_track_note_count, trackTitle(index, track.name), noteCount)
+                            Text(if (index == workspace.candidateTrack) stringResource(R.string.music_checked, label) else label)
                         }
                     }
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    SecondaryAction(
+                        onClick = { if (tracksOpen) tracksOpen = false },
+                        enabled = tracksOpen,
+                    ) { Text(stringResource(R.string.import_done)) }
                 }
             }
         }
@@ -259,19 +274,19 @@ internal fun ImportStatusPanel(state: ImportUiState, onCancel: () -> Unit, onPla
     ProductCard(Modifier.semantics { liveRegion = LiveRegionMode.Polite }) {
         if (state.phase != ImportPhase.READY) SectionTitle(stringResource(title))
         SupportingText(importDetail(state), error = state.phase == ImportPhase.FAILED)
-        if (state.active && !LocalAppearance.current.reducedEffects && ValueAnimator.areAnimatorsEnabled()) {
+        if (state.active && studioMotionEnabled()) {
             LinearProgressIndicator(Modifier.fillMaxWidth())
         }
         if (state.rejection != null) SupportingText(stringResource(R.string.import_other_active), error = true)
         if (state.active) {
-            TextAction(onClick = onCancel) { Text(stringResource(R.string.import_cancel)) }
+            SecondaryAction(onClick = onCancel) { Text(stringResource(R.string.import_cancel)) }
         } else if (state.committed) {
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(Spacing.small),
                 verticalArrangement = Arrangement.spacedBy(Spacing.small),
             ) {
                 if (state.phase == ImportPhase.COMMITTED) PrimaryButton(stringResource(R.string.import_open_player), onPlayer)
-                TextAction(onClick = onLibrary) { Text(stringResource(R.string.import_view_library)) }
+                SecondaryAction(onClick = onLibrary) { Text(stringResource(R.string.import_view_library)) }
             }
         }
     }

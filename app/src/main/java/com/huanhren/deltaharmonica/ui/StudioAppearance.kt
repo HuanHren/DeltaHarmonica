@@ -6,7 +6,7 @@ import kotlin.math.floor
 enum class StudioTab(val route: String) {
     HOME("home"), LIBRARY("library"), PLAYER("player"), SETTINGS("settings");
 
-    companion object { val primary = setOf(LIBRARY, PLAYER, SETTINGS) }
+    companion object { val primary = entries.toSet() }
 }
 
 enum class HomeLayout { WORKBENCH, LIST, GRID }
@@ -39,19 +39,13 @@ data class StudioAppearance(
     val launcher: LauncherStyle = LauncherStyle.WAVE,
     val navigationStyle: NavigationStyle = NavigationStyle.DOCKED,
 ) {
-    val tabs: List<StudioTab> get() = StudioTab.entries.filter(navigation::contains).ifEmpty { listOf(StudioTab.LIBRARY) }
-
-    fun toggle(tab: StudioTab): StudioAppearance {
-        val current = tabs.toSet()
-        if (current.size == 1 && tab in current) return this
-        return copy(navigation = if (tab in current) current - tab else current + tab)
-    }
+    val tabs: List<StudioTab> get() = StudioTab.entries
 
     fun resize(value: Float) = copy(scale = if (value.isFinite()) value.coerceIn(.8f, 1.1f) else 1f)
 
-    fun effects(sdk: Int, lowRam: Boolean) = SurfaceEffects(
-        blur = sdk >= 33 && !lowRam && !reducedEffects && blur,
-        glass = sdk >= 33 && !lowRam && !reducedEffects && glass,
+    fun effects(sdk: Int, lowRam: Boolean, animatorsEnabled: Boolean = true) = SurfaceEffects(
+        blur = sdk >= 33 && !lowRam && !reducedEffects && animatorsEnabled && blur,
+        glass = sdk >= 33 && !lowRam && !reducedEffects && animatorsEnabled && glass,
     )
 }
 
@@ -61,4 +55,11 @@ internal fun studioTabAt(x: Float, width: Float, count: Int, rtl: Boolean): Int 
     require(width > 0f && count > 0)
     val slot = floor(x / width * count).toInt().coerceIn(0, count - 1)
     return if (rtl) count - 1 - slot else slot
+}
+
+internal fun studioTabProgressAt(x: Float, width: Float, count: Int, rtl: Boolean): Float {
+    require(width > 0f && count > 0)
+    val maxIndex = (count - 1).toFloat()
+    val slot = (x / width * count - 0.5f).coerceIn(0f, maxIndex)
+    return if (rtl) maxIndex - slot else slot
 }

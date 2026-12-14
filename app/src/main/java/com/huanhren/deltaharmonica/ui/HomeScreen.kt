@@ -1,9 +1,11 @@
 package com.huanhren.deltaharmonica.ui
 
 import android.animation.ValueAnimator
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
@@ -19,7 +21,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -44,7 +45,6 @@ fun HomeScreen(
     onImport: () -> Unit,
     onOverlay: () -> Unit,
     onOnline: () -> Unit = onLibrary,
-    onMenu: () -> Unit = {},
 ) {
     val songs by model.songs.items.collectAsStateWithLifecycle()
     val loading by model.libraryLoading.collectAsStateWithLifecycle()
@@ -70,9 +70,6 @@ fun HomeScreen(
     Page(
         title = stringResource(R.string.nav_home),
         maxContentWidth = 880.dp,
-        actions = {
-            MusicIconButton(ProductIcon.More, stringResource(R.string.studio_routes), onMenu, Modifier.testTag("studio/menu"))
-        },
     ) {
         HomeStageCard(
             title = featuredTitle.orEmpty(),
@@ -101,7 +98,7 @@ fun HomeScreen(
         }
         error?.let {
             StatusCard(stringResource(R.string.studio_error_library), it, error = true) {
-                SecondaryAction(model::refreshLibrary) { Text(stringResource(R.string.retry)) }
+                PrimaryButton(stringResource(R.string.retry), model::refreshLibrary)
             }
         }
         if (workspace.message.isNotBlank()) {
@@ -113,27 +110,32 @@ fun HomeScreen(
             verticalArrangement = Arrangement.spacedBy(Spacing.item),
         ) {
             if (arrangement == HomeLayout.GRID) {
-                val actions = buildList {
-                    add(Triple(ProductIcon.Wave, R.string.online_library_title, onOnline))
-                    add(Triple(ProductIcon.Add, R.string.import_music, onImport))
-                    add(Triple(ProductIcon.Library, R.string.nav_library, onLibrary))
-                    add(Triple(ProductIcon.Play, R.string.play_mode, onPlayer))
-                    add(Triple(ProductIcon.Settings, R.string.performance_settings, onSettings))
-                    if (model.rootUiAllowed) add(Triple(ProductIcon.Overlay, R.string.overlay_settings, onOverlay))
-                }
-                actions.chunked(if (wide) 3 else 2).forEach { row ->
+                val calibrateTileLabel = if (state.loadError == null) R.string.calibrate else R.string.retry_read
+                val calibrateTileAction = if (state.loadError == null) onCalibrate else model::load
+                val calibrateTileEnabled = !state.loading && !state.saving
+                data class GridTile(val icon: ProductIcon, val label: Int, val enabled: Boolean = true, val action: () -> Unit)
+                val actions = listOf(
+                    GridTile(ProductIcon.Wave, R.string.online_library_title, action = onOnline),
+                    GridTile(ProductIcon.Add, R.string.import_music, action = onImport),
+                    GridTile(ProductIcon.Calibration, calibrateTileLabel, enabled = calibrateTileEnabled, action = calibrateTileAction),
+                    GridTile(ProductIcon.Settings, R.string.performance_settings, action = onSettings),
+                )
+                val columns = if (wide) 4 else 2
+                actions.chunked(columns).forEach { row ->
                     Row(horizontalArrangement = Arrangement.spacedBy(Spacing.small)) {
-                        row.forEach { (icon, label, action) ->
+                        row.forEach { tile ->
                             StudioActionTile(
-                                icon = icon,
-                                title = stringResource(label),
-                                accent = label == R.string.import_music || label == R.string.online_library_title,
+                                icon = tile.icon,
+                                title = stringResource(tile.label),
+                                accent = tile.label == R.string.online_library_title,
+                                compact = true,
+                                enabled = tile.enabled,
                                 modifier = Modifier.weight(1f)
-                                    .then(if (label == R.string.import_music) Modifier.testTag("home/import") else Modifier),
-                                onClick = action,
+                                    .then(if (tile.label == R.string.import_music) Modifier.testTag("home/import") else Modifier),
+                                onClick = tile.action,
                             )
                         }
-                        repeat((if (wide) 3 else 2) - row.size) {
+                        repeat(columns - row.size) {
                             Spacer(Modifier.weight(1f))
                         }
                     }
@@ -145,7 +147,7 @@ fun HomeScreen(
                         title = stringResource(R.string.online_library_title),
                         subtitle = stringResource(R.string.studio_discover_online_desc),
                         accent = true,
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.weight(1f).testTag("home/online"),
                         onClick = onOnline,
                     )
                     StudioActionTile(
@@ -162,22 +164,16 @@ fun HomeScreen(
                     title = stringResource(R.string.online_library_title),
                     subtitle = stringResource(R.string.studio_discover_online_desc),
                     accent = true,
+                    modifier = Modifier.testTag("home/online"),
                     onClick = onOnline,
                 )
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(Spacing.small),
-                    verticalArrangement = Arrangement.spacedBy(Spacing.small),
-                ) {
-                    SecondaryAction(onImport, Modifier.testTag("home/import")) {
-                        Text(stringResource(R.string.import_music))
-                    }
-                    SecondaryAction(onLibrary) {
-                        Text(stringResource(R.string.open_library))
-                    }
-                    if (model.rootUiAllowed) {
-                        SecondaryAction(onOverlay) { Text(stringResource(R.string.open_overlay)) }
-                    }
-                }
+                StudioActionTile(
+                    icon = ProductIcon.Add,
+                    title = stringResource(R.string.import_music),
+                    subtitle = stringResource(R.string.studio_import_file_desc),
+                    modifier = Modifier.testTag("home/import"),
+                    onClick = onImport,
+                )
             }
 
             val trackList = if (arrangement == HomeLayout.LIST) (history + songs).distinctBy(SongLibraryItem::id) else history
@@ -230,7 +226,7 @@ private fun HomeStageCard(
         Modifier.fillMaxWidth()
             .clip(shape)
             .background(tinted, shape)
-            .border(1.dp, colors.primary.copy(alpha = if (current) 0.34f else 0.16f), shape)
+            .border(1.dp, colors.primary.copy(alpha = if (current) 0.34f else 0.18f), shape)
             .padding(Spacing.card),
         verticalArrangement = Arrangement.spacedBy(Spacing.item),
     ) {
@@ -238,21 +234,21 @@ private fun HomeStageCard(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(Spacing.item),
         ) {
-            MusicArtwork(seedKey, Modifier.size(76.dp), 14.dp)
+            MusicArtwork(seedKey, Modifier.size(72.dp), 14.dp, origin = if (current) "home" else null)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.fine)) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(Spacing.small),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    if (selected) {
+                if (selected) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(Spacing.small),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
                         StudioBadge(
                             stringResource(if (current) R.string.studio_current_song else R.string.studio_last_played),
                             accent = current,
                         )
-                    }
-                    val formatBadge = sourceFormat ?: item?.let { homeSourceBadge(it.sourceType) }
-                    if (formatBadge != null) {
-                        StudioBadge(formatBadge)
+                        val formatBadge = sourceFormat ?: item?.let { homeSourceBadge(it.sourceType) }
+                        if (formatBadge != null) {
+                            StudioBadge(formatBadge)
+                        }
                     }
                 }
                 Text(
@@ -276,13 +272,8 @@ private fun HomeStageCard(
             horizontalArrangement = Arrangement.spacedBy(Spacing.small),
             verticalArrangement = Arrangement.spacedBy(Spacing.small),
         ) {
-            if (current) {
-                PrimaryButton(stringResource(R.string.home_open_player), onOpen, Modifier.testTag("home/play"))
-            } else {
-                SecondaryAction(onOpen, Modifier.testTag("home/play")) {
-                    Text(stringResource(if (selected) R.string.home_open_player else R.string.open_library))
-                }
-            }
+            val primaryLabel = if (selected) R.string.home_open_player else R.string.open_library
+            PrimaryButton(stringResource(primaryLabel), onOpen, Modifier.testTag("home/play"))
             if (showOverlayAction) {
                 SecondaryAction(onOverlay) { Text(stringResource(R.string.open_overlay)) }
             }
@@ -302,12 +293,20 @@ private fun homeSourceBadge(type: SongSourceType): String = stringResource(
 
 @Composable
 private fun HomeTrack(item: SongLibraryItem, onOpen: () -> Unit) {
+    val interaction = remember { MutableInteractionSource() }
+    val shape = RoundedCornerShape(12.dp)
     Row(
         Modifier.fillMaxWidth()
-            .heightIn(min = Spacing.touchTarget)
-            .clip(RoundedCornerShape(10.dp))
-            .clickable(role = Role.Button, onClick = onOpen)
-            .padding(vertical = 6.dp),
+            .heightIn(min = maxOf(54.dp, Spacing.touchTarget))
+            .hyperPress(interaction, pressedScale = 0.98f)
+            .clip(shape)
+            .clickable(
+                interactionSource = interaction,
+                indication = LocalIndication.current,
+                role = Role.Button,
+                onClick = onOpen,
+            )
+            .padding(horizontal = Spacing.fine, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Spacing.item),
     ) {
@@ -348,6 +347,10 @@ private fun HomeReadinessSection(
 ) {
     val layout = state.saved
     val layoutReady = state.loadError == null && !state.loading && layout != null
+    val backendReady = state.selectedBackendStatus?.available == true
+    val calibrationLabel = stringResource(if (state.loadError == null) R.string.calibrate else R.string.retry_read)
+    val calibrationAction = if (state.loadError == null) onCalibrate else onRetryLoad
+    val calibrationEnabled = !state.loading && !state.saving
     SectionTitle(stringResource(R.string.studio_setup))
     ProductCard {
         Row(
@@ -385,14 +388,15 @@ private fun HomeReadinessSection(
             horizontalArrangement = Arrangement.spacedBy(Spacing.small),
             verticalArrangement = Arrangement.spacedBy(Spacing.small),
         ) {
-            TextAction(
-                onClick = if (state.loadError == null) onCalibrate else onRetryLoad,
-                enabled = !state.loading && !state.saving,
-            ) {
-                Text(stringResource(if (state.loadError == null) R.string.calibrate else R.string.retry_read))
-            }
-            TextAction(onClick = onSettings) {
-                Text(stringResource(R.string.nav_settings))
+            if (!layoutReady) {
+                PrimaryButton(calibrationLabel, calibrationAction, enabled = calibrationEnabled)
+                SecondaryAction(onClick = onSettings) { Text(stringResource(R.string.nav_settings)) }
+            } else if (!backendReady) {
+                PrimaryButton(stringResource(R.string.nav_settings), onSettings)
+                SecondaryAction(onClick = calibrationAction, enabled = calibrationEnabled) { Text(calibrationLabel) }
+            } else {
+                PrimaryButton(calibrationLabel, calibrationAction, enabled = calibrationEnabled)
+                SecondaryAction(onClick = onSettings) { Text(stringResource(R.string.nav_settings)) }
             }
         }
     }

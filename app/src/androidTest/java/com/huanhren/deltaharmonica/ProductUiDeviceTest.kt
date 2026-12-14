@@ -4,6 +4,7 @@ import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.SemanticsActions
@@ -113,6 +114,8 @@ class ProductUiDeviceTest {
                     DeltaTheme(appearance) { AppNavigation(model, activity) }
                 }
             }
+            compose.onNodeWithTag("nav/home").assertIsDisplayed()
+            compose.onNodeWithTag("studio/menu").assertDoesNotExist()
             compose.onNodeWithTag("nav/library").performClick()
             val emptyLibrary = app.getString(R.string.library_empty)
             compose.waitUntil(5_000) { compose.onAllNodesWithText(emptyLibrary).fetchSemanticsNodes().isNotEmpty() }
@@ -120,8 +123,14 @@ class ProductUiDeviceTest {
             compose.onNodeWithTag("nav/player").performClick()
             compose.waitForTag("player/collapse", displayed = true)
             compose.onNodeWithText(app.getString(R.string.player_pick)).assertIsDisplayed()
+            compose.onNodeWithTag("player/open-library").assertIsDisplayed()
+            compose.onNodeWithTag("player/import").assertIsDisplayed()
+            compose.onNodeWithTag("player/online").assertIsDisplayed()
             captureStudioFrame(compose, "player-batch-no-song")
             compose.onNodeWithTag("player/collapse").performClick()
+            compose.waitForTag("home/play", displayed = true)
+            compose.onNodeWithTag("nav/home").assertIsSelected()
+            compose.onNodeWithTag("nav/library").performClick()
             compose.waitForTag("library/list", displayed = true)
             val activeSongId = populateAndCheckLibrary(songs)
             verifyLandscapePlayer(model)
@@ -192,7 +201,9 @@ class ProductUiDeviceTest {
         compose.mainClock.autoAdvance = false
         try {
             compose.onNodeWithTag("mini/open").performSemanticsAction(SemanticsActions.OnClick)
-            compose.mainClock.advanceTimeBy(144)
+            compose.mainClock.advanceTimeBy(96)
+            captureStudioFrame(compose, "mini-player-early")
+            compose.mainClock.advanceTimeBy(48)
             captureStudioFrame(compose, "mini-player-expanding")
             compose.onNodeWithTag("player/collapse").performSemanticsAction(SemanticsActions.OnClick)
             compose.mainClock.advanceTimeBy(480)
@@ -202,7 +213,31 @@ class ProductUiDeviceTest {
         } finally {
             compose.mainClock.autoAdvance = true
         }
-        compose.onNodeWithTag("mini/open").performClick()
+        val mini = compose.onNodeWithTag("mini/open")
+        val restingY = mini.fetchSemanticsNode().boundsInRoot.top
+        mini.performTouchInput {
+            down(center)
+            moveBy(Offset(0f, -height.toFloat()), delayMillis = 60)
+            cancel()
+        }
+        compose.waitForIdle()
+        assertEquals(restingY, mini.fetchSemanticsNode().boundsInRoot.top, 2f)
+        compose.onNodeWithTag("player/collapse").assertDoesNotExist()
+        mini.performTouchInput { swipe(center, center - Offset(0f, height * 1.5f), durationMillis = 240) }
+        compose.waitForTag("player/drag-handle", displayed = true).performTouchInput {
+            swipe(center, center + Offset(0f, height * 2f), durationMillis = 260)
+        }
+        compose.waitForTag("mini/open", displayed = true)
+        assertEquals(restingY, mini.fetchSemanticsNode().boundsInRoot.top, 2f)
+        assertEquals(beforeExpand, PlaybackPreparation.progress.value)
+        compose.mainClock.autoAdvance = false
+        try {
+            mini.performSemanticsAction(SemanticsActions.OnClick)
+            compose.mainClock.advanceTimeBy(192)
+            captureStudioFrame(compose, "mini-player-late")
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
         compose.waitForTag("player/current-note")
         instrumentation.runOnMainSync { app.preferences.setTheme(ThemeMode.DARK) }
         captureStudioFrame(compose, "player-dark")
@@ -210,6 +245,12 @@ class ProductUiDeviceTest {
         compose.waitForTag("studio/settings-scroll", displayed = true)
         compose.onNodeWithTag("mini/open").assertDoesNotExist()
         captureStudioFrame(compose, "settings-without-mini-player")
+        // Selecting Library after saving [Library, Player] must normalize transient Player off the restored Library stack.
+        compose.onNodeWithTag("nav/library").performClick().assertIsSelected()
+        compose.waitForTag("library/list", displayed = true)
+        compose.onNodeWithTag("player/collapse").assertDoesNotExist()
+        compose.onNodeWithTag("nav/settings").performClick().assertIsSelected()
+        compose.waitForTag("studio/settings-scroll", displayed = true)
         return items.last().id
     }
 
@@ -244,6 +285,9 @@ class ProductUiDeviceTest {
         compose.onNodeWithTag("player/volume").performScrollTo().assertIsDisplayed()
         captureStudioFrame(compose, "player-landscape-quick-controls")
         compose.waitForTag("player/collapse", displayed = true).performClick()
+        compose.waitForTag("nav/home", displayed = true).assertIsSelected()
+        compose.onNodeWithTag("nav/library").performClick()
+        compose.waitForTag("library/list", displayed = true)
     }
 
     private fun verifyTrackManagement(songs: SongLibraryRepository, id: String) {
@@ -259,10 +303,49 @@ class ProductUiDeviceTest {
         compose.onNodeWithText(app.getString(R.string.action_save)).performClick()
         compose.waitUntil(5000) { songs.items.value.any { it.id == id && it.displayName == "雨后的站台（改名）" } }
         assertEquals(true, songs.items.value.find { it.id == id }?.favorite)
+        // Verify Library filter state survives both Library -> Settings -> Library and Library -> Home -> Library.
+        compose.onNodeWithTag("library/list").performScrollToNode(hasTestTag("library/filters"))
+        compose.waitForTag("library/filters", displayed = true).performClick()
+        compose.waitForTag("library/favorites-only", displayed = true).performClick()
+        instrumentation.runOnMainSync { resumedIsolatedActivity().onBackPressedDispatcher.onBackPressed() }
+        compose.waitForIdle()
+        val oneFavoriteCount = app.resources.getQuantityString(R.plurals.library_track_count, 1, 1)
+        compose.onNodeWithText(oneFavoriteCount).assertIsDisplayed()
+        compose.onNodeWithTag("nav/settings").performClick().assertIsSelected()
+        compose.onNodeWithTag("nav/library").performClick().assertIsSelected()
+        compose.onNodeWithText(oneFavoriteCount).assertIsDisplayed()
+        compose.onNodeWithTag("nav/home").performClick().assertIsSelected()
+        compose.onNodeWithTag("nav/library").performClick().assertIsSelected()
+        compose.onNodeWithText(oneFavoriteCount).assertIsDisplayed()
+        compose.waitForTag("library/filters", displayed = true).performClick()
+        compose.waitForTag("library/favorites-only", displayed = true).performClick()
+        instrumentation.runOnMainSync { resumedIsolatedActivity().onBackPressedDispatcher.onBackPressed() }
+        compose.waitForIdle()
+
         compose.onNodeWithTag("library/list").performScrollToNode(hasTestTag(actions))
         compose.waitForTag(actions, displayed = true).performClick()
         compose.onNodeWithText(app.getString(R.string.library_delete_track)).performClick()
+        compose.waitUntil(5000) {
+            compose.onAllNodesWithText(app.getString(R.string.library_delete)).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithText(app.getString(R.string.library_delete)).assertIsDisplayed().assertIsEnabled()
+        compose.waitForIdle()
         assertEquals(55, songs.items.value.size)
+        // Dismissing the delete dialog clears semantics and blocks confirmation during the exit transition.
+        compose.mainClock.autoAdvance = false
+        try {
+            compose.onNodeWithText(app.getString(android.R.string.cancel)).performClick()
+            compose.mainClock.advanceTimeByFrame()
+            compose.onAllNodesWithText(app.getString(R.string.library_delete)).assertCountEquals(0)
+            assertEquals(55, songs.items.value.size)
+            compose.mainClock.advanceTimeBy(600)
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+        compose.waitForIdle()
+        assertEquals(55, songs.items.value.size)
+        compose.waitForTag(actions, displayed = true).performClick()
+        compose.onNodeWithText(app.getString(R.string.library_delete_track)).performClick()
         compose.onNodeWithText(app.getString(R.string.library_delete)).performClick()
         compose.waitUntil(5000) { songs.items.value.size == 54 }
         compose.onNodeWithTag("mini/player").assertDoesNotExist()

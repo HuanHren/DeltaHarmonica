@@ -61,6 +61,7 @@ class ImportLifecycleDeviceTest {
         resolver.call(providerUri,"configure",null,Bundle().apply { putByteArray("bytes",ScriptCodec.encode(script).toByteArray()); putString("name",name) })
         val uri = providerUri.buildUpon().appendPath("normal").build()
         try {
+            compose.waitForTag("nav/library").performClick()
             compose.waitForTag("library/import").performClick()
             instrumentation.runOnMainSync {
                 val app = resumedIsolatedActivity().application as DeltaHarmonicaApp

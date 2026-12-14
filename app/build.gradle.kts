@@ -35,8 +35,8 @@ android {
         applicationId = "com.huanhren.deltaharmonica"
         minSdk = 26
         targetSdk = 35
-        versionCode = 11
-        versionName = "2.5.0"
+        versionCode = 12
+        versionName = "2.5.1"
 
         testInstrumentationRunner =
             "com.huanhren.deltaharmonica.AccessibilityTestRunner"
@@ -113,9 +113,9 @@ dependencies {
     implementation("top.yukonga.miuix.kmp:miuix-material:$miuixVersion")
     implementation("top.yukonga.miuix.kmp:miuix-glass:$miuixVersion")
     implementation("top.yukonga.miuix.kmp:miuix-icons-symbol:$miuixVersion")
-    implementation("androidx.navigation:navigation-compose:2.8.9")
-    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
-    implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7")
+    implementation("androidx.navigation:navigation-compose:2.10.2")
+    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.11.1")
+    implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.11.1")
     implementation("androidx.datastore:datastore-preferences:1.1.4")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.8.0")
     implementation("dev.atsushieno:ktmidi-jvm:0.9.2") { exclude(group = "org.jetbrains.kotlin", module = "kotlin-stdlib-jdk7"); exclude(group = "org.jetbrains.kotlin", module = "kotlin-stdlib-jdk8") }
@@ -124,8 +124,8 @@ dependencies {
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.10.1")
     // Keep the Android UI test artifacts aligned with Compose Multiplatform's Android runtime.
     androidTestImplementation("androidx.compose.ui:ui-test-junit4:$composeVersion")
-    androidTestImplementation("androidx.test.ext:junit:1.2.1")
-    androidTestImplementation("androidx.test:runner:1.6.2")
+    androidTestImplementation("androidx.test.ext:junit:1.3.0")
+    androidTestImplementation("androidx.test:runner:1.7.0")
 }
 
 

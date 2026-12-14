@@ -69,6 +69,10 @@ class CalibrationOverlayService : Service() {
     private var settlingGameDrag = false
     private var settlingGamePosition: ScreenPoint? = null
     private var calibrationPanel: GameCalibrationPanel? = null
+    private var calibrationSpringCallback: Choreographer.FrameCallback? = null
+    private var calibrationTargetFrame: CalibrationPanelFrame? = null
+    private val calibrationSpringState = FloatArray(8)
+    private var calibrationLastFrameNanos = 0L
     private var calibrationAnchor: NormalizedPoint? = null
     private var calibrationStylePending = false
     private var calibrationNotice = ""
@@ -224,6 +228,7 @@ class CalibrationOverlayService : Service() {
         calibrationStatusJob?.cancel()
         calibrationStatusJob = null
         cancelGameMotion()
+        cancelCalibrationMotion()
         gameDisplay = null
         activePanelDrag = null
         gamePanel?.dispose()
@@ -762,10 +767,109 @@ class CalibrationOverlayService : Service() {
         OverlayFootprint(display, width, height, editor.screenMargin)
             .originOf(calibrationAnchor ?: NormalizedPoint(1f, .16f), calibrationCapsule(display, editor))
 
+    private fun cancelCalibrationMotion() {
+        calibrationSpringCallback?.let { Choreographer.getInstance().removeFrameCallback(it) }
+        calibrationSpringCallback = null
+        calibrationTargetFrame = null
+        calibrationLastFrameNanos = 0L
+        calibrationSpringState.fill(0f)
+    }
+
+    private fun animateCalibrationWindow(frame: CalibrationPanelFrame, animate: Boolean) {
+        val editor = calibrationPanel ?: return
+        val lp = panelParams ?: return
+        val view = editor.view
+        val target = ScreenPoint(frame.left.toFloat(), frame.top.toFloat())
+        if (!animate || app.preferences.appearance.value.reducedEffects || !ValueAnimator.areAnimatorsEnabled()) {
+            cancelCalibrationMotion()
+            updatePanelWindow(lp, view, frame.width, frame.height, target)
+            return
+        }
+        if (calibrationSpringCallback != null && calibrationTargetFrame == frame) return
+        if (calibrationSpringCallback == null &&
+            lp.width == frame.width && lp.height == frame.height && lp.x == frame.left && lp.y == frame.top
+        ) {
+            return
+        }
+        if (calibrationSpringCallback == null) {
+            calibrationSpringState[0] = lp.x.toFloat()
+            calibrationSpringState[1] = lp.y.toFloat()
+            calibrationSpringState[2] = lp.width.toFloat()
+            calibrationSpringState[3] = lp.height.toFloat()
+            calibrationSpringState[4] = 0f
+            calibrationSpringState[5] = 0f
+            calibrationSpringState[6] = 0f
+            calibrationSpringState[7] = 0f
+            calibrationLastFrameNanos = 0L
+        }
+        calibrationTargetFrame = frame
+        if (calibrationSpringCallback != null) return
+        val omega = (2.0 * Math.PI / 0.22).toFloat()
+        val damping = 0.90f
+        val callback = object : Choreographer.FrameCallback {
+            override fun doFrame(frameTimeNanos: Long) {
+                val activeEditor = calibrationPanel
+                val activeLp = panelParams
+                val goal = calibrationTargetFrame
+                if (!panelAttached || activeEditor == null || activeLp == null || goal == null) {
+                    cancelCalibrationMotion()
+                    return
+                }
+                if (app.preferences.appearance.value.reducedEffects || !ValueAnimator.areAnimatorsEnabled()) {
+                    cancelCalibrationMotion()
+                    updatePanelWindow(
+                        activeLp,
+                        activeEditor.view,
+                        goal.width,
+                        goal.height,
+                        ScreenPoint(goal.left.toFloat(), goal.top.toFloat()),
+                    )
+                    return
+                }
+                val dt = if (calibrationLastFrameNanos == 0L) 0.016f
+                else ((frameTimeNanos - calibrationLastFrameNanos) / 1_000_000_000f).coerceIn(0.001f, 0.032f)
+                calibrationLastFrameNanos = frameTimeNanos
+                val goals = floatArrayOf(goal.left.toFloat(), goal.top.toFloat(), goal.width.toFloat(), goal.height.toFloat())
+                var settled = true
+                for (i in 0..3) {
+                    var pos = calibrationSpringState[i]
+                    var vel = calibrationSpringState[i + 4]
+                    val subSteps = 2
+                    val h = dt / subSteps
+                    repeat(subSteps) {
+                        val accel = -omega * omega * (pos - goals[i]) - 2f * damping * omega * vel
+                        vel += accel * h
+                        pos += vel * h
+                    }
+                    calibrationSpringState[i] = pos
+                    calibrationSpringState[i + 4] = vel
+                    if (kotlin.math.abs(pos - goals[i]) > 0.5f || kotlin.math.abs(vel) > 4f) {
+                        settled = false
+                    }
+                }
+                if (settled) {
+                    cancelCalibrationMotion()
+                    updatePanelWindow(activeLp, activeEditor.view, goal.width, goal.height,
+                        ScreenPoint(goal.left.toFloat(), goal.top.toFloat()))
+                } else {
+                    updatePanelWindow(
+                        activeLp,
+                        activeEditor.view,
+                        calibrationSpringState[2].roundToInt().coerceAtLeast(1),
+                        calibrationSpringState[3].roundToInt().coerceAtLeast(1),
+                        ScreenPoint(calibrationSpringState[0], calibrationSpringState[1]),
+                    )
+                    Choreographer.getInstance().postFrameCallback(this)
+                }
+            }
+        }
+        calibrationSpringCallback = callback
+        Choreographer.getInstance().postFrameCallback(callback)
+    }
+
     private fun resizeCalibrationPanel() {
         val editor = calibrationPanel ?: return
         val display = snapshot ?: return
-        val lp = panelParams ?: return
         if (!panelAttached || activePanelDrag != null) return
         val safeFrame = calibrationFrame(display, editor)
         if (safeFrame == null && !editor.minimized) {
@@ -773,7 +877,7 @@ class CalibrationOverlayService : Service() {
             return
         }
         val frame = safeFrame ?: fallbackCalibrationCapsule(display.size, editor)
-        updatePanelWindow(lp, editor.view, frame.width, frame.height, ScreenPoint(frame.left.toFloat(), frame.top.toFloat()))
+        animateCalibrationWindow(frame, animate = true)
     }
 
     private fun calibrationFrame(display: DisplaySnapshot, editor: GameCalibrationPanel): CalibrationPanelFrame? {
@@ -805,7 +909,11 @@ class CalibrationOverlayService : Service() {
     }
 
     private fun attachCalibrationDrag(view: View, onClick: (() -> Unit)?) {
-        attachPanelDrag(view, onClick, keepPositionOnCancel = true, margin = { calibrationPanel?.screenMargin ?: 0 }) { release, _ ->
+        attachPanelDrag(view, onClick, beforeDrag = {
+            val running = calibrationSpringCallback != null
+            cancelCalibrationMotion()
+            running
+        }, keepPositionOnCancel = true, margin = { calibrationPanel?.screenMargin ?: 0 }) { release, _ ->
             val editor = calibrationPanel ?: return@attachPanelDrag
             val size = snapshot?.size ?: return@attachPanelDrag
             val lp = panelParams ?: return@attachPanelDrag
@@ -2048,6 +2156,7 @@ class CalibrationOverlayService : Service() {
         val _ = runCatching { gamePanel?.releaseMusicKeyboard() }
         val _ = runCatching { removeSessionMusic() }
         val _ = runCatching { cancelGameMotion() }
+        val _ = runCatching { cancelCalibrationMotion() }
         clearPlaybackFocus()
         stopView?.let { val _ = runCatching { wm.removeViewImmediate(it) } }
         stopView = null

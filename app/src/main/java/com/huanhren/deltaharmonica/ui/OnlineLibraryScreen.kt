@@ -1,8 +1,11 @@
 package com.huanhren.deltaharmonica.ui
 
-import android.animation.ValueAnimator
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -90,6 +93,7 @@ import com.huanhren.deltaharmonica.overlay.MusicCenterPreferences
 import com.huanhren.deltaharmonica.ui.theme.LocalAppearance
 import com.huanhren.deltaharmonica.ui.theme.LocalDeviceDensity
 import com.huanhren.deltaharmonica.ui.theme.LocalStudioGutters
+import com.huanhren.deltaharmonica.ui.theme.ModalSlot
 import com.huanhren.deltaharmonica.ui.theme.PrimaryButton
 import com.huanhren.deltaharmonica.ui.theme.ProductCard
 import com.huanhren.deltaharmonica.ui.theme.ProductSheet
@@ -101,8 +105,12 @@ import com.huanhren.deltaharmonica.ui.theme.StudioFilterChip
 import com.huanhren.deltaharmonica.ui.theme.StudioTheme
 import com.huanhren.deltaharmonica.ui.theme.SupportingText
 import com.huanhren.deltaharmonica.ui.theme.TextAction
+import com.huanhren.deltaharmonica.ui.theme.hyperPress
 import com.huanhren.deltaharmonica.ui.theme.minimumToolbarDensity
 import com.huanhren.deltaharmonica.ui.theme.onSurfaceVariant
+import com.huanhren.deltaharmonica.ui.theme.studioMotionEnabled
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import kotlinx.coroutines.CancellationException
@@ -386,11 +394,27 @@ private fun OnlineCatalogScreen(
                 }
             }
             if (onFavorites != null) item(key = "scope") {
-                Row(Modifier.fillMaxWidth().selectableGroup().padding(top = Spacing.small).height(IntrinsicSize.Min)) {
-                    OnlineCatalogTab(stringResource(R.string.online_catalog_tab), !favoritesOnly,
-                        Modifier.weight(1f).testTag("online/catalog-tab")) { onFavorites(false) }
-                    OnlineCatalogTab(stringResource(R.string.game_music_favorites), favoritesOnly,
-                        Modifier.weight(1f).testTag("online/favorites-tab")) { onFavorites(true) }
+                val trackShape = RoundedCornerShape(14.dp)
+                Row(
+                    Modifier.fillMaxWidth()
+                        .padding(top = Spacing.small)
+                        .clip(trackShape)
+                        .background(StudioTheme.colorScheme.surfaceVariant, trackShape)
+                        .padding(3.dp)
+                        .selectableGroup()
+                        .height(IntrinsicSize.Min),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    OnlineCatalogTab(
+                        stringResource(R.string.online_catalog_tab),
+                        !favoritesOnly,
+                        Modifier.weight(1f).testTag("online/catalog-tab"),
+                    ) { onFavorites(false) }
+                    OnlineCatalogTab(
+                        stringResource(R.string.game_music_favorites),
+                        favoritesOnly,
+                        Modifier.weight(1f).testTag("online/favorites-tab"),
+                    ) { onFavorites(true) }
                 }
             }
             if (tags.isNotEmpty()) item(key = "tags") {
@@ -465,7 +489,7 @@ private fun OnlineCatalogScreen(
             }
         }
     }
-    if (menuOpen) ProductSheet(stringResource(R.string.online_catalog_options), { menuOpen = false }) {
+    ProductSheet(stringResource(R.string.online_catalog_options), { menuOpen = false }, show = menuOpen) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
             SectionTitle(stringResource(R.string.online_sort))
             Column(Modifier.selectableGroup()) {
@@ -477,7 +501,9 @@ private fun OnlineCatalogScreen(
                             OnlineSort.DIFFICULTY -> R.string.online_sort_difficulty
                         }),
                         selected = sort == order,
+                        enabled = menuOpen,
                         onClick = {
+                            if (!menuOpen) return@RadioButtonPreference
                             onSort(order)
                             menuOpen = false
                         },
@@ -487,14 +513,14 @@ private fun OnlineCatalogScreen(
                 }
             }
             HorizontalDivider(thickness = Dp.Hairline, modifier = Modifier.padding(vertical = Spacing.small))
-            BasicComponent(title = stringResource(R.string.online_refresh), enabled = !loading,
+            BasicComponent(title = stringResource(R.string.online_refresh), enabled = menuOpen && !loading,
                 modifier = Modifier.heightIn(min = Spacing.touchTarget), role = Role.Button,
                 insideMargin = PaddingValues(vertical = Spacing.small),
-                onClick = { menuOpen = false; onRefresh() })
-            BasicComponent(title = stringResource(R.string.online_clear_cache), enabled = !loading,
+                onClick = { if (menuOpen && !loading) { menuOpen = false; onRefresh() } })
+            BasicComponent(title = stringResource(R.string.online_clear_cache), enabled = menuOpen && !loading,
                 modifier = Modifier.heightIn(min = Spacing.touchTarget), role = Role.Button,
                 insideMargin = PaddingValues(vertical = Spacing.small),
-                onClick = { menuOpen = false; onClear() })
+                onClick = { if (menuOpen && !loading) { menuOpen = false; onClear() } })
         }
     }
 }
@@ -547,13 +573,39 @@ private fun OnlineIconButton(icon: ProductIcon, label: String, onClick: () -> Un
 @Composable
 private fun OnlineCatalogTab(label: String, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
     val colors = StudioTheme.colorScheme
-    Column(modifier.fillMaxHeight().selectable(selected, role = Role.Tab, onClick = onClick)) {
-        Box(Modifier.fillMaxWidth().heightIn(min = Spacing.touchTarget).weight(1f).padding(Spacing.small),
-            contentAlignment = Alignment.Center) {
-            Text(label, color = if (selected) colors.primary else colors.onSurfaceVariant,
-                style = StudioTheme.typography.labelLarge, textAlign = TextAlign.Center)
-        }
-        HorizontalDivider(color = if (selected) colors.primary else DividerDefaults.DividerColor, thickness = 2.dp)
+    val interaction = remember { MutableInteractionSource() }
+    val pillShape = RoundedCornerShape(11.dp)
+    Box(
+        modifier.fillMaxHeight()
+            .heightIn(min = Spacing.touchTarget)
+            .hyperPress(interaction, pressedScale = 0.96f)
+            .clip(pillShape)
+            .then(
+                if (selected) {
+                    Modifier.background(colors.surface, pillShape)
+                        .border(1.dp, colors.primary.copy(alpha = 0.28f), pillShape)
+                } else {
+                    Modifier
+                },
+            )
+            .selectable(
+                selected = selected,
+                interactionSource = interaction,
+                indication = LocalIndication.current,
+                role = Role.Tab,
+                onClick = onClick,
+            )
+            .padding(horizontal = Spacing.small, vertical = 6.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            label,
+            color = if (selected) colors.primary else colors.onSurfaceVariant,
+            style = StudioTheme.typography.labelLarge.copy(
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+            ),
+            textAlign = TextAlign.Center,
+        )
     }
 }
 
@@ -821,9 +873,14 @@ private fun OnlineDetailScreen(
             item(key = "metadata") { ProductCard { OnlineDetails(current) } }
         }
     }
-    editing?.let { draft ->
-        OnlineConversionSheet(draft, baseline, downloaded,
-            onChange = { editing = it },
+    ModalSlot(editing) { draft, show, onDismissFinished ->
+        OnlineConversionSheet(
+            draft = draft,
+            baseline = baseline,
+            downloaded = downloaded,
+            show = show,
+            onDismissFinished = onDismissFinished,
+            onChange = { if (editing != null) editing = it },
             onDismiss = { editing = null },
             onApply = {
                 customPolicy = draft.policy.takeUnless { draft == baseline }
@@ -876,36 +933,56 @@ private fun OnlineConversionSheet(
     draft: OnlineConversionOptions,
     baseline: OnlineConversionOptions,
     downloaded: Boolean,
+    show: Boolean = true,
+    onDismissFinished: () -> Unit = {},
     onChange: (OnlineConversionOptions) -> Unit,
     onDismiss: () -> Unit,
     onApply: () -> Unit,
 ) {
-    ProductSheet(stringResource(R.string.online_conversion_options), onDismiss) {
+    ProductSheet(
+        stringResource(R.string.online_conversion_options),
+        onDismiss,
+        show = show,
+        onDismissFinished = onDismissFinished,
+    ) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(Spacing.item)) {
             SectionTitle(stringResource(R.string.import_monophony))
             Column(Modifier.selectableGroup()) {
                 for (policy in MonophonyPolicy.entries) {
-                    RadioButtonPreference(title = stringResource(onlinePolicyLabel(policy)), selected = draft.policy == policy,
-                        onClick = { onChange(draft.copy(policy = policy)) },
-                        modifier = Modifier.heightIn(min = Spacing.touchTarget), insideMargin = PaddingValues(vertical = Spacing.small))
+                    RadioButtonPreference(
+                        title = stringResource(onlinePolicyLabel(policy)),
+                        selected = draft.policy == policy,
+                        enabled = show,
+                        onClick = { if (show) onChange(draft.copy(policy = policy)) },
+                        modifier = Modifier.heightIn(min = Spacing.touchTarget),
+                        insideMargin = PaddingValues(vertical = Spacing.small),
+                    )
                 }
             }
             HorizontalDivider(thickness = Dp.Hairline)
             QuantityControl(
                 stringResource(R.string.import_transpose_label),
                 stringResource(R.string.import_transpose, draft.transpose),
-                draft.transpose > -24,
-                draft.transpose < 24,
-                { onChange(draft.copy(transpose = draft.transpose - 1)) },
-                { onChange(draft.copy(transpose = draft.transpose + 1)) },
+                show && draft.transpose > -24,
+                show && draft.transpose < 24,
+                { if (show) onChange(draft.copy(transpose = draft.transpose - 1)) },
+                { if (show) onChange(draft.copy(transpose = draft.transpose + 1)) },
             )
             SupportingText(stringResource(if (downloaded) R.string.online_conversion_local_hint else R.string.online_conversion_hint))
             FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.small),
                 verticalArrangement = Arrangement.spacedBy(Spacing.small)) {
-                PrimaryButton(stringResource(R.string.import_done), onApply, Modifier.testTag("online/apply-conversion"))
+                PrimaryButton(
+                    stringResource(R.string.import_done),
+                    { if (show) onApply() },
+                    Modifier.testTag("online/apply-conversion"),
+                    enabled = show,
+                )
                 if (draft != baseline) {
-                    TextAction(onClick = { onChange(baseline) }) { Text(stringResource(R.string.online_conversion_reset)) }
+                    TextAction(
+                        onClick = { if (show) onChange(baseline) },
+                        enabled = show,
+                    ) { Text(stringResource(R.string.online_conversion_reset)) }
                 }
             }
         }
@@ -985,7 +1062,7 @@ private fun OnlineTransfer(label: String, percent: Int?, modifier: Modifier = Mo
 }
 
 @Composable
-private fun onlineMotionEnabled(): Boolean = !LocalAppearance.current.reducedEffects && ValueAnimator.areAnimatorsEnabled()
+private fun onlineMotionEnabled(): Boolean = studioMotionEnabled()
 
 private fun downloadPercent(bytes: Long, total: Long?): Int? =
     total?.takeIf { it > 0 }?.let { (bytes.toDouble() * 100 / it).toInt().coerceIn(0, 100) }

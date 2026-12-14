@@ -1,11 +1,12 @@
 package com.huanhren.deltaharmonica.ui
 
-import android.animation.ValueAnimator
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -66,7 +67,6 @@ internal fun LibraryScreen(
     model: AppViewModel,
     onImport: () -> Unit,
     onPlayer: (String) -> Unit,
-    onMenu: () -> Unit,
     onOnline: () -> Unit,
     isCurrentEntry: Boolean,
 ) {
@@ -121,8 +121,7 @@ internal fun LibraryScreen(
     val colors = StudioTheme.colorScheme
     val windowHeight = with(LocalDeviceDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() }
     val compactLandscape = windowHeight < 480.dp
-    val expandable = !LocalAppearance.current.reducedEffects &&
-        ValueAnimator.areAnimatorsEnabled() && !compactLandscape
+    val expandable = studioMotionEnabled() && !compactLandscape
     val header = if (!expandable) null else MiuixScrollBehavior(
         snapAnimationSpec = tween(MusicMotion.navigation),
         flingAnimationSpec = null,
@@ -205,12 +204,6 @@ internal fun LibraryScreen(
                             onImport,
                             Modifier.testTag("library/import"),
                         )
-                        MusicIconButton(
-                            ProductIcon.More,
-                            stringResource(R.string.studio_routes),
-                            onMenu,
-                            Modifier.testTag("studio/menu"),
-                        )
                     },
                 )
             }
@@ -258,7 +251,7 @@ internal fun LibraryScreen(
             readError?.let {
                 item(key = "read-error") {
                     StatusCard(stringResource(R.string.studio_error_library), stringResource(R.string.library_read_retry), error = true) {
-                        TextAction(onClick = model::refreshLibrary) { Text(stringResource(R.string.retry)) }
+                        PrimaryButton(stringResource(R.string.retry), model::refreshLibrary)
                     }
                 }
             }
@@ -285,16 +278,21 @@ internal fun LibraryScreen(
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(Spacing.small)) {
                         items(history, key = SongLibraryItem::id) { item ->
                             val current = workspace.songId == item.id
+                            val interaction = remember { MutableInteractionSource() }
+                            val recentEnabled = (canEdit || current) && item.id !in problems
                             val cardShape = RoundedCornerShape(14.dp)
                             val cardFill = if (current) lerp(colors.surface, colors.primaryContainer, 0.45f) else colors.surface
                             val cardBorder = if (current) colors.primary.copy(alpha = 0.42f) else colors.outline.copy(alpha = 0.22f)
                             Row(
                                 Modifier.width(168.dp).heightIn(min = Spacing.touchTarget)
+                                    .hyperPress(interaction, enabled = recentEnabled, pressedScale = 0.96f)
                                     .clip(cardShape)
                                     .background(cardFill, cardShape)
                                     .border(1.dp, cardBorder, cardShape)
                                     .clickable(
-                                        enabled = (canEdit || current) && item.id !in problems,
+                                        interactionSource = interaction,
+                                        indication = LocalIndication.current,
+                                        enabled = recentEnabled,
                                         role = Role.Button,
                                     ) { select(item, "recent") }
                                     .semantics { selected = current }
@@ -306,7 +304,6 @@ internal fun LibraryScreen(
                                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
                                     Text(
                                         item.displayTitle(),
-                                        Modifier.coverTransition(item.id, "recent", "title"),
                                         style = StudioTypography.labelLarge.copy(
                                             lineBreak = LineBreak.Paragraph,
                                             fontWeight = if (current) FontWeight.Bold else FontWeight.SemiBold,
@@ -398,11 +395,11 @@ internal fun LibraryScreen(
                     ProductCard(Modifier.padding(vertical = Spacing.item)) {
                         SectionTitle(stringResource(R.string.library_no_matches))
                         SupportingText(stringResource(R.string.library_no_matches_hint))
-                        TextAction(onClick = {
+                        PrimaryButton(stringResource(R.string.library_clear_filters), {
                             searchText.setTextAndPlaceCursorAtEnd("")
                             source = null
                             favoritesOnly = false
-                        }) { Text(stringResource(R.string.library_clear_filters)) }
+                        })
                     }
                 } else {
                     ProductCard(Modifier.padding(vertical = Spacing.item)) {
@@ -443,15 +440,16 @@ internal fun LibraryScreen(
             }
         }
     }
-    if (filters) ProductSheet(stringResource(R.string.library_filters), { filters = false }) {
+    ProductSheet(stringResource(R.string.library_filters), { filters = false }, show = filters) {
         Column(
             Modifier.verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(Spacing.small),
         ) {
             SwitchPreference(
                 favoritesOnly,
-                { favoritesOnly = it },
+                { if (filters) favoritesOnly = it },
                 stringResource(R.string.library_favorites_only),
+                enabled = filters,
                 modifier = Modifier.testTag("library/favorites-only"),
             )
             val sources = listOf(null) + SongSourceType.entries
@@ -460,7 +458,8 @@ internal fun LibraryScreen(
                 sourceNames,
                 sources.indexOf(source),
                 stringResource(R.string.library_filter_source),
-                onSelectedIndexChange = { source = sources[it] },
+                enabled = filters,
+                onSelectedIndexChange = { if (filters) source = sources[it] },
             )
             val sortNames = SongSort.entries.map {
                 stringResource(
@@ -475,12 +474,24 @@ internal fun LibraryScreen(
                 sortNames,
                 sort.ordinal,
                 stringResource(R.string.library_filter_order),
-                onSelectedIndexChange = { sort = SongSort.entries[it] },
+                enabled = filters,
+                onSelectedIndexChange = { if (filters) sort = SongSort.entries[it] },
             )
         }
     }
-    byId[actionsId]?.let { item ->
-        ProductSheet(item.displayTitle(), { actionsId = null }) {
+    var pendingTrackModal by remember { mutableStateOf<(() -> Unit)?>(null) }
+    ModalSlot(byId[actionsId]) { item, show, onDismissFinished ->
+        ProductSheet(
+            item.displayTitle(),
+            { actionsId = null },
+            show = show,
+            onDismissFinished = {
+                onDismissFinished()
+                val nextModal = pendingTrackModal
+                pendingTrackModal = null
+                nextModal?.invoke()
+            },
+        ) {
             Column(
                 Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(Spacing.small),
@@ -488,13 +499,18 @@ internal fun LibraryScreen(
                 ArrowPreference(
                     title = stringResource(R.string.nav_player),
                     modifier = Modifier.testTag("library/action-open"),
-                    enabled = item.id !in problems && (canEdit || workspace.songId == item.id),
-                    onClick = { actionsId = null; select(item, "list") },
+                    enabled = show && item.id !in problems && (canEdit || workspace.songId == item.id),
+                    onClick = {
+                        if (!show) return@ArrowPreference
+                        actionsId = null
+                        select(item, "list")
+                    },
                 )
                 ArrowPreference(
                     title = stringResource(if (isFavorite(item)) R.string.game_music_unfavorite else R.string.game_music_favorite),
-                    enabled = canEdit,
+                    enabled = show && canEdit,
                     onClick = {
+                        if (!show || !canEdit) return@ArrowPreference
                         actionsId = null
                         error = null
                         model.toggleSongFavorite(item, musicPreferences) { error = it }
@@ -502,45 +518,78 @@ internal fun LibraryScreen(
                 )
                 ArrowPreference(
                     title = stringResource(R.string.library_rename),
-                    enabled = canEdit,
+                    enabled = show && canEdit,
                     onClick = {
+                        if (!show || !canEdit) return@ArrowPreference
+                        val targetId = item.id
+                        val initialName = item.displayName
+                        pendingTrackModal = {
+                            if (targetId in byId) {
+                                renameId = targetId
+                                renameText.setTextAndPlaceCursorAtEnd(initialName)
+                            }
+                        }
                         actionsId = null
-                        renameId = item.id
-                        renameText.setTextAndPlaceCursorAtEnd(item.displayName)
                     },
                 )
                 ArrowPreference(
                     title = stringResource(R.string.library_delete_track),
-                    enabled = canEdit,
-                    onClick = { actionsId = null; deleteId = item.id },
+                    enabled = show && canEdit,
+                    onClick = {
+                        if (!show || !canEdit) return@ArrowPreference
+                        val targetId = item.id
+                        pendingTrackModal = {
+                            if (targetId in byId) deleteId = targetId
+                        }
+                        actionsId = null
+                    },
                 )
             }
         }
     }
-    byId[renameId]?.let { item ->
-        ProductDialog(stringResource(R.string.library_rename_track), { renameId = null }, stringResource(R.string.action_save), {
-            renameId = null
-            model.renameSong(item.id, name) { failure ->
-                error = failure
-                notice = if (failure == null) R.string.library_renamed else 0
-            }
-        }, enabled = canEdit && name.isNotBlank()) {
+    ModalSlot(byId[renameId]) { item, show, onDismissFinished ->
+        ProductDialog(
+            stringResource(R.string.library_rename_track),
+            { renameId = null },
+            stringResource(R.string.action_save),
+            {
+                if (renameId != item.id) return@ProductDialog
+                renameId = null
+                model.renameSong(item.id, name) { failure ->
+                    error = failure
+                    notice = if (failure == null) R.string.library_renamed else 0
+                }
+            },
+            enabled = show && canEdit && name.isNotBlank(),
+            show = show,
+            onDismissFinished = onDismissFinished,
+        ) {
             TextField(
                 state = renameText,
+                enabled = show,
                 modifier = Modifier.fillMaxWidth().testTag("library/rename-input"),
                 lineLimits = TextFieldLineLimits.SingleLine,
                 label = stringResource(R.string.library_sort_name),
             )
         }
     }
-    byId[deleteId]?.let { item ->
-        ProductDialog(stringResource(R.string.library_delete_question), { deleteId = null }, stringResource(R.string.library_delete), {
-            deleteId = null
-            model.deleteSong(item.id) { failure ->
-                error = failure
-                notice = if (failure == null) R.string.library_deleted else 0
-            }
-        }, enabled = canEdit) { SupportingText(stringResource(R.string.library_delete_detail, item.displayName)) }
+    ModalSlot(byId[deleteId]) { item, show, onDismissFinished ->
+        ProductDialog(
+            stringResource(R.string.library_delete_question),
+            { deleteId = null },
+            stringResource(R.string.library_delete),
+            {
+                if (deleteId != item.id) return@ProductDialog
+                deleteId = null
+                model.deleteSong(item.id) { failure ->
+                    error = failure
+                    notice = if (failure == null) R.string.library_deleted else 0
+                }
+            },
+            enabled = show && canEdit,
+            show = show,
+            onDismissFinished = onDismissFinished,
+        ) { SupportingText(stringResource(R.string.library_delete_detail, item.displayName)) }
     }
 }
 
@@ -584,6 +633,8 @@ private fun LibraryRow(
     val colors = StudioTheme.colorScheme
     val title = item.displayTitle()
     val rowShape = RoundedCornerShape(12.dp)
+    val rowInteraction = remember { MutableInteractionSource() }
+    val rowEnabled = (editable || current) && !unavailable
     Row(
         Modifier.fillMaxWidth()
             .then(
@@ -595,8 +646,15 @@ private fun LibraryRow(
     ) {
         Row(
             Modifier.weight(1f).heightIn(min = maxOf(62.dp, Spacing.touchTarget))
+                .hyperPress(rowInteraction, enabled = rowEnabled, pressedScale = 0.985f)
                 .clip(rowShape)
-                .clickable(enabled = (editable || current) && !unavailable, role = Role.Button, onClick = onSelect)
+                .clickable(
+                    interactionSource = rowInteraction,
+                    indication = LocalIndication.current,
+                    enabled = rowEnabled,
+                    role = Role.Button,
+                    onClick = onSelect,
+                )
                 .semantics { selected = current }
                 .padding(vertical = Spacing.small),
             verticalAlignment = Alignment.CenterVertically,
@@ -606,7 +664,6 @@ private fun LibraryRow(
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
                     title,
-                    Modifier.coverTransition(item.id, "list", "title"),
                     style = StudioTypography.titleMedium.copy(
                         lineBreak = LineBreak.Paragraph,
                         fontWeight = if (current) FontWeight.Bold else FontWeight.SemiBold,

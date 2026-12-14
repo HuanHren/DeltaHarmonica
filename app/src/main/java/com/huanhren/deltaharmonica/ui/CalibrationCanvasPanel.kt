@@ -1,6 +1,11 @@
 package com.huanhren.deltaharmonica.ui
 
+import androidx.compose.animation.core.animateDpAsState
+import com.huanhren.deltaharmonica.ui.theme.studioMotionEnabled
+import androidx.compose.animation.core.animateIntOffsetAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
@@ -39,6 +44,7 @@ import com.huanhren.deltaharmonica.R
 import com.huanhren.deltaharmonica.model.Coordinates
 import com.huanhren.deltaharmonica.model.ScreenPoint
 import com.huanhren.deltaharmonica.model.TouchTarget
+import com.huanhren.deltaharmonica.ui.theme.LocalAppearance
 import com.huanhren.deltaharmonica.ui.theme.ShapeTokens
 import com.huanhren.deltaharmonica.ui.theme.Spacing
 import com.huanhren.deltaharmonica.ui.theme.StudioTheme
@@ -106,12 +112,28 @@ internal fun BoxScope.CalibrationCanvasPanel(
     }
     val showExpanded = expanded
     val frame = if (showExpanded) expandedFrame else collapsedFrame
-    val shape = if (showExpanded) ShapeTokens.card else ShapeTokens.pill
+    val animate = studioMotionEnabled()
+    val animatedOffset by animateIntOffsetAsState(
+        targetValue = IntOffset(frame.left, frame.top),
+        animationSpec = if (animate) MusicMotion.floatingOffsetSpring() else snap(),
+        label = "calibration-panel-offset",
+    )
+    val animatedWidth by animateDpAsState(
+        targetValue = with(density) { frame.width.toDp() },
+        animationSpec = if (animate) MusicMotion.floatingDpSpring() else snap(),
+        label = "calibration-panel-width",
+    )
+    val animatedCorner by animateDpAsState(
+        targetValue = if (showExpanded) ShapeTokens.cardRadius else 28.dp,
+        animationSpec = if (animate) MusicMotion.floatingDpSpring() else snap(),
+        label = "calibration-panel-corner",
+    )
+    val shape = RoundedCornerShape(animatedCorner)
     val colors = StudioTheme.colorScheme
     Surface(
         modifier = Modifier.align(AbsoluteAlignment.TopLeft)
-            .absoluteOffset { IntOffset(frame.left, frame.top) }
-            .width(with(density) { frame.width.toDp() })
+            .absoluteOffset { animatedOffset }
+            .width(animatedWidth)
             .heightIn(max = with(density) { frame.height.toDp() })
             .border(1.dp, colors.outline.copy(alpha = 0.35f), shape)
             .testTag("$tag/panel"),

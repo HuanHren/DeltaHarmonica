@@ -1,25 +1,26 @@
 package com.huanhren.deltaharmonica.ui
 
 import androidx.annotation.StringRes
-import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
-import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.State
+import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -43,7 +44,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.huanhren.deltaharmonica.R
 import com.huanhren.deltaharmonica.playback.PlaybackPreparation
@@ -201,15 +201,23 @@ internal fun MusicIconButton(
     shape: Shape = RoundedCornerShape(if (extent > 56.dp) 24.dp else 14.dp),
     glyphRotation: Float = 0f,
 ) {
-    val reduced = LocalAppearance.current.reducedEffects
+    val reduced = !studioMotionEnabled()
+    val interaction = remember { MutableInteractionSource() }
     val ink = if (enabled) foreground else StudioTheme.colorScheme.disabledOnSurface
     val fill = if (enabled) background else background.copy(alpha = background.alpha * .12f)
     Box(
         modifier.size(maxOf(extent, Spacing.touchTarget))
             .semantics { contentDescription = description }
+            .hyperPress(interaction, enabled = enabled, pressedScale = 0.92f)
             .clip(shape)
             .background(fill)
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
+            .clickable(
+                interactionSource = interaction,
+                indication = LocalIndication.current,
+                enabled = enabled,
+                role = Role.Button,
+                onClick = onClick,
+            ),
         contentAlignment = Alignment.Center,
     ) {
         if (animateGlyph && (icon == ProductIcon.Play || icon == ProductIcon.Pause)) {
@@ -227,8 +235,11 @@ private val pauseRight = floatArrayOf(.58f, .19f, .74f, .19f, .74f, .81f, .58f, 
 
 @Composable
 private fun PlayPauseGlyph(pausedGlyph: Boolean, reducedMotion: Boolean, ink: Color, modifier: Modifier) {
-    val morph = animateFloatAsState(if (pausedGlyph) 1f else 0f,
-        if (reducedMotion) snap() else tween(MusicMotion.transport, easing = FastOutSlowInEasing), label = "play pause shape")
+    val morph = animateFloatAsState(
+        targetValue = if (pausedGlyph) 1f else 0f,
+        animationSpec = if (reducedMotion) snap() else MusicMotion.transportMorphSpring(),
+        label = "play pause shape",
+    )
     val path = remember { Path() }
     Canvas(modifier) {
         val fraction = morph.value
@@ -260,6 +271,7 @@ internal fun MiniPlayer(
     allowStart: Boolean = true,
     title: String = workspace.name,
     @StringRes readyHint: Int? = null,
+    isActiveRoute: Boolean = true,
 ) {
     val id = workspace.songId ?: return
     if (workspace.report == null) return
@@ -280,16 +292,29 @@ internal fun MiniPlayer(
         active -> R.string.session_pause
         else -> R.string.studio_play
     }
-    val shape = RoundedCornerShape(16.dp)
+    val shape = RoundedCornerShape(18.dp)
     val expand = stringResource(R.string.session_expand)
     val compactViewport = rememberViewportHeightDp() < 440.dp
+    val handoff = LocalPlayerSheetHandoff.current
+    val openInteraction = remember { MutableInteractionSource() }
+    val lift = rememberPlayerSheetDrag(SheetGesture.Expand) { offset ->
+        if (isActiveRoute) {
+            handoff?.expandLiftPx = offset
+            onOpen(false)
+        }
+    }
+    LaunchedEffect(isActiveRoute) {
+        if (isActiveRoute) lift.reset()
+    }
     val panel = lerp(colors.surface, coverAmbient(id), if (colors.surface.luminance() < .2f) .14f else .08f)
-    val rim = if (active || paused) colors.primary.copy(alpha = .45f) else colors.outline.copy(alpha = .36f)
+    val rim = if (active || paused) colors.primary.copy(alpha = .45f) else colors.outline.copy(alpha = .32f)
     Box(
         modifier.padding(
             horizontal = Spacing.page,
             vertical = if (compactViewport) 2.dp else Spacing.fine,
-        ).testTag("mini/player"),
+        ).hyperPress(openInteraction, pressedScale = 0.982f)
+            .graphicsLayer { translationY = lift.offsetPx }
+            .testTag("mini/player"),
     ) {
         Box(
             Modifier.coverTransition(id, "mini", "container").matchParentSize()
@@ -302,8 +327,17 @@ internal fun MiniPlayer(
             Column(
                 Modifier.weight(1f).heightIn(min = Spacing.touchTarget).testTag("mini/open")
                     .clip(shape)
-                    .clickable(role = Role.Button, onClickLabel = expand) { onOpen(false) }
-                    .padding(horizontal = Spacing.item, vertical = if (compactViewport) 4.dp else 6.dp),
+                    .verticalSheetDrag(lift)
+                    .clickable(
+                        interactionSource = openInteraction,
+                        indication = LocalIndication.current,
+                        role = Role.Button,
+                        onClickLabel = expand,
+                    ) {
+                        handoff?.clearExpand()
+                        onOpen(false)
+                    }
+                    .padding(horizontal = Spacing.item, vertical = if (compactViewport) 4.dp else 7.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 Row(
@@ -313,7 +347,7 @@ internal fun MiniPlayer(
                     MusicArtwork(id, Modifier.size(if (compactViewport) 34.dp else 40.dp), 10.dp, "mini")
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
                         Text(
-                            title, Modifier.coverTransition(id, "mini", "title"),
+                            title,
                             style = StudioTypography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
                             color = colors.onSurface,
                             maxLines = 1, overflow = TextOverflow.Ellipsis,

@@ -58,6 +58,8 @@ class OnlineLibraryUiDeviceTest {
     @After fun closeHost() = closeIsolatedActivities()
 
     @Test fun opensOnlineLibraryFromLocalLibraryAndReturns() {
+        awaitTag("nav/library")
+        compose.onNodeWithTag("nav/library").performClick()
         awaitTag("library/online")
         compose.onNodeWithTag("library/online").performClick()
         awaitTag("online/library")

@@ -1,5 +1,6 @@
 package com.huanhren.deltaharmonica.overlay
 
+import android.animation.ValueAnimator
 import android.app.ActivityManager
 import android.content.Context
 import android.content.res.ColorStateList
@@ -21,6 +22,9 @@ import android.graphics.drawable.StateListDrawable
 import android.os.Build
 import android.text.TextUtils
 import android.view.Gravity
+import android.view.MotionEvent
+import android.view.View
+import android.view.animation.PathInterpolator
 import android.widget.Button
 import android.widget.ImageButton
 import android.widget.TextView
@@ -35,10 +39,12 @@ import kotlin.math.roundToInt
 internal class OverlayStyle(val context: Context, appearance: StudioAppearance) {
     private val dark = appearance.theme.forcedDark
         ?: (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES)
+    private val reducedMotion = appearance.reducedEffects
     private val scale = appearance.scale
     private val effects = appearance.effects(
         Build.VERSION.SDK_INT,
         context.getSystemService(ActivityManager::class.java)?.isLowRamDevice == true,
+        ValueAnimator.areAnimatorsEnabled(),
     )
     private val seed = appearance.seed?.let { Color(it.hex) } ?: if (appearance.theme.monet && Build.VERSION.SDK_INT >= 31) {
         Color(context.getColor(
@@ -101,7 +107,12 @@ internal class OverlayStyle(val context: Context, appearance: StudioAppearance) 
         stop: Boolean = false,
         quiet: Boolean = false,
         action: () -> Unit,
-    ) = ImageButton(context).apply {
+    ): ImageButton = object : ImageButton(context) {
+        override fun setEnabled(enabled: Boolean) {
+            super.setEnabled(enabled)
+            if (!enabled) resetHyperPressScale()
+        }
+    }.apply {
         contentDescription = description
         minimumWidth = touchSize
         minimumHeight = touchSize
@@ -128,6 +139,7 @@ internal class OverlayStyle(val context: Context, appearance: StudioAppearance) 
             intArrayOf(muted, if (primary && !stop) onAccent else ink),
         )
         setImageDrawable(gameIcon(icon))
+        applyHyperPressFeedback(0.93f)
         setOnClickListener { action() }
     }
 
@@ -148,7 +160,12 @@ internal class OverlayStyle(val context: Context, appearance: StudioAppearance) 
         quiet: Boolean = capsule,
         icon: GameOverlayIcon? = null,
         action: () -> Unit,
-    ) = Button(context).apply {
+    ): Button = object : Button(context) {
+        override fun setEnabled(enabled: Boolean) {
+            super.setEnabled(enabled)
+            if (!enabled) resetHyperPressScale()
+        }
+    }.apply {
         text = label
         textSize = sp(size)
         isAllCaps = false
@@ -195,7 +212,45 @@ internal class OverlayStyle(val context: Context, appearance: StudioAppearance) 
             ))
         }
         setPadding(dp(5), dp(2), dp(5), dp(if (drawSelection) 6 else 2))
+        applyHyperPressFeedback(0.96f)
         setOnClickListener { action() }
+    }
+
+    private fun View.resetHyperPressScale() {
+        animate().cancel()
+        if (scaleX != 1f) scaleX = 1f
+        if (scaleY != 1f) scaleY = 1f
+    }
+
+    @android.annotation.SuppressLint("ClickableViewAccessibility")
+    private fun View.applyHyperPressFeedback(pressedScale: Float) {
+        if (reducedMotion || !ValueAnimator.areAnimatorsEnabled()) return
+        val pressInterpolator = PathInterpolator(0.2f, 0f, 0f, 1f)
+        addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(view: View) = Unit
+            override fun onViewDetachedFromWindow(view: View) {
+                view.resetHyperPressScale()
+            }
+        })
+        setOnTouchListener { target, event ->
+            if (!target.isEnabled || reducedMotion || !ValueAnimator.areAnimatorsEnabled()) {
+                target.resetHyperPressScale()
+                return@setOnTouchListener false
+            }
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    target.animate().cancel()
+                    target.animate().scaleX(pressedScale).scaleY(pressedScale)
+                        .setDuration(105L).setInterpolator(pressInterpolator).start()
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    target.animate().cancel()
+                    target.animate().scaleX(1f).scaleY(1f)
+                        .setDuration(190L).setInterpolator(pressInterpolator).start()
+                }
+            }
+            false
+        }
     }
 }
 

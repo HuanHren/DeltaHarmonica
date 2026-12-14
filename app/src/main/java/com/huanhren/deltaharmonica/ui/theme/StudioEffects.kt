@@ -1,5 +1,6 @@
 package com.huanhren.deltaharmonica.ui.theme
 
+import android.animation.ValueAnimator
 import android.app.ActivityManager
 import android.os.Build
 import androidx.compose.foundation.background
@@ -37,10 +38,14 @@ import top.yukonga.miuix.kmp.material.GlassShape
 internal val LocalStudioBackdrop = staticCompositionLocalOf<Backdrop?> { null }
 
 @Composable
+internal fun studioMotionEnabled(): Boolean =
+    !LocalAppearance.current.reducedEffects && ValueAnimator.areAnimatorsEnabled()
+
+@Composable
 internal fun effectiveSurfaceEffects(): SurfaceEffects {
     val context = LocalContext.current
     val lowRam = remember(context) { context.getSystemService(ActivityManager::class.java).isLowRamDevice }
-    return LocalAppearance.current.effects(Build.VERSION.SDK_INT, lowRam)
+    return LocalAppearance.current.effects(Build.VERSION.SDK_INT, lowRam, ValueAnimator.areAnimatorsEnabled())
 }
 
 @Composable
@@ -57,8 +62,8 @@ internal fun Modifier.studioSurface(shape: RoundedCornerShape, backdrop: Backdro
         val glassShape = remember(shape) {
             GlassShape(shape.topStart, shape.topEnd, shape.bottomEnd, shape.bottomStart)
         }
-        val tint = fill.copy(alpha = if (dark) .86f else .81f)
-        val blurRadius = if (effects.blur) 16.dp else 0.dp
+        val tint = fill.copy(alpha = if (dark) .86f else .82f)
+        val blurRadius = if (effects.blur) 14.dp else 0.dp
         val material = remember(blurRadius, tint) {
             GlassMaterial(blurRadius, GlassColorLayer(tint, GlassColorBlendMode.SrcOver))
         }
@@ -76,8 +81,8 @@ internal fun Modifier.studioSurface(shape: RoundedCornerShape, backdrop: Backdro
     return drawBackdrop(
         backdrop = backdrop,
         shape = { shape },
-        effects = { blur(16.dp.toPx()) },
-        onDrawSurface = { drawRect(fill.copy(alpha = .89f)) },
+        effects = { blur(14.dp.toPx()) },
+        onDrawSurface = { drawRect(fill.copy(alpha = .90f)) },
     ).border(1.dp, palette.onSurface.copy(alpha = .12f), shape)
 }
 

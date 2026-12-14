@@ -243,44 +243,86 @@ class StudioUiDeviceTest {
         assertEquals(HomeLayout.GRID, PlayerPreferences(app).appearance.value.layout)
     }
 
-    @Test fun swipingCapsuleChangesRouteAndHiddenRoutesRemainReachable() {
+    @Test fun swipingCapsuleChangesRouteAndFourTabsStayConsistentAcrossBars() {
+        onActivity { requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT }
+        compose.waitUntil(10_000) {
+            runCatching { onActivity { resources.configuration.orientation == Configuration.ORIENTATION_PORTRAIT } }.getOrDefault(false)
+        }
         val capsule = compose.onNodeWithTag("studio/capsule").assertIsDisplayed()
-        val home = compose.onNodeWithTag("nav/library").assertIsSelected()
-        val player = compose.onNodeWithTag("nav/player")
+        compose.onNodeWithTag("studio/bar-docked").assertIsDisplayed()
+        compose.onNodeWithTag("studio/bar-floating").assertDoesNotExist()
+        val home = compose.onNodeWithTag("nav/home").assertIsSelected()
+        val library = compose.onNodeWithTag("nav/library").assertIsDisplayed()
+        val player = compose.onNodeWithTag("nav/player").assertIsDisplayed()
+        val settings = compose.onNodeWithTag("nav/settings").assertIsDisplayed()
+        compose.onNodeWithTag("studio/menu").assertDoesNotExist()
+
         val capsuleLeft = capsule.fetchSemanticsNode().boundsInRoot.left
         val from = home.fetchSemanticsNode().boundsInRoot.center.x - capsuleLeft
         val to = player.fetchSemanticsNode().boundsInRoot.center.x - capsuleLeft
-        capsule.performTouchInput { swipe(Offset(from, centerY), Offset(to, centerY), durationMillis = 350) }
-        player.assertIsSelected()
-
-        openAppearance()
-        for (tab in listOf(StudioTab.HOME, StudioTab.LIBRARY, StudioTab.PLAYER)) {
-            studioSwitch("studio/nav/${tab.name}").performScrollTo().activate().assertIsOff()
+        val indicator = compose.onNodeWithTag("studio/indicator")
+        val fromX = indicator.fetchSemanticsNode().boundsInRoot.center.x
+        capsule.performTouchInput {
+            down(Offset(from, centerY))
+            moveTo(Offset(to, centerY))
+            cancel()
         }
-        studioSwitch("studio/nav/SETTINGS").performScrollTo().assertIsOn().assertIsNotEnabled()
-        backToSettingsFromAppearance()
-        tab("settings").assertIsSelected()
-        compose.onNodeWithTag("nav/home").assertDoesNotExist()
-        compose.onNodeWithTag("nav/library").assertDoesNotExist()
-        compose.onNodeWithTag("nav/player").assertDoesNotExist()
-        assertEquals(setOf(StudioTab.SETTINGS), PlayerPreferences(app).appearance.value.navigation)
-        compose.onNodeWithTag("studio/menu").assertIsDisplayed().performClick()
-        compose.waitForTag("studio/menu/library", displayed = true).performClick()
-        compose.onNodeWithTag("library/list").assertIsDisplayed()
-        compose.onNodeWithTag("nav/library").assertDoesNotExist()
+        home.assertIsSelected()
+        assertEquals(fromX, indicator.fetchSemanticsNode().boundsInRoot.center.x, 2f)
+        capsule.performTouchInput { swipe(Offset(from, centerY), Offset(to, centerY), durationMillis = 320) }
+        player.assertIsSelected()
+        assertEquals(to + capsuleLeft, indicator.fetchSemanticsNode().boundsInRoot.center.x, 2f)
 
-        openAppearance()
-        studioSwitch("studio/nav/LIBRARY").performScrollTo().activate().assertIsOn()
-        studioSwitch("studio/nav/SETTINGS").performScrollTo().activate().assertIsOff()
-        backToSettingsFromAppearance()
-        tab("library").assertIsNotSelected().performClick()
-        compose.waitForTag("studio/menu", displayed = true).performClick()
-        compose.waitForTag("studio/menu/settings", displayed = true).performClick()
-        compose.waitForTag("studio/settings-scroll", displayed = true)
-        tab("library").assertIsNotSelected()
-        compose.onNodeWithTag("nav/settings").assertDoesNotExist()
-        compose.waitForTag("studio/settings/back", displayed = true).performClick()
-        tab("library").assertIsSelected()
+        // Verify Library -> Import -> system Back returns cleanly to Library before bottom-tab hops.
+        library.performClick().assertIsSelected()
+        compose.onNodeWithTag("studio/menu").assertDoesNotExist()
+        compose.waitForTag("library/import", displayed = true).performClick()
+        compose.waitForTag("import/pick", displayed = true)
+        onActivity { onBackPressedDispatcher.onBackPressed() }
+        compose.waitForTag("library/list", displayed = true)
+        compose.onNodeWithTag("import/pick").assertDoesNotExist()
+
+        // Verify tab scroll state survives both Settings -> Library -> Settings and Settings -> Home -> Settings.
+        settings.performClick().assertIsSelected()
+        compose.onNodeWithTag("studio/menu").assertDoesNotExist()
+        val settingsList = compose.waitForTag("studio/settings-scroll", displayed = true)
+        settingsList.performTouchInput { swipeUp() }
+        compose.waitForIdle()
+        val scrolledOffset = settingsList.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange].value()
+        assertTrue("Expected non-zero Settings scroll offset", scrolledOffset > 0f)
+        compose.waitForTag("nav/library", displayed = true).performClick().assertIsSelected()
+        compose.waitForTag("nav/settings", displayed = true).performClick().assertIsSelected()
+        val afterLibraryOffset = compose.waitForTag("studio/settings-scroll", displayed = true)
+            .fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange].value()
+        assertTrue("Expected Settings scroll preserved after Library hop", afterLibraryOffset > 0f)
+        compose.waitForTag("nav/home", displayed = true).performClick().assertIsSelected()
+        compose.waitForTag("nav/settings", displayed = true).performClick().assertIsSelected()
+        val afterHomeOffset = compose.waitForTag("studio/settings-scroll", displayed = true)
+            .fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange].value()
+        assertTrue("Expected Settings scroll preserved after Home hop", afterHomeOffset > 0f)
+
+        onActivity {
+            getSharedPreferences("player_ui", android.content.Context.MODE_PRIVATE).edit()
+                .putStringSet("studio_tabs", setOf("LIBRARY", "PLAYER", "SETTINGS"))
+                .putString("navigation_style", NavigationStyle.FLOATING.name)
+                .apply()
+            val upgraded = PlayerPreferences(this)
+            assertEquals(NavigationStyle.FLOATING, upgraded.appearance.value.navigationStyle)
+            assertEquals(
+                listOf(StudioTab.HOME, StudioTab.LIBRARY, StudioTab.PLAYER, StudioTab.SETTINGS),
+                upgraded.appearance.value.tabs,
+            )
+            app.preferences.updateAppearance { copy(navigationStyle = NavigationStyle.FLOATING) }
+        }
+        recreateActivity()
+        compose.waitForTag("studio/bar-floating", displayed = true)
+        compose.onNodeWithTag("studio/bar-docked").assertDoesNotExist()
+        compose.waitForTag("studio/capsule", displayed = true)
+        compose.onNodeWithTag("nav/home").assertIsDisplayed().performClick().assertIsSelected()
+        compose.onNodeWithTag("nav/library").assertIsDisplayed()
+        compose.onNodeWithTag("nav/player").assertIsDisplayed()
+        compose.onNodeWithTag("nav/settings").assertIsDisplayed()
+        compose.onNodeWithTag("studio/menu").assertDoesNotExist()
     }
 
     @Test fun capsuleHidesDuringVerticalScrollAndReturnsWhenIdle() {
@@ -464,6 +506,7 @@ class StudioUiDeviceTest {
         compose.waitForTag("home/import").performScrollTo().performClick()
         val picker = compose.waitForTag("import/pick").assertIsDisplayed()
         dispatchPredictiveProgress()
+        compose.onNodeWithTag("home/layout/WORKBENCH").assertExists()
         onActivity { onBackPressedDispatcher.dispatchOnBackCancelled() }
         picker.assertIsDisplayed()
 
@@ -478,6 +521,11 @@ class StudioUiDeviceTest {
         tab("home").performClick()
         compose.waitForTag("home/import").performScrollTo().performClick()
         compose.waitForTag("import/pick").assertIsDisplayed()
+        dispatchPredictiveProgress()
+        compose.onNodeWithTag("home/layout/WORKBENCH").assertDoesNotExist()
+        onActivity { onBackPressedDispatcher.dispatchOnBackCancelled() }
+        compose.onNodeWithTag("import/pick").assertIsDisplayed()
+        dispatchPredictiveProgress()
         onActivity { onBackPressedDispatcher.onBackPressed() }
         tab("home").assertIsSelected()
         assertFalse(PlayerPreferences(app).appearance.value.predictiveBack)

@@ -1,6 +1,5 @@
 <resources>
     <string name="studio_name">Harmonica Studio</string>
-    <string name="studio_routes">All destinations</string>
     <string name="nav_home">Home</string>
     <string name="nav_library">Library</string>
     <string name="nav_player">Player</string>
@@ -31,7 +30,6 @@
     <string name="navigation_layout">Navigation</string>
     <string name="show_labels">Show navigation labels</string>
     <string name="hide_nav_scroll">Hide during scroll</string>
-    <string name="nav_visible_hint">Keep at least one tab. All destinations remain available from the top menu.</string>
     <string name="interface_scale">Interface scale</string>
     <string name="scale_label">Interface scale %1$d%%</string>
     <string name="scale_detail">Keeps your system font scale and game calibration coordinates.</string>
@@ -49,9 +47,7 @@
     <string name="about_studio">About DeltaHarmonica</string>
     <string name="version_info">Version %1$s · Android</string>
     <string name="quick_actions">Quick actions</string>
-    <string name="play_mode">Playback mode</string>
     <string name="performance_settings">Performance settings</string>
-    <string name="overlay_settings">Overlay settings</string>
     <string name="studio_empty_song">Choose a piece</string>
     <string name="studio_current_song">Current piece</string>
     <string name="studio_last_played">Last played</string>

@@ -516,12 +516,6 @@ internal fun AppearancePreferences(preferences: PlayerPreferences?) {
             modifier = Modifier.settingsAnchor(SettingsEntry.NAV_LABELS))
         SwitchPreference(appearance.hideOnScroll, { update { copy(hideOnScroll = it) } }, stringResource(R.string.hide_nav_scroll),
             modifier = Modifier.settingsAnchor(SettingsEntry.NAV_SCROLL))
-        StudioTab.entries.forEach { tab ->
-            val isVisible = tab in appearance.tabs
-            SwitchPreference(isVisible, { update { toggle(tab) } }, stringResource(tab.labelRes()),
-                modifier = Modifier.testTag("studio/nav/${tab.name}"), enabled = !isVisible || appearance.tabs.size > 1)
-        }
-        SupportingText(stringResource(R.string.nav_visible_hint), Modifier.padding(horizontal = Spacing.card))
         SwitchPreference(appearance.predictiveBack, { update { copy(predictiveBack = it) } },
             stringResource(R.string.predictive_back), summary = stringResource(R.string.predictive_detail),
             modifier = Modifier.settingsAnchor(SettingsEntry.BACK_GESTURE), enabled = Build.VERSION.SDK_INT >= 34)
@@ -628,15 +622,16 @@ private fun <T> StudioDropdown(items: List<T>, value: T, label: @Composable (T) 
     val heading = stringResource(entry.title)
     ArrowPreference(title = heading, summary = label(value), modifier = Modifier.settingsAnchor(entry).heightIn(min = Spacing.touchTarget),
         enabled = enabled, onClick = { picking = true })
-    if (picking) ProductSheet(heading, { picking = false }) {
+    ProductSheet(heading, { picking = false }, show = picking) {
         val maxListHeight = (rememberViewportHeightDp() * 0.56f).coerceIn(160.dp, 320.dp)
         Column(Modifier.heightIn(max = maxListHeight).verticalScroll(rememberScrollState()).selectableGroup()) {
             items.forEachIndexed { index, item ->
                 val preview: (@Composable () -> Unit)? = if (leading == null) null else { { leading(item) } }
                 ArrowPreference(title = label(item), modifier = Modifier.testTag("${entry.anchor}/option/$index").semantics {
                     this.selected = item == value
-                }.heightIn(min = Spacing.touchTarget), startAction = preview,
+                }.heightIn(min = Spacing.touchTarget), enabled = picking, startAction = preview,
                     onClick = {
+                        if (!picking) return@ArrowPreference
                         picking = false
                         onChange(item)
                     })
