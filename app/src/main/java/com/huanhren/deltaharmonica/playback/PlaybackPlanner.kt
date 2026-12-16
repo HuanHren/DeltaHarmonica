@@ -48,7 +48,8 @@ object PlaybackPlanner {
              rootTiming: RootPlaybackTiming? = null, skipSemitone: Boolean = false,
              checkActive: () -> Unit = {}): PlaybackPlan {
         checkActive()
-        require(count in 1..100_000 && start >= 0 && start.toLong() + count <= script.events.size && speed in setOf(.5,.75,1.0,2.0))
+        require(count in 1..100_000 && start >= 0 && start.toLong() + count <= script.events.size)
+        val speedStep = PlaybackSpeed.step(speed)
         require(controlMs in 1..2000 && settleMs in 0..2000)
         require(minimumTouchMs in 1..500)
         require(combinedLeadMs in 0..79)
@@ -78,7 +79,7 @@ object PlaybackPlanner {
         // The bound reserves ample headroom for all 100,000 control and gesture durations.
         val timeLimit = Long.MAX_VALUE / 8
         val unsafeTime = validScript && (script.events.any { it.startTimeMs > timeLimit || it.durationMs > timeLimit } ||
-            scaleTimestamp(script.events.last().startTimeMs, speed) > timeLimit)
+            PlaybackSpeed.scale(script.events.last().startTimeMs, speedStep) > timeLimit)
         if (unsafeTime) errors.add("脚本时间超出安全计算范围，请重新转换")
         if (unsafeTime || !validScript)
             return PlaybackPlan(emptyList(),0,0,0,warnings.distinct(),errors.distinct(),controlMs,settleMs,combined,minimumTouchMs,0,combinedLeadMs,gestureOverheadMs,rootTiming,
@@ -108,12 +109,12 @@ object PlaybackPlanner {
         val planningSemitone = if (skipSemitone) false else initialSemitone
         var currentRegion = initialRegion; var currentSemi = planningSemitone; var cursor=0L; var nr=0; var ns=0
         val requestedStarts = LongArray(original.size) {
-            scaleTimestamp(original[it].startTimeMs - base, speed)
+            PlaybackSpeed.scale(original[it].startTimeMs - base, speedStep)
         }
         // Rounding both edges on one clock preserves a shared note-off/next note-on boundary.
         val requestedHolds = LongArray(original.size) { index ->
             val event = original[index]
-            scaleTimestamp(event.startTimeMs - base + event.durationMs, speed) - requestedStarts[index]
+            PlaybackSpeed.scale(event.startTimeMs - base + event.durationMs, speedStep) - requestedStarts[index]
         }
         val baseMinimumHold = rootTiming?.minNoteHoldMs ?: minimumTouchMs
         val useMeasuredHolds = rootTiming != null && profile != null && DefaultProfiles.delta().let {
@@ -266,12 +267,4 @@ object PlaybackPlanner {
             rootTiming, shortenedNotes, preRoll, rootConflicts, skipSemitone, skipped)
     }
 
-    // The checked script time limit leaves room to scale a timestamp's numerator before dividing.
-    private fun scaleTimestamp(timeMs: Long, speed: Double): Long = when (speed) {
-        0.5 -> timeMs * 2L
-        0.75 -> (timeMs * 4L + 1L) / 3L
-        1.0 -> timeMs
-        2.0 -> (timeMs + 1L) / 2L
-        else -> error("Unsupported playback speed: $speed")
-    }
 }

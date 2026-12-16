@@ -1,0 +1,140 @@
+package com.huanhren.deltaharmonica
+
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.activity.compose.setContent
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.huanhren.deltaharmonica.midi.*
+import com.huanhren.deltaharmonica.model.*
+import com.huanhren.deltaharmonica.playback.*
+import com.huanhren.deltaharmonica.ui.*
+import com.huanhren.deltaharmonica.ui.theme.DeltaTheme
+import com.huanhren.deltaharmonica.ui.theme.ThemeMode
+import org.junit.Assert.*
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+class VisualPreviewDeviceTest {
+    @get:Rule val compose = createEmptyComposeRule()
+
+    @Test fun playerOpensRollSeeksAndRestoresFullRange() {
+        requireIsolatedTestHost()
+        startIsolatedMainActivity()
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val app = instrumentation.targetContext.applicationContext as IsolatedTestApplication
+        val w = app.model.midiWorkspace
+        val layout = DefaultLayouts.create()
+        val melody = listOf(60, 64, 67, 69, 72, 71, 67, 64, 61, 62, 65, 69, 70, 67, 64, 60)
+        val notes = List(96) { i ->
+            MidiNote(i * 320L, if (i % 4 == 3) 312 else 235,
+                melody[i % melody.size] + (if (i % 7 == 0) 36 else 0), 90, 0)
+        }
+        val report = ScriptConverter.convertTrack(notes, "晨光.mid", 0, MonophonyPolicy.HIGHEST_NOTE,
+            0, layout.profile!!, layout, ScriptTiming(480, listOf(ScriptTempo(0, 640000)), emptyList()),
+            equivalentOctave = true)
+        val prior = w.report
+        val priorId = w.songId
+        val priorName = w.name
+        val priorFold = w.equivalentOctave
+        try {
+            instrumentation.runOnMainSync {
+                w.songId = "tour"
+                w.name = "晨光"
+                w.report = report
+                w.equivalentOctave = true
+                w.invalidatePreview()
+            }
+            compose.waitForTag("nav/player").performClick()
+            compose.waitForTag("preview/open").performScrollTo().performClick()
+            compose.waitForTag("preview/overview").performTouchInput { click(center) }
+            val s = w.preview.state
+            assertTrue(s.value.position in 15000..15500)
+            compose.onNodeWithTag("preview/roll").performTouchInput { swipeRight() }
+            assertTrue(s.value.position > 16000)
+            compose.onNodeWithTag("preview/end").performScrollTo().performClick()
+            assertTrue(s.value.end in 16000..20000)
+            compose.onNodeWithTag("preview/reset").performScrollTo().performClick()
+            assertEquals(0L, s.value.start)
+            assertEquals(s.value.score!!.duration, s.value.end)
+            compose.onNodeWithTag("preview/roll").performSemanticsAction(SemanticsActions.SetProgress) { assertTrue(it(2480f)) }
+            compose.onNodeWithTag("preview/overview").performScrollTo()
+            captureStudioFrame(compose, "visual-preview-idle")
+            compose.onNodeWithTag("player/collapse").performClick()
+            compose.waitForTag("preview/open")
+            assertEquals(PreviewMode.IDLE, s.value.mode)
+            assertEquals(2480L, s.value.position)
+        } finally {
+            instrumentation.runOnMainSync {
+                w.report = prior
+                w.songId = priorId
+                w.name = priorName
+                w.equivalentOctave = priorFold
+                w.invalidatePreview()
+            }
+            closeIsolatedActivities()
+        }
+    }
+
+    @Test fun realOutputSurvivesCollapseAndSeekWithoutStartingGameInput() {
+        requireIsolatedTestHost()
+        startIsolatedMainActivity()
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val app = instrumentation.targetContext.applicationContext as IsolatedTestApplication
+        val w = app.model.midiWorkspace
+        val preview = w.preview
+        val original = PlaybackPreparation.progress.value
+        val compact = mutableStateOf(false)
+        val layout = DefaultLayouts.create()
+        val script = PerformanceScript(2, layout.profile!!.id, ScriptConverter.fingerprint(layout.profile!!, layout),
+            "studio.mid", 0, MonophonyPolicy.HIGHEST_NOTE, false, List(30) {
+                ScriptEvent(it * 1000L, 980, 69, "NOTE_6", Region.NATURAL, false)
+            }, provenance = ScriptProvenance("CLEAN", emptyList(), 0, 0))
+        val prior = w.report
+        val priorId = w.songId
+        try {
+            instrumentation.runOnMainSync {
+                w.songId = "preview-device"
+                w.report = ConversionReport(script, emptyList(), 0)
+                w.invalidatePreview()
+                resumedIsolatedActivity().setContent {
+                    DeltaTheme(if (compact.value) ThemeMode.DARK else ThemeMode.LIGHT) {
+                        if (compact.value) MiniPlayer(w, onOpen = { compact.value = false })
+                        else androidx.compose.foundation.layout.Column(
+                            androidx.compose.ui.Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState())
+                        ) { VisualPreview(app.model, "Studio", true) }
+                    }
+                }
+            }
+            compose.waitForTag("preview/roll").performSemanticsAction(SemanticsActions.SetProgress) { assertTrue(it(2000f)) }
+            compose.onNodeWithTag("preview/start").performScrollTo().performClick()
+            compose.onNodeWithTag("preview/play").performScrollTo().performClick()
+            compose.waitUntil(5000) { preview.state.value.position > 2100 && preview.state.value.spectrum.peakHz > 0 }
+            compose.runOnIdle { compact.value = true }
+            compose.waitForTag("mini/control").performClick()
+            compose.waitUntil(3000) { preview.state.value.mode == PreviewMode.PAUSED }
+            val pausedAt = preview.state.value.position
+            compose.onNodeWithTag("mini/open").performClick()
+            compose.waitForTag("preview/roll")
+            assertEquals(pausedAt, preview.state.value.position)
+            compose.onNodeWithTag("preview/play").performScrollTo().performClick()
+            compose.waitUntil(5000) { preview.state.value.position > pausedAt }
+            compose.onNodeWithTag("preview/stop").performScrollTo().performClick()
+            assertEquals(2000L, preview.state.value.position)
+            assertEquals(original, PlaybackPreparation.progress.value)
+            assertNull(PlaybackPreparation.activeRunner)
+        } finally {
+            instrumentation.runOnMainSync {
+                w.report = prior
+                w.songId = priorId
+                w.invalidatePreview()
+            }
+            closeIsolatedActivities()
+        }
+    }
+}

@@ -46,6 +46,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.huanhren.deltaharmonica.R
+import com.huanhren.deltaharmonica.playback.PlaybackSpeed
 import com.huanhren.deltaharmonica.input.BackendAvailability
 import com.huanhren.deltaharmonica.ui.theme.*
 import top.yukonga.miuix.kmp.basic.IconButton
@@ -188,7 +189,7 @@ internal fun SettingsScreen(
                             categories.forEachIndexed { index, category ->
                                 if (index > 0) PreferenceRule(Modifier.padding(horizontal = Spacing.card))
                                 val current = when (category) {
-                                    SettingsPage.PLAYBACK -> speedOptionLabel(speed)
+                                    SettingsPage.PLAYBACK -> PlaybackSpeed.label(speed)
                                     SettingsPage.OVERLAY -> stringResource(when {
                                         !model.rootUiAllowed -> R.string.settings_permission_unavailable
                                         overlayGranted -> R.string.settings_permission_granted

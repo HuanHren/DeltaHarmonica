@@ -1,0 +1,24 @@
+<resources>
+    <string name="preview_title">Score preview</string>
+    <string name="preview_play">Listen</string>
+    <string name="preview_active">Preview playing</string>
+    <string name="preview_paused">Preview paused</string>
+    <string name="preview_start">Set start</string>
+    <string name="preview_end">Set end</string>
+    <string name="preview_reset">Full score</string>
+    <string name="preview_failure">Audio unavailable. Check media output and retry.</string>
+    <string name="preview_empty">No playable notes. Check octave and semitone settings.</string>
+    <string name="preview_octave">Equivalent octave</string>
+    <string name="preview_octave_summary">Move out-of-range notes to the nearest playable octave of the same pitch class.</string>
+    <string name="preview_folded">Outlined notes shifted by octaves · %1$d</string>
+    <string name="preview_peak">FFT peak</string>
+    <string name="preview_roll">Tap or drag to seek, pinch to zoom</string>
+    <string name="preview_range">Range %1$s – %2$s</string>
+    <string name="preview_skipped">Chromatic notes skipped · %1$d</string>
+    <string name="preview_unmapped">Preview plays mapped notes only. Unmapped · %1$d</string>
+    <string name="preview_overview">Overview</string>
+    <string name="preview_more">Zoom in</string>
+    <string name="preview_less">Zoom out</string>
+    <string name="preview_rest">Rest</string>
+    <string name="preview_note">Source %1$s → %2$s · %3$d Hz</string>
+</resources>

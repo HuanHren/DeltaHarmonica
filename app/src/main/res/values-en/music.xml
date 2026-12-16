@@ -55,7 +55,7 @@
     <string name="player_range_8">8 notes</string>
     <string name="player_range_16">16 notes</string>
     <string name="player_range_all">Full track</string>
-    <string name="player_speed">%1$d×</string>
+    <string name="reset_speed">Reset</string>
     <string name="player_restart">Play again</string>
     <string name="player_readiness">Setup</string>
     <string name="player_layout_missing">Save a calibration layout to continue</string>
@@ -93,7 +93,6 @@
     <string name="player_progress_events">%1$d of %2$s</string>
     <string name="player_progress_planned">%1$s selected</string>
     <string name="player_settings">Playback settings</string>
-    <string name="player_slow">0.5× slow</string>
     <string name="player_separate">Compatibility mode · Separate control and note touches</string>
     <string name="player_control_lead">Combined gesture lead time</string>
     <string name="player_min_touch">Minimum touch duration</string>

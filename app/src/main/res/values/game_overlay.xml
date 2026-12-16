@@ -4,7 +4,6 @@
     <string name="overlay_8_notes">8 音</string>
     <string name="overlay_16_notes">16 音</string>
     <string name="overlay_full">整曲</string>
-    <string name="overlay_speed">%1$d×</string>
     <string name="overlay_progress">演奏进度</string>
     <string name="overlay_progress_count">%1$d / %2$d</string>
     <string name="overlay_key">第 %1$d 键</string>

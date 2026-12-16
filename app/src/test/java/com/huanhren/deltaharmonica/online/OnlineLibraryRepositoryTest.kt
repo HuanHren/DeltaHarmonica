@@ -137,6 +137,40 @@ class OnlineLibraryRepositoryTest {
     }
 
     @Test
+    fun refusedOriginalDoesNotRetryOrPreventSwitchingLibraries() = runBlocking {
+        val calls = AtomicInteger()
+        route("index") { calls.incrementAndGet(); reply("", 418) }
+        val repo = OnlineLibraryRepository(cache, config, { now }) { _, _, _, _ ->
+            val sky = """{"version":2,"songs":[{"name":"试奏","tokens":"A1:250"}]}"""
+            OnlineLibraryClient.Response(sky.toByteArray(), 1000L)
+        }
+        val problem = error { repo.catalog(OnlineSource.ORIGINAL) }
+        assertEquals(OnlineLibraryException.Kind.REFUSED, problem.kind)
+        assertEquals(1, calls.get())
+        assertEquals("试奏", repo.catalog(OnlineSource.SKY).entries.single().title)
+    }
+
+    @Test
+    fun singleAttemptMirrorReportsTimeoutWhenAResponseNeverFinishes() = runBlocking {
+        val calls = AtomicInteger()
+        route("slow") {
+            calls.incrementAndGet()
+            sendResponseHeaders(200, 0)
+            repeat(60) {
+                responseBody.write(65)
+                responseBody.flush()
+                Thread.sleep(20)
+            }
+        }
+        val client = OnlineLibraryClient(config.copy(connectTimeoutMs = 150, readTimeoutMs = 150)) { now }
+        val problem = error {
+            client.readUrl("${config.baseUrl}/slow.js", "catalog", 128, 1000, false, attempts = 1)
+        }
+        assertEquals(OnlineLibraryException.Kind.TIMEOUT, problem.kind)
+        assertEquals(1, calls.get())
+    }
+
+    @Test
     fun timeoutStopsAfterBoundedRetries() = runBlocking {
         val calls = AtomicInteger()
         route("score/song_a") {

@@ -4,7 +4,6 @@
     <string name="overlay_8_notes">8 notes</string>
     <string name="overlay_16_notes">16 notes</string>
     <string name="overlay_full">Full piece</string>
-    <string name="overlay_speed">%1$d×</string>
     <string name="overlay_progress">Playback progress</string>
     <string name="overlay_progress_count">%1$d / %2$d</string>
     <string name="overlay_key">Key %1$d</string>

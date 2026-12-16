@@ -80,8 +80,10 @@ internal fun PlaybackPreferences(state: AppUiState, model: AppViewModel) {
     PreferenceGroup(R.string.performance_settings) {
         StudioDropdown(PlaybackRange.entries, range, { stringResource(it.rangeLabel()) }, SettingsEntry.DEFAULT_RANGE,
             idle, onChange = model::setDefaultRange)
-        StudioDropdown(listOf(1.0, 2.0), speed, { stringResource(R.string.player_speed, it.toInt()) }, SettingsEntry.DEFAULT_SPEED,
-            idle, onChange = model::setDefaultSpeed)
+        PlaybackSpeedSlider(stringResource(R.string.default_speed), speed, idle,
+            Modifier.settingsAnchor(SettingsEntry.DEFAULT_SPEED).padding(horizontal = Spacing.card, vertical = Spacing.small),
+            onChange = model::setDefaultSpeed)
+        OctaveSwitch(model, idle)
         SwitchPreference(model.midiWorkspace.skipSemitone, model::setSkipSemitone, stringResource(R.string.player_skip_semitone),
             summary = stringResource(R.string.player_skip_semitone_summary), enabled = idle,
             modifier = Modifier.settingsAnchor(SettingsEntry.SKIP_SEMITONE))

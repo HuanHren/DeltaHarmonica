@@ -30,6 +30,7 @@ import com.huanhren.deltaharmonica.model.InstrumentLayout
 import com.huanhren.deltaharmonica.online.OnlineCatalog
 import com.huanhren.deltaharmonica.online.OnlineEntry
 import com.huanhren.deltaharmonica.online.OnlineScore
+import com.huanhren.deltaharmonica.online.OnlineSource
 import com.huanhren.deltaharmonica.playback.PlaybackPreparation
 import com.huanhren.deltaharmonica.ui.AppViewModel
 import com.huanhren.deltaharmonica.ui.OnlineSongStage
@@ -64,7 +65,7 @@ internal class GameMusicCenter(
     }
 
     private data class Row(val title: String, val subtitle: String = "", val entry: OnlineEntry? = null,
-        val item: SongLibraryItem? = null, val query: String? = null)
+        val item: SongLibraryItem? = null, val query: String? = null, val source: OnlineSource? = null)
 
     private val context = style.context
     private val scope = CoroutineScope(parentScope.coroutineContext + SupervisorJob(parentScope.coroutineContext[Job]))
@@ -119,6 +120,10 @@ internal class GameMusicCenter(
         dividerHeight = style.dp(1)
         setOnItemClickListener { _, _, index, _ ->
             val item = this@GameMusicCenter.adapter.getItem(index)
+            item.source?.let { selected ->
+                choosingSource = false
+                if (selected == source) render() else prefs.selectSource(selected)
+            }
             item.query?.let(::commitQuery)
             item.entry?.let { entry ->
                 prefs.remember(query)
@@ -140,6 +145,8 @@ internal class GameMusicCenter(
     }
 
     private var tab = Tab.ONLINE
+    private var source = prefs.source.value
+    private var choosingSource = false
     private var catalog: OnlineCatalog? = null
     private var results = emptyList<OnlineEntry>()
     private var query = ""
@@ -195,6 +202,24 @@ internal class GameMusicCenter(
             }
         }
         model.preferences?.let { scope.launch { it.recent.collect { if (tab == Tab.RECENT) render() } } }
+        scope.launch {
+            prefs.source.collect { selected ->
+                if (selected != source) {
+                    source = selected
+                    catalogJob?.cancel()
+                    catalogJob = null
+                    searchJob?.cancel()
+                    catalog = null
+                    catalogFailure = null
+                    results = emptyList()
+                    choosingSource = false
+                    history = false
+                    query = ""
+                    search.setText("")
+                    if (shown && tab == Tab.ONLINE) reload(false)
+                }
+            }
+        }
         scope.launch {
             prefs.favoriteEntries.collect { if (shown && (tab == Tab.FAVORITES || currentEntry != null)) render() }
         }
@@ -281,17 +306,20 @@ internal class GameMusicCenter(
     private fun reload(force: Boolean) {
         if (catalogJob?.isActive == true) return
         catalogFailure = null
+        val requestedSource = source
         catalogJob = scope.launch {
             try {
-                catalog = model.onlineLibrary.catalog(force)
+                catalog = model.onlineLibrary.catalog(requestedSource, force)
                 filter()
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
                 catalogFailure = error.localizedMessage ?: label(R.string.online_catalog_error)
             } finally {
-                catalogJob = null
-                render()
+                if (catalogJob === coroutineContext[Job]) {
+                    catalogJob = null
+                    render()
+                }
             }
         }
         render()
@@ -309,7 +337,7 @@ internal class GameMusicCenter(
         if (entry.id !in cached || refresh) {
             detailJob = scope.launch {
                 try {
-                    val loaded = model.onlineLibrary.detail(entry.id, refresh)
+                    val loaded = model.onlineLibrary.detail(entry, refresh)
                     score = loaded
                     compatibility = model.inspectOnlineSong(loaded, layout())
                 } catch (cancelled: CancellationException) {
@@ -422,6 +450,7 @@ internal class GameMusicCenter(
             tabs.action(label(next.title), selected = tab == next) {
                 releaseKeyboard()
                 tab = next
+                choosingSource = false
                 history = false
                 if (tab == Tab.ONLINE && catalog == null) reload(false)
                 list.setSelection(0)
@@ -431,9 +460,16 @@ internal class GameMusicCenter(
         tools.removeAllViews()
         val rows = when (tab) {
             Tab.ONLINE -> {
+                tools.action(label(R.string.online_source_short), selected = choosingSource) {
+                    releaseKeyboard()
+                    choosingSource = !choosingSource
+                    history = false
+                    list.setSelection(0)
+                    render()
+                }
                 tools.action(label(if (catalogFailure != null) R.string.retry else R.string.online_refresh),
                     enabled = catalogJob?.isActive != true) { reload(true) }
-                if (!activeSession || prefs.searches.isNotEmpty()) {
+                if (!choosingSource && (!activeSession || prefs.searches.isNotEmpty())) {
                     tools.action(label(R.string.game_music_history), selected = history) {
                         releaseKeyboard()
                         history = !history
@@ -443,8 +479,10 @@ internal class GameMusicCenter(
                         if (history) { prefs.clearSearches(); render() } else commitQuery("")
                     }
                 }
-                if (!history && results.size > pageSize) tools.action(label(R.string.online_more)) { pageSize += 24; render() }
-                if (history) prefs.searches.map { Row(it, query = it) } else results.take(pageSize).map(::onlineRow)
+                if (!choosingSource && !history && results.size > pageSize) tools.action(label(R.string.online_more)) { pageSize += 24; render() }
+                if (choosingSource) OnlineSource.entries.map {
+                    Row((if (it == source) "✓  " else "") + label(it.label), source = it)
+                } else if (history) prefs.searches.map { Row(it, query = it) } else results.take(pageSize).map(::onlineRow)
             }
             Tab.LOCAL -> model.songs.items.value.map { Row(it.displayName, localSource(it), item = it) }
             Tab.RECENT -> {
@@ -467,12 +505,13 @@ internal class GameMusicCenter(
         tools.visibility = if (tools.isEmpty()) View.GONE else View.VISIBLE
         adapter.submit(rows)
         status.text = when {
-            tab == Tab.ONLINE && catalogFailure != null -> catalogFailure
+            tab == Tab.ONLINE && choosingSource -> label(R.string.online_source)
+            tab == Tab.ONLINE && catalogFailure != null -> label(R.string.online_switch_hint)
             tab == Tab.ONLINE && catalogJob?.isActive == true -> label(R.string.studio_library_wait)
             rows.isEmpty() -> label(R.string.game_music_no_matches)
             tab == Tab.ONLINE && catalog?.stale == true -> label(R.string.online_cached)
             tab == Tab.ONLINE && activeSession -> label(R.string.game_music_playback_search_blocked)
-            tab == Tab.ONLINE && query.isBlank() && !history -> label(R.string.game_music_browse_latest)
+            tab == Tab.ONLINE && query.isBlank() && !history -> label(source.label)
             else -> ""
         }
         status.visibility = if (status.text.isNullOrEmpty()) View.GONE else View.VISIBLE
@@ -533,7 +572,7 @@ internal class GameMusicCenter(
         }
         if (detailFailure != null) actions.action(label(R.string.retry)) { openDetail(entry, true) }
         detailBody.addView(actions)
-        val bpm = NumberFormat.getNumberInstance().format(selected.bpm)
+        val bpm = if (selected.bpm > 0) NumberFormat.getNumberInstance().format(selected.bpm) else "—"
         detailBody.addView(style.text(label(R.string.game_music_online_meta,
             selected.composer.ifBlank { label(R.string.online_unknown_composer) },
             bpm, songDuration(selected.durationMs), selected.noteCount)))

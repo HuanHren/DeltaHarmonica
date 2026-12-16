@@ -19,13 +19,24 @@ class OnlineLibraryRepository internal constructor(
     cacheDirectory: File,
     private val config: OnlineLibraryConfig,
     private val now: () -> Long,
+    communityTransport: CommunityTransport?,
 ) {
+    internal constructor(cacheDirectory: File, config: OnlineLibraryConfig, now: () -> Long) :
+        this(cacheDirectory, config, now, null)
+
     constructor(cacheDirectory: File) : this(cacheDirectory, OnlineLibraryConfig(), System::currentTimeMillis)
 
     private val cache = OnlineLibraryCache(cacheDirectory)
     private val client = OnlineLibraryClient(config, now)
     private val requests = CoroutineScope(Dispatchers.IO + SupervisorJob())
     private val catalogFlights = Flights<Unit, OnlineCatalog>(requests)
+    private val community = CommunityLibrary(cache, now, communityTransport ?: CommunityTransport { url, limit, force, progress ->
+        val detail = url.endsWith(".mid") || url.endsWith(".txt")
+        val hasMirror = url.endsWith("songlib.json") || url.endsWith(".txt") || url == TdhpLibrary.TREE
+        client.readUrl(url, if (detail) "score/community" else "catalog", limit,
+            if (detail) config.detailTtlMs else 3_600_000L, force, progress, attempts = if (hasMirror) 1 else 2)
+    })
+    private val communityFlights = Flights<OnlineSource, CommunityLibrary.Result>(requests)
     private val detailFlights = Flights<String, OnlineScore>(requests)
 
     suspend fun catalog(force: Boolean = false): OnlineCatalog = withContext(Dispatchers.IO) {
@@ -33,16 +44,41 @@ class OnlineLibraryRepository internal constructor(
         catalogFlights.await(Unit) { fetchCatalog(force, epoch) }
     }
 
+    suspend fun catalog(source: OnlineSource, force: Boolean = false): OnlineCatalog {
+        if (source == OnlineSource.ORIGINAL) return catalog(force)
+        val result = communityFlights.await(source) { community.catalog(source, force) }
+        return result.snapshot.catalog(result.reason)
+    }
+
+    suspend fun detail(
+        entry: OnlineEntry,
+        force: Boolean = false,
+        onProgress: ((Long, Long?) -> Unit)? = null,
+    ): OnlineScore = detail(entry.id, force, onProgress, entry)
+
     suspend fun detail(
         id: String,
         force: Boolean = false,
         onProgress: ((Long, Long?) -> Unit)? = null,
+    ): OnlineScore = detail(id, force, onProgress, null)
+
+    private suspend fun detail(
+        id: String,
+        force: Boolean,
+        onProgress: ((Long, Long?) -> Unit)?,
+        selected: OnlineEntry?,
     ): OnlineScore = withContext(Dispatchers.IO) {
-        if (!OnlineLibraryProtocol.validId(id)) {
+        val source = OnlineSource.fromId(id)
+        if (source == null) {
             throw OnlineLibraryException(OnlineLibraryException.Kind.INVALID_ID, "曲谱编号无效")
         }
         val epoch = cache.generation()
-        detailFlights.await(id) { fetchDetail(id, force, onProgress, epoch) }
+        detailFlights.await(id) {
+            if (source == OnlineSource.ORIGINAL) fetchDetail(id, force, onProgress, epoch)
+            else community.detail(id, source, selected, force, onProgress) {
+                communityFlights.await(source) { community.catalog(source, force && source.category == null) }
+            }
+        }
     }
 
     suspend fun clearCache() = withContext(Dispatchers.IO) { cache.clear() }
@@ -122,9 +158,10 @@ class OnlineLibraryRepository internal constructor(
 
         try {
             val response = client.read(OnlineLibraryConfig.scoreKey(id), maxBytes, config.detailTtlMs, force, onProgress)
-            val score = OnlineLibraryProtocol.detail(response.text, id)
+            val text = response.text
+            val score = OnlineLibraryProtocol.detail(text, id)
             currentCoroutineContext().ensureActive()
-            val record = response.ttlMs?.let { OnlineLibraryCache.Record(response.text, now() + it) }
+            val record = response.ttlMs?.let { OnlineLibraryCache.Record(text, now() + it) }
             cache.write(name, record, epoch, maxBytes)
             return score
         } catch (error: OnlineLibraryException) {

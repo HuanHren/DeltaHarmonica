@@ -88,12 +88,17 @@ internal class OnlineLibraryCache(private val root: File) {
     }
 
     private fun pruneDetails() {
-        root.listFiles().orEmpty().filter { it.isFile && DETAIL_FILE.matches(it.name) }
+        root.listFiles().orEmpty().filter { it.isFile && isDetailFile(it.name) }
             .sortedByDescending(File::lastModified).drop(MAX_CACHED_DETAILS).forEach(File::delete)
     }
 
     private fun isCacheFile(name: String): Boolean =
-        name == "catalog.cache" || DETAIL_FILE.matches(name) || PENDING_FILE.matches(name)
+        name == "catalog.cache" || OnlineSource.entries.any { name == "catalog-${it.key}.cache" } ||
+            isDetailFile(name) || PENDING_FILE.matches(name)
+
+    private fun isDetailFile(name: String): Boolean =
+        name.startsWith("score-") && name.endsWith(".cache") &&
+            OnlineSource.fromId(name.removePrefix("score-").removeSuffix(".cache")) != null
 
     private fun hash(expiresAt: Long, data: ByteArray): ByteArray =
         MessageDigest.getInstance("SHA-256").run {
@@ -106,7 +111,6 @@ internal class OnlineLibraryCache(private val root: File) {
         const val HEADER_BYTES = Int.SIZE_BYTES + Long.SIZE_BYTES + Int.SIZE_BYTES + DIGEST_BYTES
         const val FORMAT_VERSION = 1
         const val MAX_CACHED_DETAILS = 24
-        val DETAIL_FILE = Regex("score-[A-Za-z0-9_-]{6,32}\\.cache")
         val PENDING_FILE = Regex("\\.pending-[a-f0-9-]{36}")
     }
 }

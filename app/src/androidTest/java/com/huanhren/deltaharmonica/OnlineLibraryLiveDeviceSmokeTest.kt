@@ -12,6 +12,7 @@ import com.huanhren.deltaharmonica.input.TapResult
 import com.huanhren.deltaharmonica.model.DefaultLayouts
 import com.huanhren.deltaharmonica.model.ReferenceDisplay
 import com.huanhren.deltaharmonica.model.Region
+import com.huanhren.deltaharmonica.online.OnlineSource
 import com.huanhren.deltaharmonica.online.OnlineLibraryConfig
 import com.huanhren.deltaharmonica.online.OnlineLibraryRepository
 import com.huanhren.deltaharmonica.playback.PlaybackPlanner
@@ -32,16 +33,16 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class OnlineLibraryLiveDeviceSmokeTest {
-    @Test(timeout = 90_000)
+    @Test(timeout = 180_000)
     fun publicScoreDownloadsPlansAndStartsWithAnUnavailableEndpointAfterCacheClear() = runBlocking {
         requireIsolatedTestHost()
         assumeTrue(InstrumentationRegistry.getArguments().getString("liveOnlineLibrary") == "true")
         val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as IsolatedTestApplication
         val layout = DefaultLayouts.create().copy(referenceDisplay = ReferenceDisplay(2400, 1080))
-        val catalog = app.onlineLibrary.catalog()
+        val catalog = app.onlineLibrary.catalog(OnlineSource.SKY, force = true)
         assertFalse(catalog.stale)
         assertTrue(catalog.entries.isNotEmpty())
-        val entry = catalog.search("送别").first { it.id == "4wUpQ4JsP4Cj" }
+        val entry = catalog.search("送别").first { it.title == "送别（原谱版）" }
         val model = withContext(Dispatchers.Main) { app.model }
         val downloaded = withContext(Dispatchers.Main) {
             model.prepareOnlineSong(entry, null, layout, play = false, onStage = {}, onProgress = { _, _ -> })
@@ -49,11 +50,27 @@ class OnlineLibraryLiveDeviceSmokeTest {
         assertEquals(entry.id, downloaded.online?.remoteId)
         assertEquals(entry.noteCount, downloaded.online?.noteCount)
         assertTrue(downloaded.eventCount > 0)
+        assertEquals(OnlineSource.SKY.key, downloaded.online?.source)
+        for (source in listOf(OnlineSource.TDHP, OnlineSource.GAME, OnlineSource.FOLK, OnlineSource.CLASSICAL)) {
+            val songs = app.onlineLibrary.catalog(source, force = true)
+            assertFalse(source.name, songs.stale)
+            val sample = songs.entries.first()
+            val score = app.onlineLibrary.detail(sample, force = true)
+            assertFalse(source.name, score.stale)
+            val saved = withContext(Dispatchers.Main) {
+                model.prepareOnlineSong(sample, score, layout, play = false, onStage = {}, onProgress = { _, _ -> })
+            }
+            assertEquals(source.key, saved.online?.source)
+            assertEquals(sample.id, saved.online?.remoteId)
+            assertTrue(source.name, saved.eventCount > 0)
+        }
         app.onlineLibrary.clearCache()
 
         val unavailable = OnlineLibraryRepository(app.newTestDirectory("online_unavailable"),
             OnlineLibraryConfig(baseUrl = "https://127.0.0.1:1/harmonica", connectTimeoutMs = 100,
-                readTimeoutMs = 100, retryDelayMs = 0), System::currentTimeMillis)
+                readTimeoutMs = 100, retryDelayMs = 0), System::currentTimeMillis) { _, _, _, _ ->
+            error("Reopening a saved track must not use the network")
+        }
         val script = withContext(Dispatchers.Main) {
             val offline = AppViewModel(app.layouts, app.rootBackend, app.accessibilityBackend, app.backends,
                 app.songs, app.contentResolver, rootUiAllowed = false, onlineLibrary = unavailable)
@@ -82,8 +99,11 @@ class OnlineLibraryLiveDeviceSmokeTest {
         runBlocking {
             val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as IsolatedTestApplication
             val favoriteStore = withContext(Dispatchers.Main) { MusicCenterPreferences(app) }
-            val previous = favoriteStore.favorites["4wUpQ4JsP4Cj"]
+            val previousSource = favoriteStore.source.value
+            val song = app.onlineLibrary.catalog(OnlineSource.SKY).search("送别").first { it.title == "送别（原谱版）" }
+            val previous = favoriteStore.favorites[song.id]
             val center = withContext(Dispatchers.Main) {
+                favoriteStore.selectSource(OnlineSource.GAME)
                 val activity = resumedIsolatedActivity()
                 GameMusicCenter(OverlayStyle(activity, app.preferences.appearance.value), app.model, CoroutineScope(this@runBlocking.coroutineContext + Dispatchers.Main.immediate),
                     favoriteStore, { DefaultLayouts.create() }, {}, {}).also {
@@ -105,13 +125,22 @@ class OnlineLibraryLiveDeviceSmokeTest {
             }
             try {
                 withContext(Dispatchers.Main) {
+                    val label = app.getString(R.string.online_source_short)
+                    all(center.view).filterIsInstance<Button>().first { it.text == label }.performClick()
+                    val list = all(center.view).filterIsInstance<ListView>().single()
+                    assertEquals(OnlineSource.entries.size, list.count)
+                    val index = OnlineSource.SKY.ordinal
+                    val row = list.adapter.getView(index, null, list) as TextView
+                    assertTrue(row.text.contains(app.getString(OnlineSource.SKY.label)))
+                    assertTrue(list.performItemClick(row, index, list.adapter.getItemId(index)))
+                    assertEquals(OnlineSource.SKY, MusicCenterPreferences(app).source.value)
                     all(center.view).filterIsInstance<EditText>().single().setText("送别")
                 }
                 fun target(): Int {
                     val list = all(center.view).filterIsInstance<ListView>().single()
                     return (0 until list.count).firstOrNull {
                         val row = list.adapter.getView(it, null, list) as TextView
-                        row.text.contains("送别（李叔同）口琴二重奏")
+                        row.text.contains(song.title)
                     } ?: -1
                 }
                 waitFor("Music center did not find the real score") { target() >= 0 }
@@ -122,13 +151,13 @@ class OnlineLibraryLiveDeviceSmokeTest {
                     assertTrue(list.performItemClick(row, index, list.adapter.getItemId(index)))
                 }
                 waitFor("Music center did not display the selected details") {
-                    all(center.view).filterIsInstance<TextView>().any { it.text.contains("159") && it.text.contains("BPM") }
+                    all(center.view).filterIsInstance<TextView>().any { it.text.contains(song.uploader) }
                 }
                 withContext(Dispatchers.Main) {
                     val label = center.view.context.getString(if (previous == null) R.string.game_music_favorite else R.string.game_music_unfavorite)
                     all(center.view).filterIsInstance<Button>().first { it.text == label }.performClick()
                     val restored = MusicCenterPreferences(app)
-                    assertEquals(previous == null, restored.favorites.containsKey("4wUpQ4JsP4Cj"))
+                    assertEquals(previous == null, restored.favorites.containsKey(song.id))
                     assertTrue(restored.searches.contains("送别"))
                     center.show(duringPlayback = true)
                     val input = all(center.view).filterIsInstance<EditText>().single()
@@ -141,10 +170,11 @@ class OnlineLibraryLiveDeviceSmokeTest {
                 }
             } finally {
                 withContext(Dispatchers.Main) {
-                    val updated = favoriteStore.favorites["4wUpQ4JsP4Cj"]
+                    val updated = favoriteStore.favorites[song.id]
                     if (previous == null && updated != null) favoriteStore.toggleFavorite(updated)
                     else if (previous != null && updated == null) favoriteStore.toggleFavorite(previous)
                     center.dispose()
+                    favoriteStore.selectSource(previousSource)
                 }
             }
         }

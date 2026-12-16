@@ -1,5 +1,9 @@
 package com.huanhren.deltaharmonica.ui
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.flow.collectLatest
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import android.content.ContentResolver
@@ -22,6 +26,7 @@ import com.huanhren.deltaharmonica.online.DfhsDecoder
 import com.huanhren.deltaharmonica.online.OnlineEntry
 import com.huanhren.deltaharmonica.online.OnlineLibraryRepository
 import com.huanhren.deltaharmonica.online.OnlineScore
+import com.huanhren.deltaharmonica.online.OnlineSource
 import com.huanhren.deltaharmonica.online.OnlineSongConverter
 import com.huanhren.deltaharmonica.overlay.MusicCenterPreferences
 import com.huanhren.deltaharmonica.overlay.OverlayGeometry
@@ -91,6 +96,7 @@ class AppViewModel(
         preferences?.let {
             speed = it.speed.value
             range = it.range.value
+            equivalentOctave = it.equivalentOctave
             skipSemitone = it.skipSemitone
         }
     }
@@ -142,7 +148,7 @@ class AppViewModel(
         val started = System.nanoTime()
         val bytes = DfhsDecoder.decodeBase64(score.payload)
         val report = OnlineSongConverter.convertCompressed(bytes, "${score.entry.title}.dfhs",
-            options.policy, options.transpose, layout.profile ?: DefaultProfiles.delta(), layout) { ensureActive() }
+            options.policy, options.transpose, layout.profile ?: DefaultProfiles.delta(), layout, midiWorkspace.equivalentOctave) { ensureActive() }
         require(report.compatibility.sourceNoteCount == score.entry.noteCount) { "曲谱与详情中的音符数不一致" }
         logScoreTiming("online_decode_convert", started)
         bytes to report
@@ -173,7 +179,7 @@ class AppViewModel(
                 val userTranspose = options?.transpose ?: existing?.online?.userTranspose ?: defaultOptions.transpose
                 onStage(OnlineSongStage.DOWNLOADING)
                 val selected = score?.takeIf { !update && it.entry.id == entry.id }
-                    ?: onlineLibrary.detail(entry.id, force = update, onProgress = onProgress)
+                    ?: onlineLibrary.detail(entry, force = update, onProgress = onProgress)
                 if (update && selected.stale) throw OnlineSongException("暂时无法取得新版曲谱，请联网后重试")
                 onStage(OnlineSongStage.CONVERTING)
                 val (original, report) = try {
@@ -182,7 +188,8 @@ class AppViewModel(
                     throw OnlineSongException(e.localizedMessage ?: "曲谱损坏或无法转换", e)
                 }
                 val meta = selected.entry
-                val origin = OnlineSongOrigin(meta.id, meta.updatedAt, composer = meta.composer, uploader = meta.uploader,
+                val origin = OnlineSongOrigin(meta.id, meta.updatedAt, source = requireNotNull(OnlineSource.fromId(meta.id)).key,
+                    composer = meta.composer, uploader = meta.uploader,
                     tags = meta.tags, bpm = meta.bpm, difficulty = meta.difficulty, remoteDurationMs = meta.durationMs,
                     noteCount = meta.noteCount, sourceTranspose = report.script.transpose - userTranspose, userTranspose = userTranspose)
                 onStage(OnlineSongStage.SAVING)
@@ -266,6 +273,7 @@ class AppViewModel(
         if (!currentPlaybackControls().canStart || imports.state.value.active || mutableLibraryBusy.value) return false
         val workspace = midiWorkspace
         val script = workspace.report?.script ?: return false
+        workspace.preview.stop()
         val count = workspace.range.count(script.events.size)
         PlaybackPreparation.clearCompletedHistory()
         workspace.dryRun = null
@@ -350,6 +358,7 @@ class AppViewModel(
     fun changePlan(change: MidiWorkspace.() -> Unit) {
         if (!currentPlaybackControls().canStart) return
         midiWorkspace.change()
+        midiWorkspace.preview.speed(midiWorkspace.speed)
         midiWorkspace.dryRun = null
         PlaybackPreparation.pending = null
     }
@@ -364,8 +373,24 @@ class AppViewModel(
         changePlan { this.speed = speed }
     }
 
+    var octaveFailure by androidx.compose.runtime.mutableStateOf<String?>(null)
+        private set
+
+    fun setEquivalentOctave(enabled: Boolean) {
+        val w = midiWorkspace
+        if (enabled == w.equivalentOctave) return
+        octaveFailure = null
+        libraryAction({ octaveFailure = it }) {
+            val id = w.songId
+            if (id != null) loadLibrarySong(songs, id, w, state.value.saved, w.onlineOptions, enabled, preserveCandidate = true)
+            else w.equivalentOctave = enabled
+            preferences?.equivalentOctave = enabled
+        }
+    }
+
     fun setSkipSemitone(enabled: Boolean) = changePlan {
         skipSemitone = enabled
+        invalidatePreview()
         preferences?.skipSemitone = enabled
     }
     val imports = ImportCoordinator(viewModelScope)
@@ -383,7 +408,24 @@ class AppViewModel(
     val state = mutableState.asStateFlow()
     private var testJob: Job? = null
 
+    override fun onCleared() { midiWorkspace.preview.release() }
+
     init {
+        viewModelScope.launch {
+            val w = midiWorkspace
+            snapshotFlow { w.previewRevision }.collectLatest { revision ->
+                val script = w.report?.script
+                val skip = w.skipSemitone
+                w.preview.clear()
+                if (script != null) {
+                    val layout = state.value.saved
+                    val score = withContext(Dispatchers.Default) {
+                        PreviewScore.prepare(script, layout, skip) { ensureActive() }
+                    }
+                    if (w.previewRevision == revision) w.preview.load(score, w.speed)
+                }
+            }
+        }
         refreshBackends()
         load()
         refreshLibrary()

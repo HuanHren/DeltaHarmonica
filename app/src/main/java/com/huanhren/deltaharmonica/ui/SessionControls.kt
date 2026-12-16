@@ -46,8 +46,10 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.huanhren.deltaharmonica.R
+import com.huanhren.deltaharmonica.playback.PreviewMode
 import com.huanhren.deltaharmonica.playback.PlaybackPreparation
 import com.huanhren.deltaharmonica.playback.PlaybackProgress
+import com.huanhren.deltaharmonica.playback.PlaybackSpeed
 import com.huanhren.deltaharmonica.playback.PlaybackStatus
 import com.huanhren.deltaharmonica.ui.theme.*
 import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
@@ -167,7 +169,7 @@ internal fun MidiWorkspace.plannedPlaybackDuration(): Long {
     val script = report?.script ?: return 0L
     val event = script.events.getOrNull(range.count(script.events.size) - 1) ?: return 0L
     return dryRun?.estimatedTotalMs ?:
-        ((event.startTimeMs + event.durationMs - script.events.first().startTimeMs) / speed).toLong()
+        PlaybackSpeed.scale(event.startTimeMs + event.durationMs - script.events.first().startTimeMs, PlaybackSpeed.step(speed))
 }
 
 internal fun PlaybackProgress.timelineDuration(plannedMs: Long): Long =
@@ -278,8 +280,11 @@ internal fun MiniPlayer(
     val colors = StudioTheme.colorScheme
     val progress by rememberControlsProgress()
     val controls = playbackControls(progress, PlaybackPreparation.activeRunner != null, PlaybackPreparation.cancelPendingStart != null)
-    val active = progress.phase == PlaybackStatus.PLAYING || progress.phase == PlaybackStatus.PAUSING
-    val paused = progress.phase == PlaybackStatus.PAUSED
+    val previewState = workspace.preview.state.collectAsStateWithLifecycle()
+    val mode by remember(previewState) { derivedStateOf { previewState.value.mode } }
+    val previewing = mode != PreviewMode.IDLE && controls.canStart
+    val active = progress.phase == PlaybackStatus.PLAYING || progress.phase == PlaybackStatus.PAUSING || previewing && mode == PreviewMode.PLAYING
+    val paused = progress.phase == PlaybackStatus.PAUSED || previewing && mode == PreviewMode.PAUSED
     val canCancel = progress.phase == PlaybackStatus.WAITING_FOR_GAME && controls.canStop
     val glyph = when {
         canCancel -> ProductIcon.Stop
@@ -353,7 +358,9 @@ internal fun MiniPlayer(
                             maxLines = 1, overflow = TextOverflow.Ellipsis,
                         )
                         Text(
-                            stringResource(sessionStatus(progress, readyHint)), style = StudioTypography.bodySmall,
+                            stringResource(if (previewing) {
+                                if (paused) R.string.preview_paused else R.string.preview_active
+                            } else sessionStatus(progress, readyHint)), style = StudioTypography.bodySmall,
                             color = when {
                                 progress.phase == PlaybackStatus.FAILED -> colors.error
                                 active -> colors.primary
@@ -368,19 +375,20 @@ internal fun MiniPlayer(
             MusicIconButton(
                 glyph, stringResource(actionLabel), {
                     when {
+                        previewing -> workspace.preview.toggle()
                         canCancel -> PlaybackPreparation.stopPlayback()
                         active || paused -> PlaybackPreparation.togglePause()
                         else -> onOpen(true)
                     }
                 },
                 Modifier.testTag("mini/control"),
-                enabled = paused || canCancel || progress.phase == PlaybackStatus.PLAYING || controls.canStart && allowStart,
+                enabled = previewing || paused || canCancel || progress.phase == PlaybackStatus.PLAYING || controls.canStart && allowStart,
                 background = if (active || paused) colors.primaryContainer else Color.Transparent,
                 foreground = colors.primary, animateGlyph = true, shape = CircleShape,
             )
-            if (controls.canStop && !canCancel) {
+            if (previewing || controls.canStop && !canCancel) {
                 MusicIconButton(
-                    ProductIcon.Stop, stringResource(R.string.overlay_stop), { PlaybackPreparation.stopPlayback() },
+                    ProductIcon.Stop, stringResource(R.string.overlay_stop), { if (previewing) workspace.preview.stop() else PlaybackPreparation.stopPlayback() },
                     Modifier.testTag("mini/stop"), foreground = colors.onSurfaceSecondary, shape = CircleShape,
                 )
             }
@@ -391,6 +399,13 @@ internal fun MiniPlayer(
 @Composable
 private fun MiniTimeline(workspace: MidiWorkspace, modifier: Modifier = Modifier) {
     val progress by PlaybackPreparation.progress.collectAsStateWithLifecycle()
+    val sample by workspace.preview.state.collectAsStateWithLifecycle()
+    if (sample.mode != PreviewMode.IDLE && sample.end > sample.start) {
+        val summary = spokenTimeline(sample.position, sample.end)
+        SessionProgressLine(((sample.position - sample.start).toFloat() / (sample.end - sample.start)).coerceIn(0f, 1f),
+            modifier.semantics { stateDescription = summary }, thickness = 2.dp)
+        return
+    }
     val duration = progress.timelineDuration(workspace.plannedPlaybackDuration())
     val summary = spokenTimeline(progress.timelineElapsed(duration), duration)
     SessionProgressLine(

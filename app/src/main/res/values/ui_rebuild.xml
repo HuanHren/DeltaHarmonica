@@ -12,8 +12,6 @@
     <string name="studio_online_entry_subtitle">搜索公开曲谱、查看音域适配并下载到本机</string>
     <string name="import_supported_formats">支持格式：MIDI (.mid) · RMID (.rmi) · 单曲 ZIP · DFHS1 (.dfhs) · JSON 脚本</string>
     <string name="import_reset_transpose">归零</string>
-    <string name="player_speed_075">0.75×</string>
-    <string name="player_speed_050">0.5×</string>
     <string name="player_sync_ready">已同步：%1$s · %2$s</string>
     <string name="player_sync_needed">待同步游戏音区与半音</string>
     <string name="calibration_move_panel">切换面板角落</string>

@@ -54,7 +54,13 @@ internal class OnlineLibraryClient(
     private val config: OnlineLibraryConfig,
     private val now: () -> Long,
 ) {
-    data class Response(val text: String, val ttlMs: Long?)
+    data class Response(val bytes: ByteArray, val ttlMs: Long?) {
+        val text: String get() = try {
+            Charsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(bytes)).toString()
+        } catch (error: CharacterCodingException) {
+            throw OnlineLibraryException(OnlineLibraryException.Kind.PROTOCOL, "曲库返回的文字编码有误", error)
+        }
+    }
 
     private val requests = Semaphore(OnlineLibraryConfig.MAX_CONCURRENT_REQUESTS)
 
@@ -64,35 +70,48 @@ internal class OnlineLibraryClient(
         appTtlMs: Long,
         force: Boolean,
         onProgress: ((Long, Long?) -> Unit)? = null,
+    ): Response = readUrl("${config.baseUrl.trimEnd('/')}/$key.js", key, maxBytes, appTtlMs, force, onProgress)
+
+    suspend fun readUrl(
+        address: String,
+        key: String,
+        maxBytes: Int,
+        appTtlMs: Long,
+        force: Boolean,
+        onProgress: ((Long, Long?) -> Unit)? = null,
+        attempts: Int = MAX_ATTEMPTS,
     ): Response {
-        repeat(MAX_ATTEMPTS) { attempt ->
+        require(attempts in 1..MAX_ATTEMPTS)
+        val uri = URI(address)
+        require(uri.scheme == "https" || (uri.scheme == "http" && uri.host == "127.0.0.1"))
+        repeat(attempts) { attempt ->
             try {
                 return requests.withPermit {
                     withTimeoutOrNull(
                         (config.connectTimeoutMs.toLong() + config.readTimeoutMs) * 2,
-                    ) { request(key, maxBytes, appTtlMs, force, onProgress) }
+                    ) { request(uri, key, maxBytes, appTtlMs, force, onProgress) }
                         ?: throw OnlineLibraryException(OnlineLibraryException.Kind.TIMEOUT, "曲库连接超时，请重试")
                 }
             } catch (error: HttpFailure) {
                 val retry = error.kind == OnlineLibraryException.Kind.SERVER ||
                     error.kind == OnlineLibraryException.Kind.RATE_LIMITED
                 val wait = error.retryAfterMs ?: retryDelay(attempt)
-                if (!retry || attempt == MAX_ATTEMPTS - 1 || wait > MAX_RETRY_AFTER_MS) {
+                if (!retry || attempt == attempts - 1 || wait > MAX_RETRY_AFTER_MS) {
                     throw OnlineLibraryException(error.kind, error.message)
                 }
                 delay(wait)
             } catch (error: SocketTimeoutException) {
-                if (attempt == MAX_ATTEMPTS - 1) {
+                if (attempt == attempts - 1) {
                     throw OnlineLibraryException(OnlineLibraryException.Kind.TIMEOUT, "曲库连接超时，请重试", error)
                 }
                 delay(retryDelay(attempt))
             } catch (error: IOException) {
-                if (attempt == MAX_ATTEMPTS - 1) {
+                if (attempt == attempts - 1) {
                     throw OnlineLibraryException(OnlineLibraryException.Kind.NETWORK, "无法连接曲库，请检查网络后重试", error)
                 }
                 delay(retryDelay(attempt))
             } catch (error: OnlineLibraryException) {
-                if (error.kind != OnlineLibraryException.Kind.TIMEOUT || attempt == MAX_ATTEMPTS - 1) throw error
+                if (error.kind != OnlineLibraryException.Kind.TIMEOUT || attempt == attempts - 1) throw error
                 delay(retryDelay(attempt))
             }
         }
@@ -102,6 +121,7 @@ internal class OnlineLibraryClient(
     private fun retryDelay(attempt: Int) = config.retryDelayMs * (1L shl attempt)
 
     private suspend fun request(
+        uri: URI,
         key: String,
         limit: Int,
         appTtlMs: Long,
@@ -109,8 +129,7 @@ internal class OnlineLibraryClient(
         onProgress: ((Long, Long?) -> Unit)?,
     ): Response = withContext(Dispatchers.IO) {
         suspendCancellableCoroutine { continuation ->
-            val url = URI("${config.baseUrl.trimEnd('/')}/$key.js").toURL()
-            val connection = url.openConnection() as HttpURLConnection
+            val connection = uri.toURL().openConnection() as HttpURLConnection
             continuation.invokeOnCancellation {
                 // Some URLConnection implementations lock while reading. Disconnect on
                 // I/O so a blocked socket can't hold up cancellation on the UI thread.
@@ -125,7 +144,7 @@ internal class OnlineLibraryClient(
                 connection.instanceFollowRedirects = false
                 connection.useCaches = false
                 connection.setRequestProperty("Accept-Encoding", "identity")
-                connection.setRequestProperty("Accept", "application/javascript, text/javascript, */*")
+                connection.setRequestProperty("Accept", "application/json, application/javascript, audio/midi, */*")
                 if (force) connection.setRequestProperty("Cache-Control", "no-cache")
 
                 val status = connection.responseCode
@@ -149,12 +168,7 @@ internal class OnlineLibraryClient(
                     }
                     result.toByteArray()
                 }
-                val text = try {
-                    Charsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(bytes)).toString()
-                } catch (error: CharacterCodingException) {
-                    throw OnlineLibraryException(OnlineLibraryException.Kind.PROTOCOL, "曲库返回的文字编码有误", error)
-                }
-                continuation.resume(Response(text, cacheTtl(connection, appTtlMs)))
+                continuation.resume(Response(bytes, cacheTtl(connection, appTtlMs)))
             } catch (error: Exception) {
                 continuation.resumeWithException(error)
             } finally {
@@ -176,6 +190,7 @@ internal class OnlineLibraryClient(
                 if (key.startsWith("score/")) "曲谱不存在或已下架" else "曲库目录暂时不可用",
                 null,
             )
+            418 -> HttpFailure(OnlineLibraryException.Kind.REFUSED, "当前曲库拒绝了访问请求（HTTP 418）", null)
             429 -> HttpFailure(OnlineLibraryException.Kind.RATE_LIMITED, "曲库请求过于频繁，请稍后重试", retryAfter)
             in 500..599 -> HttpFailure(OnlineLibraryException.Kind.SERVER, "曲库服务暂时不可用（$status）", retryAfter)
             else -> HttpFailure(OnlineLibraryException.Kind.PROTOCOL, "曲库请求失败（$status）", null)

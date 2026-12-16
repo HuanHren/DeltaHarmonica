@@ -22,6 +22,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.ProgressBar
+import android.widget.SeekBar
 import android.widget.TextView
 import androidx.activity.BackEventCompat
 import androidx.annotation.StringRes
@@ -723,11 +724,15 @@ class StudioUiDeviceTest {
             val labels = panel.view.descendants().filterIsInstance<TextView>().map { it.text.toString() }.toSet()
             assertTrue(labels.containsAll(listOf(
                 "潮汐练习曲", getString(R.string.game_music_center), getString(R.string.overlay_8_notes),
-                getString(R.string.overlay_16_notes), getString(R.string.overlay_full), getString(R.string.overlay_speed, 1),
-                getString(R.string.overlay_speed, 2), getString(R.string.overlay_start), getString(R.string.overlay_stop),
+                getString(R.string.overlay_16_notes), getString(R.string.overlay_full), "1×",
+                getString(R.string.reset_speed), getString(R.string.overlay_start), getString(R.string.overlay_stop),
             )))
             assertFalse(panel.view.descendants().filterIsInstance<TextView>().single { it.text == getString(R.string.overlay_start) }.isEnabled)
-            assertTrue(panel.view.descendants().filterIsInstance<ProgressBar>().single().isShown)
+            assertTrue(panel.view.descendants().filterIsInstance<ProgressBar>().single { it !is SeekBar }.isShown)
+            val speed = panel.view.descendants().filterIsInstance<SeekBar>().single()
+            assertEquals(30, speed.max)
+            assertEquals(10, speed.progress)
+            assertEquals(getString(R.string.player_speed_title), speed.contentDescription)
         }
         captureIsolatedFrame(if (landscape) "overlay-landscape-expanded" else "overlay-portrait-expanded")
         onActivity {

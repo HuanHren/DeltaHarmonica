@@ -39,6 +39,7 @@ object ScriptConverter {
         profile: InstrumentProfile,
         layout: InstrumentLayout?,
         format: ScoreFormat,
+        equivalentOctave: Boolean = false,
         checkActive: () -> Unit = {},
     ): ConversionReport {
         require(track in midi.tracks.indices && transpose in -24..24)
@@ -54,7 +55,7 @@ object ScriptConverter {
             (midi.importStatus != ImportStatus.RECOVERED || midi.diagnostics.isNotEmpty())
         val result = convertTrack(
             notes, fileName, track, policy, transpose, profile, layout, timing, midi.importStatus,
-            midi.warnings, checkActive, selectedTrack.noteOnCount.takeIf { countKnown },
+            midi.warnings, checkActive, selectedTrack.noteOnCount.takeIf { countKnown }, equivalentOctave,
         )
         return result.copy(compatibility = SongCompatibilityAnalyzer.includeSource(
             result.compatibility, format, midi.format, notes, midi.tracks.size, midi.tracks.count { it.notes.isNotEmpty() },
@@ -74,6 +75,7 @@ object ScriptConverter {
         sourceWarnings: List<String> = emptyList(),
         checkActive: () -> Unit = {},
         sourceNoteCount: Int? = notes.size,
+        equivalentOctave: Boolean = false,
     ): ConversionReport {
         val mono = Monophony.convert(notes, policy, checkActive)
         checkActive()
@@ -84,11 +86,16 @@ object ScriptConverter {
             ?.mapNotNull { target -> target.attributes["keyIndex"]?.toIntOrNull()
                 ?.takeIf { it.toString() == target.attributes["keyIndex"] }?.let { it to target.id } }
             ?.distinctBy { it.first }?.toMap()
-        val choices = PitchMapper.optimize(profile, mono.notes.map { it.pitch + transpose },
+        val resolve = if (equivalentOctave) PitchMapper.octaveResolver(profile, targetsByKey?.keys) else null
+        val pitches = mono.notes.map {
+            val requested = it.pitch + transpose
+            resolve?.invoke(requested) ?: requested
+        }
+        val choices = PitchMapper.optimize(profile, pitches,
             allowedKeys = targetsByKey?.keys, checkActive = checkActive)
         for ((index,note) in mono.notes.withIndex()) {
             if (index % 1024 == 0) checkActive()
-            val pitch = note.pitch + transpose
+            val pitch = pitches[index]
             val choice = choices[index]
             val target = choice?.let { if (targetsByKey == null) "NOTE_${it.keyIndex + 1}" else targetsByKey[it.keyIndex] }
             if (choice == null || target == null) {
@@ -99,7 +106,8 @@ object ScriptConverter {
             }
             if (region != null && region != choice.region) changes++
             if (semitone != null && semitone != choice.semitone) changes++
-            events.add(ScriptEvent(note.startMs,note.durationMs,pitch,target,choice.region,choice.semitone))
+            events.add(ScriptEvent(note.startMs,note.durationMs,pitch,target,choice.region,choice.semitone,
+                (note.pitch + transpose).takeIf { it != pitch }))
             region=choice.region; semitone=choice.semitone
         }
         if (unmapped > MAX_UNMAPPED_DETAILS)

@@ -23,6 +23,11 @@ class MainActivity : ComponentActivity() {
         super.attachBaseContext(if (Build.VERSION.SDK_INT >= 33) newBase else newBase.withStudioLocale())
     }
 
+    override fun onStop() {
+        if (!isChangingConfigurations) (application as DeltaHarmonicaApp).model.midiWorkspace.preview.pause()
+        super.onStop()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val app = application as DeltaHarmonicaApp

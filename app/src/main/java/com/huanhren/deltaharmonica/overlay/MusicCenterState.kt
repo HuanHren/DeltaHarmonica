@@ -8,6 +8,7 @@ import com.huanhren.deltaharmonica.data.SongLibraryItem
 import com.huanhren.deltaharmonica.model.ScreenPoint
 import com.huanhren.deltaharmonica.model.ScreenSize
 import com.huanhren.deltaharmonica.online.OnlineEntry
+import com.huanhren.deltaharmonica.online.OnlineSource
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.json.Json
@@ -41,9 +42,19 @@ internal fun SongLibraryItem.toOnlineFavoriteEntry(origin: OnlineSongOrigin = re
 
 class MusicCenterPreferences(context: Context) {
     private val storage = context.applicationContext.getSharedPreferences("overlay_music", Context.MODE_PRIVATE)
+    private fun readSource() = OnlineSource.entries.firstOrNull { it.key == storage.getString(SOURCE, null) } ?: OnlineSource.SKY
+    private val mutableSource = MutableStateFlow(readSource())
+    val source = mutableSource.asStateFlow()
+
+    fun selectSource(value: OnlineSource) {
+        storage.edit { putString(SOURCE, value.key) }
+        mutableSource.value = value
+    }
+
     private val mutableFavorites = MutableStateFlow(readFavorites())
     private val mutableSearches = MutableStateFlow(readSearches())
     private val preferenceChanges = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        if (key == SOURCE || key == null) mutableSource.value = readSource()
         if (key == FAVORITES || key == null) mutableFavorites.value = readFavorites()
         if (key == SEARCHES || key == null) mutableSearches.value = readSearches()
     }
@@ -91,6 +102,7 @@ class MusicCenterPreferences(context: Context) {
     }.getOrNull()
 
     private companion object {
+        const val SOURCE = "online_source"
         const val FAVORITES = "favorites"
         const val SEARCHES = "searches"
     }

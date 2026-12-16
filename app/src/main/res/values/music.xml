@@ -55,7 +55,7 @@
     <string name="player_range_8">8 音</string>
     <string name="player_range_16">16 音</string>
     <string name="player_range_all">整曲</string>
-    <string name="player_speed">%1$d×</string>
+    <string name="reset_speed">原速</string>
     <string name="player_restart">重新演奏</string>
     <string name="player_readiness">演奏准备</string>
     <string name="player_layout_missing">请先保存校准布局</string>
@@ -93,7 +93,6 @@
     <string name="player_progress_events">%1$d / %2$s</string>
     <string name="player_progress_planned">已选 %1$s</string>
     <string name="player_settings">演奏参数</string>
-    <string name="player_slow">0.5× 慢速</string>
     <string name="player_separate">兼容模式 · 控制与音符分开触摸</string>
     <string name="player_control_lead">组合手势控制提前</string>
     <string name="player_min_touch">最短触摸</string>

@@ -22,6 +22,8 @@ internal object OnlineSongConverter {
         userTranspose: Int,
         profile: InstrumentProfile,
         layout: InstrumentLayout?,
+        equivalentOctave: Boolean = false,
+        allowEmpty: Boolean = false,
         checkActive: () -> Unit = {},
     ): ConversionReport {
         require(score.notes.isNotEmpty()) { "曲谱没有音符" }
@@ -39,9 +41,9 @@ internal object OnlineSongConverter {
         val signatures = score.timeSignatures.map { ScriptTimeSignature(it.timeMs, it.numerator, it.denominator) }
         return ScriptConverter.convertTrack(
             notes, fileName, 0, policy, score.transpose + userTranspose, profile, layout,
-            ScriptTiming(score.ppq, tempos, signatures), checkActive = checkActive,
+            ScriptTiming(score.ppq, tempos, signatures), checkActive = checkActive, equivalentOctave = equivalentOctave,
         ).let {
-            require(it.script.events.isNotEmpty()) { "当前乐器配置无法演奏这首曲谱的音高" }
+            require(allowEmpty || it.script.events.isNotEmpty()) { "当前乐器配置无法演奏这首曲谱的音高" }
             it.copy(compatibility = SongCompatibilityAnalyzer.includeSource(
                 it.compatibility, ScoreFormat.DFHS1, score.version, notes, trackCount = 1, nonEmptyTrackCount = 1,
             ))
@@ -55,13 +57,15 @@ internal object OnlineSongConverter {
         userTranspose: Int,
         profile: InstrumentProfile,
         layout: InstrumentLayout?,
+        equivalentOctave: Boolean = false,
+        allowEmpty: Boolean = false,
         checkActive: () -> Unit = {},
     ): ConversionReport {
         val key = ScoreConversionCache.key(ScoreConversionCache.sha256(compressed), ScoreFormat.DFHS1, 0,
-            policy, userTranspose, profile, layout)
+            policy, userTranspose, profile, layout, equivalentOctave)
         return ScoreConversionCache.getOrConvert(key, fileName) {
             convert(DfhsDecoder.decode(compressed, checkActive), fileName, policy, userTranspose, profile, layout,
-                checkActive)
-        }
+                equivalentOctave, allowEmpty, checkActive)
+        }.also { require(allowEmpty || it.script.events.isNotEmpty()) { "当前乐器配置无法演奏这首曲谱的音高" } }
     }
 }

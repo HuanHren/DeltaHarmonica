@@ -6,6 +6,7 @@ import com.huanhren.deltaharmonica.midi.ScoreConversionCache
 import com.huanhren.deltaharmonica.midi.ScriptCodec
 import com.huanhren.deltaharmonica.midi.SongCompatibilityAnalyzer
 import com.huanhren.deltaharmonica.online.DfhsDecoder
+import com.huanhren.deltaharmonica.online.OnlineSource
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.CancellationException
@@ -74,7 +75,6 @@ class SongLibraryRepository(private val root: File, private val operations: Impo
     companion object {
         private val lock = Any()
         private const val MAX_BYTES = 2_000_000
-        private val onlineId = Regex("[A-Za-z0-9_-]{6,32}")
     }
 
     private fun hash(bytes: ByteArray): String = operations.sha256(bytes)
@@ -91,9 +91,9 @@ class SongLibraryRepository(private val root: File, private val operations: Impo
     }
 
     private fun validateOnlineOrigin(origin: OnlineSongOrigin) {
-        require(onlineId.matches(origin.remoteId) && origin.revision(origin.remoteId) == origin.updatedAt &&
-            origin.revisions.size <= 50_000 && origin.revisions.all { (id, revision) -> onlineId.matches(id) && revision >= 0 } &&
-            origin.source == "dr-hydra-dfh-public" && origin.sourceTranspose in -48..48 &&
+        require(OnlineSource.fromId(origin.remoteId)?.key == origin.source && origin.revision(origin.remoteId) == origin.updatedAt &&
+            origin.revisions.size <= 50_000 && origin.revisions.all { (id, revision) -> OnlineSource.fromId(id) != null && revision >= 0 } &&
+            origin.sourceTranspose in -48..48 &&
             origin.userTranspose in -24..24) { "在线曲谱来源无效" }
     }
     private fun scan(): List<SongLibraryItem> = root.listFiles().orEmpty().filter { it.isDirectory && !it.name.startsWith(".") }
@@ -253,7 +253,7 @@ class SongLibraryRepository(private val root: File, private val operations: Impo
             .firstOrNull(::verified)
 
     internal suspend fun findOnline(remoteId: String): SongLibraryItem? = withContext(Dispatchers.IO) {
-        require(onlineId.matches(remoteId)) { "曲谱 ID 无效" }
+        require(OnlineSource.fromId(remoteId) != null) { "曲谱 ID 无效" }
         synchronized(lock) { findOnline(scan(), remoteId) }
     }
 

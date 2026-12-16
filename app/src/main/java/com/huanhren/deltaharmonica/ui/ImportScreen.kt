@@ -138,6 +138,7 @@ fun ImportScreen(
                 )
             }
             val conversionSection: @Composable ColumnScope.() -> Unit = {
+                OctaveSwitch(model, allowed)
                 Text(stringResource(R.string.import_monophony), style = StudioTheme.typography.titleMedium)
                 Choices(
                     MonophonyPolicy.entries,

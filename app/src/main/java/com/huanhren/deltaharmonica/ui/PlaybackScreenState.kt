@@ -2,6 +2,7 @@ package com.huanhren.deltaharmonica.ui
 
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.setValue
 import com.huanhren.deltaharmonica.midi.*
 import com.huanhren.deltaharmonica.playback.*
@@ -19,8 +20,6 @@ enum class PlaybackRange { FIRST_8, FIRST_16, ALL;
     fun count(total: Int): Int = when(this) { FIRST_8 -> minOf(8,total); FIRST_16 -> minOf(16,total); ALL -> total }
 }
 
-internal val ALL_PLAYBACK_SPEEDS = listOf(0.5, 0.75, 1.0, 2.0)
-internal val COMPACT_PLAYBACK_SPEEDS = listOf(1.0, 2.0)
 
 internal fun currentPlaybackControls() = playbackControls(PlaybackPreparation.progress.value,
     PlaybackPreparation.activeRunner != null, PlaybackPreparation.cancelPendingStart != null)
@@ -69,6 +68,15 @@ class MidiWorkspace {
     var speed by mutableStateOf(1.0)
     var minimumTouchMs by mutableStateOf(1L)
     var range by mutableStateOf(PlaybackRange.FIRST_8)
+    var equivalentOctave by mutableStateOf(false)
+    internal var onlineOptions: OnlineConversionOptions? = null
+    internal var previewRevision by mutableLongStateOf(0L)
+        private set
+    internal fun invalidatePreview() {
+        preview.clear()
+        previewRevision++
+    }
+    internal val preview = com.huanhren.deltaharmonica.playback.PreviewPlayer()
     var skipSemitone by mutableStateOf(false)
     var combinedMode by mutableStateOf(false)
     var combinedLeadMs by mutableStateOf(40L)
@@ -89,6 +97,8 @@ internal suspend fun loadLibrarySong(
     workspace: MidiWorkspace,
     layout: InstrumentLayout? = null,
     options: OnlineConversionOptions? = null,
+    equivalentOctave: Boolean = workspace.equivalentOctave,
+    preserveCandidate: Boolean = false,
 ) {
     val request = workspace.beginActivation()
     ensureLibraryIdle(workspace)
@@ -104,23 +114,26 @@ internal suspend fun loadLibrarySong(
     }
     val mappingChanged = conversionLayout != null && (!ScriptConverter.matchesProfile(stored, profile, conversionLayout) ||
         stored.mappingVerified != profile.verified || stored.provenance == null)
+    val octaveChanged = if (equivalentOctave) (stored.provenance?.unmappedCount ?: 0) > 0
+        else stored.events.any { it.beforeOctave != null }
     val optionsChanged = origin != null && options != null &&
         (options.policy != stored.monophonyPolicy || options.transpose != origin.userTranspose)
-    val report = if (format == ScoreFormat.DFHS1 && (mappingChanged || optionsChanged)) {
+    val report = if (format == ScoreFormat.DFHS1 && (mappingChanged || optionsChanged || octaveChanged)) {
         val original = repository.readOriginal(id)
         withContext(Dispatchers.Default) {
             OnlineSongConverter.convertCompressed(original, item.originalFileName, options?.policy ?: stored.monophonyPolicy,
-                options?.transpose ?: origin?.userTranspose ?: 0, profile, conversionLayout) { ensureActive() }
+                options?.transpose ?: origin?.userTranspose ?: 0, profile, conversionLayout, equivalentOctave,
+                allowEmpty = stored.events.any { it.beforeOctave != null }) { ensureActive() }
         }
-    } else if (item.sourceType == SongSourceType.MIDI && mappingChanged) {
+    } else if (item.sourceType == SongSourceType.MIDI && (mappingChanged || octaveChanged)) {
         val original = repository.readOriginal(id)
         withContext(Dispatchers.Default) {
             val key = ScoreConversionCache.key(item.contentHash, format, stored.sourceTrack,
-                stored.monophonyPolicy, stored.transpose, profile, conversionLayout)
+                stored.monophonyPolicy, stored.transpose, profile, conversionLayout, equivalentOctave)
             ScoreConversionCache.getOrConvert(key, item.originalFileName) {
                 val source = SongCompatibilityAnalyzer.readMidi(original) { ensureActive() }
                 ScriptConverter.convertMidi(source.midi, item.originalFileName, stored.sourceTrack,
-                    stored.monophonyPolicy, stored.transpose, profile, conversionLayout, source.format) { ensureActive() }
+                    stored.monophonyPolicy, stored.transpose, profile, conversionLayout, source.format, equivalentOctave) { ensureActive() }
             }
         }
     } else withContext(Dispatchers.Default) {
@@ -140,6 +153,8 @@ internal suspend fun loadLibrarySong(
         ensureLibraryIdle(workspace)
         PlaybackPreparation.clearCompletedHistory()
         PlaybackPreparation.pending = null
+        workspace.equivalentOctave = equivalentOctave
+        workspace.onlineOptions = options
         workspace.songId = id
         workspace.name = item.displayName
         workspace.sourceFormat = when (report.compatibility.format) {
@@ -148,10 +163,11 @@ internal suspend fun loadLibrarySong(
         }
         workspace.report = report
         workspace.dryRun = null
-        workspace.parsed = null
+        if (!preserveCandidate) workspace.parsed = null
         workspace.selectedTrack = script.sourceTrack
         workspace.policy = script.monophonyPolicy
         workspace.transpose = script.transpose
+        workspace.invalidatePreview()
     }
 }
 
@@ -163,6 +179,7 @@ suspend fun removeLibrarySong(repository: SongLibraryRepository, id: String, wor
         ensureLibraryIdle(workspace)
         PlaybackPreparation.clearCompletedHistory()
         PlaybackPreparation.pending = null
+        workspace.invalidatePreview()
         workspace.songId = null
         workspace.report = null
         workspace.dryRun = null

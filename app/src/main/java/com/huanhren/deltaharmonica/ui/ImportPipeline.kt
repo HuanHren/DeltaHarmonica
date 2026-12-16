@@ -42,7 +42,7 @@ class ImportPipeline(
             val parseStarted = System.nanoTime()
             val report = withContext(Dispatchers.Default) {
                 if (!isJson) OnlineSongConverter.convertCompressed(bytes, fileName, MonophonyPolicy.HIGHEST_NOTE, 0,
-                    layout?.profile ?: DefaultProfiles.delta(), layout) { ensureActive() }
+                    layout?.profile ?: DefaultProfiles.delta(), layout, midiWorkspace.equivalentOctave) { ensureActive() }
                 else {
                     val script = ScriptCodec.decodeImport(bytes.toString(Charsets.UTF_8))
                     val compatibility = SongCompatibilityAnalyzer.analyze(script, ScoreFormat.JSON, layout)
@@ -100,10 +100,10 @@ class ImportPipeline(
                 val profile = layout?.profile ?: DefaultProfiles.delta()
                 convert?.invoke(midi, name, track, policy, transpose, profile, layout) ?: run {
                     val convertMidi = { ScriptConverter.convertMidi(midi, name, track, policy, transpose,
-                        profile, layout, format) { ensureActive() } }
+                        profile, layout, format, midiWorkspace.equivalentOctave) { ensureActive() } }
                     if (hash == null) convertMidi()
                     else ScoreConversionCache.getOrConvert(
-                        ScoreConversionCache.key(hash, format, track, policy, transpose, profile, layout), name,
+                        ScoreConversionCache.key(hash, format, track, policy, transpose, profile, layout, midiWorkspace.equivalentOctave), name,
                     ) { convertMidi() }
                 }
             }

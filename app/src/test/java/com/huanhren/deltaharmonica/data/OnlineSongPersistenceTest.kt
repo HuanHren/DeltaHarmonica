@@ -4,6 +4,7 @@ import com.huanhren.deltaharmonica.midi.MonophonyPolicy
 import com.huanhren.deltaharmonica.midi.PerformanceScript
 import com.huanhren.deltaharmonica.midi.ScriptEvent
 import com.huanhren.deltaharmonica.model.Region
+import com.huanhren.deltaharmonica.online.OnlineSource
 import com.huanhren.deltaharmonica.model.DefaultLayouts
 import com.huanhren.deltaharmonica.ui.MidiWorkspace
 import com.huanhren.deltaharmonica.ui.OnlineConversionOptions
@@ -47,6 +48,26 @@ class OnlineSongPersistenceTest {
         assertEquals(item.id, workspace.songId)
         assertEquals(script, workspace.report?.script)
         assertEquals(listOf("warning"), workspace.report?.warnings)
+    }
+
+    @Test fun communityDownloadsRoundTripAndLegacyAliasesStillOpen() = runBlocking {
+        val root = temporary.newFolder()
+        val library = SongLibraryRepository(root)
+        val game = OnlineSongOrigin("mg.song-01", 0, source = OnlineSource.GAME.key)
+        val saved = library.addOnline("Game", original, script, emptyList(), game)
+        val legacy = library.addOnline("Legacy", original, script, emptyList(), source)
+        assertEquals(saved.id, legacy.id)
+        val reopened = SongLibraryRepository(root)
+        reopened.refresh()
+        assertEquals(OnlineSource.GAME.key, reopened.findOnline(game.remoteId)?.online?.source)
+        assertEquals(saved.id, reopened.findOnline(source.remoteId)?.id)
+        assertEquals(script, reopened.readScript(saved.id))
+        try {
+            library.addOnline("Bad source", original, script, emptyList(), game.copy(source = OnlineSource.FOLK.key))
+            fail("A mismatched source must be rejected")
+        } catch (_: IllegalArgumentException) {
+            assertEquals(1, reopened.items.value.size)
+        }
     }
 
     @Test fun deduplicatesConcurrentWritesAndPersistsAnAliasWithoutChangingLocalName() = runBlocking {

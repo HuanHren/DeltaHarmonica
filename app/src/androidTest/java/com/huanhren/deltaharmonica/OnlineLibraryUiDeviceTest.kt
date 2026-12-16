@@ -17,6 +17,7 @@ import com.huanhren.deltaharmonica.online.OnlineCatalog
 import com.huanhren.deltaharmonica.online.OnlineEntry
 import com.huanhren.deltaharmonica.online.OnlineIndex
 import com.huanhren.deltaharmonica.online.OnlineScore
+import com.huanhren.deltaharmonica.online.OnlineSource
 import com.huanhren.deltaharmonica.midi.MonophonyPolicy
 import com.huanhren.deltaharmonica.overlay.MusicCenterPreferences
 import com.huanhren.deltaharmonica.ui.OnlineConversionOptions
@@ -63,8 +64,26 @@ class OnlineLibraryUiDeviceTest {
         awaitTag("library/online")
         compose.onNodeWithTag("library/online").performClick()
         awaitTag("online/library")
-        compose.onNodeWithTag("online/back").performClick()
-        awaitTag("library/list")
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val overlay = MusicCenterPreferences(context)
+        val previous = overlay.source.value
+        val next = if (previous == OnlineSource.GAME) OnlineSource.FOLK else OnlineSource.GAME
+        try {
+            awaitTag("online/source")
+            compose.onNodeWithTag("online/source").assertIsDisplayed().performClick()
+            val option = context.getString(next.label)
+            compose.waitUntil(timeoutMillis = 5_000) {
+                compose.onAllNodes(androidx.compose.ui.test.hasText(option)).fetchSemanticsNodes().isNotEmpty()
+            }
+            captureStudioFrame(compose, "online-source-picker")
+            compose.onNodeWithText(option).performClick()
+            compose.waitUntil(timeoutMillis = 5_000) { overlay.source.value == next }
+            assertEquals(next, MusicCenterPreferences(context).source.value)
+            compose.onNodeWithTag("online/back").performClick()
+            awaitTag("library/list")
+        } finally {
+            compose.runOnIdle { overlay.selectSource(previous) }
+        }
     }
 
     @Test fun favoritesStayInSyncBetweenAppAndOverlay() {

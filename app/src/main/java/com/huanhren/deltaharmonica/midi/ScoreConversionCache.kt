@@ -27,6 +27,7 @@ internal object ScoreConversionCache {
         val track: Int,
         val policy: MonophonyPolicy,
         val transpose: Int,
+        val equivalentOctave: Boolean = false,
     )
 
     private data class Entry(val report: ConversionReport, val weight: Int)
@@ -55,6 +56,7 @@ internal object ScoreConversionCache {
         transpose: Int,
         profile: InstrumentProfile,
         layout: InstrumentLayout?,
+        equivalentOctave: Boolean = false,
     ): Key {
         // Calibration positions and control roles matter; record UUIDs, timestamps and labels do not.
         val layoutSignature = layout?.let {
@@ -70,7 +72,7 @@ internal object ScoreConversionCache {
         return Key(
             sourceSha256, format, if (format == ScoreFormat.DFHS1) DFHS_READER_VERSION else MIDI_READER_VERSION,
             CONVERTER_VERSION, sha256(Json.encodeToString(profile).encodeToByteArray()),
-            layoutSignature?.let { sha256(it.encodeToByteArray()) }, track, policy, transpose,
+            layoutSignature?.let { sha256(it.encodeToByteArray()) }, track, policy, transpose, equivalentOctave,
         )
     }
 

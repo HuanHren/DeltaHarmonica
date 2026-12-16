@@ -60,4 +60,18 @@
     <string name="online_error_generic">暂时无法完成，请重试。</string>
     <string name="online_catalog_tab">全部曲谱</string>
     <string name="online_favorites_empty">还没有收藏曲谱。打开曲谱详情即可收藏。</string>
+    <string name="online_source">切换曲库</string>
+    <string name="online_sort_default">曲库默认顺序</string>
+    <string name="online_source_short">曲库源</string>
+    <string name="online_source_sky">光遇琴谱 · 中文精选</string>
+    <string name="online_source_tdhp">三角洲口琴 · TDHP</string>
+    <string name="online_tdhp_adaptation">按谱面速度和音符间隔转换。原谱为单声部，部分曲目已移调或节选。</string>
+    <string name="online_source_game">MIDI CN · 游戏音乐</string>
+    <string name="online_source_folk">MIDI CN · 英美民谣</string>
+    <string name="online_source_classical">MIDI CN · 古典音乐</string>
+    <string name="online_source_original">Dr-hydra · 原曲库</string>
+    <string name="online_switch_hint">可在上方切换其他曲库。</string>
+    <string name="online_midi_adaptation">合并各音轨，超出琴键音域的音符按八度移回可演奏范围。</string>
+    <string name="online_sky_adaptation">未标时值的音符按 500 毫秒处理。</string>
+    <string name="online_error_refused">当前曲库拒绝了访问请求（HTTP 418）。</string>
 </resources>

@@ -61,6 +61,7 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
@@ -88,6 +89,7 @@ import com.huanhren.deltaharmonica.online.OnlineEntry
 import com.huanhren.deltaharmonica.online.OnlineLibraryException
 import com.huanhren.deltaharmonica.online.OnlineScore
 import com.huanhren.deltaharmonica.online.OnlineSort
+import com.huanhren.deltaharmonica.online.OnlineSource
 import com.huanhren.deltaharmonica.online.searchOnlineEntries
 import com.huanhren.deltaharmonica.overlay.MusicCenterPreferences
 import com.huanhren.deltaharmonica.ui.theme.LocalAppearance
@@ -136,7 +138,7 @@ import java.text.NumberFormat
 
 private const val PAGE_SIZE = 30
 private typealias OnlineProgress = (Long, Long?) -> Unit
-private typealias LoadOnlineDetail = suspend (String, Boolean, OnlineProgress) -> OnlineScore
+private typealias LoadOnlineDetail = suspend (OnlineEntry, Boolean, OnlineProgress) -> OnlineScore
 private typealias InspectOnlineScore = suspend (OnlineScore, OnlineConversionOptions) -> SongCompatibilityReport
 private typealias PrepareOnlineSong = suspend (
     OnlineEntry, OnlineScore?, Boolean, Boolean, (OnlineSongStage) -> Unit, OnlineProgress, OnlineConversionOptions?,
@@ -184,24 +186,29 @@ internal fun OnlineLibraryScreen(
             }
         }
     }
-    OnlineLibraryContent(
-        downloaded = downloaded,
-        favorites = favorites,
-        onToggleFavorite = musicPreferences::toggleFavorite,
-        localLoading = localLoading,
-        defaultOptions = defaultOptions,
-        canPrepare = canStart && !busy && !imports.active && !workspace.confirmPlayback && !workspace.stateDialog,
-        loadCatalog = model.onlineLibrary::catalog,
-        loadDetail = model.onlineLibrary::detail,
-        clearCache = model.onlineLibrary::clearCache,
-        prepare = { entry, score, play, update, stage, receive, options ->
-            model.prepareOnlineSong(entry, score, layout, play, stage, receive, update, options)
-        },
-        inspect = { score, options -> model.inspectOnlineSong(score, layout, options) },
-        onBack = onBack,
-        onPlay = onPlay,
-        isCurrentEntry = isCurrentEntry,
-    )
+    val source by musicPreferences.source.collectAsStateWithLifecycle()
+    key(source) {
+        OnlineLibraryContent(
+            source = source,
+            onSource = musicPreferences::selectSource,
+            downloaded = downloaded,
+            favorites = favorites,
+            onToggleFavorite = musicPreferences::toggleFavorite,
+            localLoading = localLoading,
+            defaultOptions = defaultOptions,
+            canPrepare = canStart && !busy && !imports.active && !workspace.confirmPlayback && !workspace.stateDialog,
+            loadCatalog = { force -> model.onlineLibrary.catalog(source, force) },
+            loadDetail = model.onlineLibrary::detail,
+            clearCache = model.onlineLibrary::clearCache,
+            prepare = { entry, score, play, update, stage, receive, options ->
+                model.prepareOnlineSong(entry, score, layout, play, stage, receive, update, options)
+            },
+            inspect = { score, options -> model.inspectOnlineSong(score, layout, options) },
+            onBack = onBack,
+            onPlay = onPlay,
+            isCurrentEntry = isCurrentEntry,
+        )
+    }
 }
 
 @Composable
@@ -220,6 +227,8 @@ internal fun OnlineLibraryContent(
     favorites: Map<String, OnlineEntry> = emptyMap(),
     onToggleFavorite: ((OnlineEntry) -> Unit)? = null,
     isCurrentEntry: Boolean = true,
+    source: OnlineSource = OnlineSource.ORIGINAL,
+    onSource: ((OnlineSource) -> Unit)? = null,
 ) {
     val scope = rememberCoroutineScope()
     var catalog by remember { mutableStateOf<OnlineCatalog?>(null) }
@@ -300,6 +309,8 @@ internal fun OnlineLibraryContent(
             val keyboard = LocalSoftwareKeyboardController.current
             val focus = LocalFocusManager.current
             OnlineCatalogScreen(
+                source = source,
+                onSource = onSource,
                 catalog = catalog.takeUnless { favoritesOnly }, error = error.takeUnless { favoritesOnly },
                 loading = loading && !favoritesOnly, cacheCleared = cacheCleared && !favoritesOnly,
                 favoritesOnly = favoritesOnly,
@@ -348,6 +359,8 @@ internal fun OnlineLibraryContent(
 
 @Composable
 private fun OnlineCatalogScreen(
+    source: OnlineSource,
+    onSource: ((OnlineSource) -> Unit)?,
     catalog: OnlineCatalog?,
     error: Exception?,
     loading: Boolean,
@@ -383,6 +396,22 @@ private fun OnlineCatalogScreen(
         },
     ) { page, padding ->
         LazyColumn(page.testTag("online/catalog-list"), state = listState, contentPadding = padding) {
+            if (onSource != null && !favoritesOnly) item(key = "source") {
+                val names = OnlineSource.entries.map { stringResource(it.label) }
+                OverlayDropdownPreference(
+                    items = names,
+                    selectedIndex = source.ordinal,
+                    title = stringResource(R.string.online_source),
+                    summary = names[source.ordinal] + (catalog?.let {
+                        "  ·  " + pluralStringResource(R.plurals.library_track_count, it.entries.size, it.entries.size)
+                    } ?: ""),
+                    showValue = false,
+                    insideMargin = PaddingValues(vertical = Spacing.small),
+                    modifier = Modifier.heightIn(min = Spacing.touchTarget).testTag("online/source"),
+                    onSelectedIndexChange = { onSource(OnlineSource.entries[it]) },
+                )
+                HorizontalDivider(thickness = Dp.Hairline)
+            }
             item(key = "search") {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     TextField(state = searchText, modifier = Modifier.weight(1f).testTag("online/search"),
@@ -457,7 +486,10 @@ private fun OnlineCatalogScreen(
                 }
             }
             if (error != null) item(key = "catalog-error") {
-                OnlineNotice(stringResource(R.string.online_catalog_error), onlineErrorMessage(error), error = true) {
+                val hint = if (onSource != null) {
+                    onlineErrorMessage(error) + "\n" + stringResource(R.string.online_switch_hint)
+                } else onlineErrorMessage(error)
+                OnlineNotice(stringResource(R.string.online_catalog_error), hint, error = true) {
                     SecondaryAction(onRefresh) { Text(stringResource(R.string.retry)) }
                 }
             }
@@ -494,9 +526,10 @@ private fun OnlineCatalogScreen(
             SectionTitle(stringResource(R.string.online_sort))
             Column(Modifier.selectableGroup()) {
                 for (order in OnlineSort.entries) {
+                    if (source != OnlineSource.ORIGINAL && !favoritesOnly && order == OnlineSort.DIFFICULTY) continue
                     RadioButtonPreference(
                         title = stringResource(when (order) {
-                            OnlineSort.NEWEST -> R.string.online_sort_newest
+                            OnlineSort.NEWEST -> if (source == OnlineSource.ORIGINAL) R.string.online_sort_newest else R.string.online_sort_default
                             OnlineSort.TITLE -> R.string.online_sort_title
                             OnlineSort.DIFFICULTY -> R.string.online_sort_difficulty
                         }),
@@ -639,8 +672,8 @@ private fun OnlineCatalogRow(entry: OnlineEntry, downloaded: Boolean, onClick: (
                 horizontalArrangement = Arrangement.spacedBy(Spacing.small),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                StudioBadge(musicDuration(entry.durationMs))
-                StudioBadge(stringResource(R.string.online_bpm_value, onlineBpm(entry.bpm)))
+                if (entry.durationMs > 0) StudioBadge(musicDuration(entry.durationMs))
+                if (entry.bpm > 0) StudioBadge(stringResource(R.string.online_bpm_value, onlineBpm(entry.bpm)))
                 if (entry.difficulty > 0) StudioBadge(onlineDifficulty(entry.difficulty))
                 entry.tags.take(2).forEach { tagName -> StudioBadge(tagName) }
             }
@@ -699,7 +732,7 @@ private fun OnlineDetailScreen(
         detailError = null
         detailPercent = null
         try {
-            detail = loadDetail(entry.id, detailAttempt > 0) { read, total ->
+            detail = loadDetail(entry, detailAttempt > 0) { read, total ->
                 detailPercent = downloadPercent(read, total)
             }
         } catch (cancelled: CancellationException) {
@@ -725,7 +758,7 @@ private fun OnlineDetailScreen(
         scope.launch {
             try {
                 if (action.refreshDetail) {
-                    detail = loadDetail(entry.id, true) { read, total ->
+                    detail = loadDetail(entry, true) { read, total ->
                         transferPercent = downloadPercent(read, total)
                     }
                 }
@@ -769,8 +802,8 @@ private fun OnlineDetailScreen(
                                 horizontalArrangement = Arrangement.spacedBy(Spacing.small),
                                 verticalArrangement = Arrangement.spacedBy(4.dp),
                             ) {
-                                StudioBadge(musicDuration(current.durationMs))
-                                StudioBadge(stringResource(R.string.online_bpm_value, onlineBpm(current.bpm)))
+                                if (current.durationMs > 0) StudioBadge(musicDuration(current.durationMs))
+                                if (current.bpm > 0) StudioBadge(stringResource(R.string.online_bpm_value, onlineBpm(current.bpm)))
                                 if (current.difficulty > 0) StudioBadge(onlineDifficulty(current.difficulty))
                             }
                         }
@@ -1001,7 +1034,14 @@ private fun OnlineDetails(entry: OnlineEntry) {
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.small)) {
         SectionTitle(stringResource(R.string.online_score_metadata))
         if (entry.uploader.isNotBlank()) OnlineMetadata(stringResource(R.string.online_uploader), entry.uploader)
-        OnlineMetadata(stringResource(R.string.online_tempo), onlineBpm(entry.bpm), numeric = true)
+        if (entry.bpm > 0) OnlineMetadata(stringResource(R.string.online_tempo), onlineBpm(entry.bpm), numeric = true)
+        when (OnlineSource.fromId(entry.id)) {
+            OnlineSource.SKY -> SupportingText(stringResource(R.string.online_sky_adaptation))
+            OnlineSource.TDHP -> SupportingText(stringResource(R.string.online_tdhp_adaptation))
+            OnlineSource.GAME, OnlineSource.FOLK, OnlineSource.CLASSICAL ->
+                SupportingText(stringResource(R.string.online_midi_adaptation))
+            else -> Unit
+        }
         OnlineMetadata(stringResource(R.string.online_length), musicDuration(entry.durationMs), numeric = true)
         OnlineMetadata(stringResource(R.string.online_note_count), musicNumber(entry.noteCount), numeric = true)
         if (entry.difficulty > 0) {
@@ -1072,6 +1112,7 @@ private fun onlineErrorMessage(error: Exception): String = when (error) {
     is OnlineLibraryException -> stringResource(when (error.kind) {
         OnlineLibraryException.Kind.INVALID_ID -> R.string.online_error_invalid_id
         OnlineLibraryException.Kind.NOT_FOUND -> R.string.online_error_gone
+        OnlineLibraryException.Kind.REFUSED -> R.string.online_error_refused
         OnlineLibraryException.Kind.RATE_LIMITED -> R.string.online_error_rate_limit
         OnlineLibraryException.Kind.SERVER -> R.string.online_error_server
         OnlineLibraryException.Kind.NETWORK -> R.string.online_error_network

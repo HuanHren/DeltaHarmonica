@@ -60,4 +60,18 @@
     <string name="online_error_generic">Could not finish. Try again.</string>
     <string name="online_catalog_tab">Catalog</string>
     <string name="online_favorites_empty">No favorites yet. Open a score to add it to your favorites.</string>
+    <string name="online_source">Switch library</string>
+    <string name="online_sort_default">Library order</string>
+    <string name="online_source_short">Source</string>
+    <string name="online_source_sky">Sky Piano · Chinese songs</string>
+    <string name="online_source_tdhp">Delta Force Harmonica · TDHP</string>
+    <string name="online_tdhp_adaptation">Uses the score’s tempo and note gaps. Some single-voice arrangements are transposed or abridged.</string>
+    <string name="online_source_game">MIDI CN · Game music</string>
+    <string name="online_source_folk">MIDI CN · British and American folk</string>
+    <string name="online_source_classical">MIDI CN · Classical</string>
+    <string name="online_source_original">Dr-hydra · Original</string>
+    <string name="online_switch_hint">You can switch libraries above.</string>
+    <string name="online_midi_adaptation">Tracks are combined. Out-of-range notes are shifted by octaves into the playable range.</string>
+    <string name="online_sky_adaptation">Notes without timing use a duration of 500 ms.</string>
+    <string name="online_error_refused">The library declined the request (HTTP 418).</string>
 </resources>

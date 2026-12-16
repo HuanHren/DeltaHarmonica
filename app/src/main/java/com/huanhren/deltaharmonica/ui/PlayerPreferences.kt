@@ -2,6 +2,7 @@ package com.huanhren.deltaharmonica.ui
 
 import android.content.Context
 import android.content.SharedPreferences
+import com.huanhren.deltaharmonica.playback.PlaybackSpeed
 import com.huanhren.deltaharmonica.ui.theme.ThemeMode
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -42,8 +43,13 @@ class PlayerPreferences internal constructor(private val storage: SharedPreferen
         enumValues<T>().firstOrNull { it.name == storage.getString(key, null) } ?: default
     private val mutableRange = MutableStateFlow(storedEnum("default_range", PlaybackRange.FIRST_8))
     val range = mutableRange.asStateFlow()
-    private val mutableSpeed = MutableStateFlow(if (storage.getBoolean("fast", false)) 2.0 else 1.0)
+    private val mutableSpeed = MutableStateFlow(
+        PlaybackSpeed.value(storage.getInt("speed_step", if (storage.getBoolean("fast", false)) PlaybackSpeed.MAX else PlaybackSpeed.NORMAL)),
+    )
     val speed = mutableSpeed.asStateFlow()
+    internal var equivalentOctave: Boolean
+        get() = storage.getBoolean("equivalent_octave", false)
+        set(enabled) { storage.edit().putBoolean("equivalent_octave", enabled).apply() }
     internal var skipSemitone: Boolean
         get() = storage.getBoolean("skip_semitone", false)
         set(enabled) { storage.edit().putBoolean("skip_semitone", enabled).apply() }
@@ -90,8 +96,8 @@ class PlayerPreferences internal constructor(private val storage: SharedPreferen
     }
 
     fun setSpeed(speed: Double) {
-        require(speed == 1.0 || speed == 2.0)
-        storage.edit().putBoolean("fast", speed == 2.0).apply()
+        if (speed == mutableSpeed.value) return
+        storage.edit().putInt("speed_step", PlaybackSpeed.step(speed)).remove("fast").apply()
         mutableSpeed.value = speed
     }
 

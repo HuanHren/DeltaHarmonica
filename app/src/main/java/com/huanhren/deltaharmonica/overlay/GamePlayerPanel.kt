@@ -13,6 +13,7 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.ScrollView
+import android.widget.SeekBar
 import android.widget.Switch
 import android.widget.TextView
 import androidx.annotation.StringRes
@@ -23,6 +24,7 @@ import com.huanhren.deltaharmonica.model.Region
 import com.huanhren.deltaharmonica.model.SyncStatus
 import com.huanhren.deltaharmonica.playback.PlaybackPreparation
 import com.huanhren.deltaharmonica.playback.PlaybackProgress
+import com.huanhren.deltaharmonica.playback.PlaybackSpeed
 import com.huanhren.deltaharmonica.playback.PlaybackStatus
 import com.huanhren.deltaharmonica.ui.AppViewModel
 import com.huanhren.deltaharmonica.ui.PlaybackRange
@@ -405,20 +407,7 @@ internal class GamePlayerPanel(
                 }
             }
         }
-        addRow(body) {
-            val speeds = if (workspace.speed == 0.5) listOf(0.5, 0.75, 1.0, 2.0) else listOf(0.75, 1.0, 2.0)
-            speeds.forEach { value ->
-                val speedText = when (value) {
-                    0.5 -> label(R.string.player_speed_050)
-                    0.75 -> label(R.string.player_speed_075)
-                    else -> label(R.string.overlay_speed, value.toInt())
-                }
-                control(speedText, workspace.speed == value, enabled = allowed(), quiet = true) {
-                    model.changePlan { speed = value }
-                    render()
-                }
-            }
-        }
+        addSpeedSlider(body)
         addRow(body) {
             iconControl(GameOverlayIcon.BACK, R.string.game_music_previous, enabled = allowed() && adjacentSong(-1) != null) {
                 adjacentSong(-1)?.let { selectTrack(it) }
@@ -427,6 +416,48 @@ internal class GamePlayerPanel(
                 adjacentSong(1)?.let { selectTrack(it) }
             }
         }
+    }
+
+    private fun addSpeedSlider(body: LinearLayout) {
+        val row = LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL }
+        val value = style.text(PlaybackSpeed.label(workspace.speed), 14f, strong = true).apply {
+            fontFeatureSettings = "'tnum'"
+            minEms = 3
+            gravity = Gravity.CENTER
+        }
+        row.addView(value)
+        val slider = SeekBar(context).apply {
+            max = PlaybackSpeed.MAX - PlaybackSpeed.MIN
+            progress = PlaybackSpeed.step(workspace.speed) - PlaybackSpeed.MIN
+            isEnabled = allowed()
+            contentDescription = label(R.string.player_speed_title)
+            progressTintList = ColorStateList.valueOf(style.accent)
+            progressBackgroundTintList = ColorStateList.valueOf(style.track)
+            thumbTintList = ColorStateList.valueOf(style.accent)
+            if (Build.VERSION.SDK_INT >= 30) stateDescription = value.text
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                // Committing the shared speed rebuilds the panel, so wait for the end of a drag.
+                private var dragging = false
+                override fun onStartTrackingTouch(bar: SeekBar) { dragging = true }
+                override fun onProgressChanged(bar: SeekBar, position: Int, fromUser: Boolean) {
+                    if (!fromUser) return
+                    val next = PlaybackSpeed.value(position + PlaybackSpeed.MIN)
+                    value.text = PlaybackSpeed.label(next)
+                    if (Build.VERSION.SDK_INT >= 30) bar.stateDescription = value.text
+                    if (!dragging && allowed()) model.changePlan { speed = next }
+                }
+                override fun onStopTrackingTouch(bar: SeekBar) {
+                    dragging = false
+                    val next = PlaybackSpeed.value(bar.progress + PlaybackSpeed.MIN)
+                    if (next != workspace.speed && allowed()) model.changePlan { speed = next }
+                }
+            })
+        }
+        row.addView(slider, LinearLayout.LayoutParams(0, style.touchSize, 1f))
+        row.addView(style.button(label(R.string.reset_speed), quiet = true) {
+            if (allowed()) model.changePlan { speed = 1.0 }
+        }.apply { isEnabled = allowed() && workspace.speed != 1.0 })
+        body.addView(row, LinearLayout.LayoutParams(-1, -2))
     }
 
     private fun addQuickOptions(body: LinearLayout) {

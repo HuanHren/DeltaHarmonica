@@ -6,6 +6,26 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class PlaybackPlanTest {
+    @Test fun everyFivePercentStepScalesNoteEdgesWithoutDrift() {
+        val song = script().copy(events = listOf(0L, 751L, 60_001L).map {
+            ScriptEvent(it, 250, 62, "NOTE_2", Region.NATURAL, false)
+        })
+        for (percent in 50..200 step 5) {
+            for (timing in listOf(null, RootPlaybackTiming())) {
+                val plan = PlaybackPlanner.plan(song, layout, Region.NATURAL, false, 0, 3,
+                    percent / 100.0, gestureOverheadMs = 0, rootTiming = timing)
+                assertTrue(plan.fatalErrors.toString(), plan.fatalErrors.isEmpty())
+                assertEquals(Math.round(6_000_100.0 / percent), plan.events.last().predictedStartMs)
+                assertEquals(Math.round(6_025_100.0 / percent), plan.events.last().predictedEndMs)
+            }
+        }
+        for (speed in listOf(0.45, 2.05, 1.01, Double.NaN)) {
+            assertThrows(IllegalArgumentException::class.java) {
+                PlaybackPlanner.plan(song, layout, Region.NATURAL, false, 0, 3, speed)
+            }
+        }
+    }
+
     @Test fun rootRejectsExtremeStretchDuringPreflight() {
         val song = script().copy(events = List(100) { index ->
             ScriptEvent(index.toLong(), 1L, 62, "NOTE_2", Region.NATURAL, false)

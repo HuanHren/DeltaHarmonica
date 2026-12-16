@@ -6,6 +6,17 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class StudioAppearanceTest {
+    @Test fun defaultSpeedReadsLegacyFastThenPersistsFractionalSteps() {
+        val storage = MapSharedPreferences(mutableMapOf("fast" to true))
+        val prefs = PlayerPreferences(storage)
+        assertEquals(2.0, prefs.speed.value, 0.0)
+        prefs.setSpeed(1.35)
+        assertEquals(1.35, PlayerPreferences(storage).speed.value, 0.0)
+        prefs.setSpeed(0.75)
+        assertEquals(0.75, PlayerPreferences(storage).speed.value, 0.0)
+        assertThrows(IllegalArgumentException::class.java) { prefs.setSpeed(1.23) }
+    }
+
     @Test fun navigationAlwaysIncludesHomeLibraryPlayAndSettingsInOrder() {
         val allFour = listOf(StudioTab.HOME, StudioTab.LIBRARY, StudioTab.PLAYER, StudioTab.SETTINGS)
         assertEquals(allFour, StudioAppearance().tabs)

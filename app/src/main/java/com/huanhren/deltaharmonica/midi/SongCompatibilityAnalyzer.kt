@@ -67,7 +67,7 @@ object SongCompatibilityAnalyzer {
             errors.isNotEmpty() -> SongCompatibility.INCOMPATIBLE
             (provenance?.unmappedCount ?: 0) > 0 || provenance?.importStatus == "RECOVERED" ->
                 SongCompatibility.PARTIALLY_COMPATIBLE
-            script.transpose != 0 || (provenance?.discardedMs ?: 0) > 0 || provenance?.importStatus == "WARNING" ->
+            events.any { it.beforeOctave != null } || script.transpose != 0 || (provenance?.discardedMs ?: 0) > 0 || provenance?.importStatus == "WARNING" ->
                 SongCompatibility.COMPATIBLE_WITH_ADAPTATION
             else -> SongCompatibility.FULLY_COMPATIBLE
         }

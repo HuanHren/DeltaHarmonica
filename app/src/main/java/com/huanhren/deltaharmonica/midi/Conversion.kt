@@ -77,6 +77,13 @@ object Monophony {
 }
 data class PitchChoice(val region: Region, val semitone: Boolean, val keyIndex: Int)
 object PitchMapper {
+    /** Build once per layout. Only the existing fingering rules decide playability. */
+    internal fun octaveResolver(profile: InstrumentProfile, allowedKeys: Set<Int>?): (Int) -> Int? {
+        val pitches = (0..127).filter { candidates(profile, it, allowedKeys).isNotEmpty() }
+            .groupBy { it % 12 }
+        return { pitch -> pitches[Math.floorMod(pitch, 12)]?.minByOrNull { kotlin.math.abs(it - pitch) } }
+    }
+
     fun candidates(profile: InstrumentProfile, pitch: Int, allowedKeys: Set<Int>? = null): List<PitchChoice> =
         Region.entries.flatMap { region -> profile.pitches[region].orEmpty().flatMapIndexed { index, base ->
             if (allowedKeys != null && index !in allowedKeys) emptyList() else
@@ -167,8 +174,10 @@ object PitchMapper {
 }
 @Serializable data class ScriptTempo(val startTimeMs: Long, val microsecondsPerQuarter: Int)
 @Serializable data class ScriptTimeSignature(val startTimeMs: Long, val numerator: Int, val denominator: Int)
-/** [midiNote] is the performed pitch. Subtract the script's transpose for the source pitch. */
-@Serializable data class ScriptEvent(val startTimeMs: Long, val durationMs: Long, val midiNote: Int, val noteKeyId: String, val pitchRegion: Region, val semitoneEnabled: Boolean)
+/** Optional pre-fold pitch is in transposed score space, including pitches beyond MIDI bounds. */
+@OptIn(ExperimentalSerializationApi::class)
+@Serializable data class ScriptEvent(val startTimeMs: Long, val durationMs: Long, val midiNote: Int, val noteKeyId: String, val pitchRegion: Region, val semitoneEnabled: Boolean,
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val beforeOctave: Int? = null)
 @OptIn(ExperimentalSerializationApi::class)
 @Serializable data class ScriptProvenance(
     val importStatus: String,
@@ -206,6 +215,9 @@ object ScriptCodec {
         var end = 0L
         script.events.forEach { e ->
             require(e.startTimeMs >= end && e.durationMs > 0 && e.startTimeMs <= Long.MAX_VALUE - e.durationMs && e.midiNote in 0..127 && e.noteKeyId.isNotBlank())
+            e.beforeOctave?.let {
+                require(it in -72..199 && it - script.transpose in 0..127 && it != e.midiNote && (it - e.midiNote) % 12 == 0)
+            }
             end = e.startTimeMs + e.durationMs
         }
     }

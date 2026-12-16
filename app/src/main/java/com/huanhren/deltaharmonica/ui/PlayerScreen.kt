@@ -38,6 +38,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
@@ -69,6 +70,7 @@ import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.theme.LocalContentColor
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import kotlin.math.roundToInt
 
 @Composable
 fun PlayerScreen(
@@ -102,6 +104,8 @@ fun PlayerScreen(
     val canPrepare = editable && model.rootUiAllowed && !state.loading && !backendUnavailable
     val report = workspace.report
     val script = report?.script
+    var visual by rememberSaveable(workspace.songId) { mutableStateOf(false) }
+    androidx.activity.compose.BackHandler(enabled = visual && isCurrentEntry()) { visual = false }
     var advanced by rememberSaveable { mutableStateOf(false) }
     var details by rememberSaveable { mutableStateOf(false) }
     var volumeOpen by remember { mutableStateOf(false) }
@@ -228,17 +232,17 @@ fun PlayerScreen(
                 ) {
                     CompositionLocalProvider(LocalDensity provides minimumToolbarDensity(TopAppBarDefaults.SmallTopAppBarCenterHeight)) {
                         SmallTopAppBar(
-                            title = stringResource(R.string.nav_player),
+                            title = stringResource(if (visual) R.string.preview_title else R.string.nav_player),
                             modifier = Modifier.widthIn(max = 940.dp).fillMaxWidth().playerToolbarReveal(),
                             color = Color.Transparent,
                             navigationIcon = {
                                 MusicIconButton(
-                                    ProductIcon.Back, stringResource(R.string.session_collapse), onCollapse,
+                                    ProductIcon.Back, stringResource(R.string.session_collapse), { if (visual) visual = false else onCollapse() },
                                     Modifier.testTag("player/collapse"), glyphRotation = -90f,
                                 )
                             },
                             actions = {
-                                if (script != null) MusicIconButton(
+                                if (script != null && !visual) MusicIconButton(
                                     ProductIcon.More, stringResource(R.string.player_more_details), { details = true },
                                     Modifier.testTag("player/details"),
                                 )
@@ -260,7 +264,7 @@ fun PlayerScreen(
                 Column(
                     Modifier.widthIn(max = 940.dp).fillMaxWidth().padding(navigation.visible)
                         .testTag("player/scroll")
-                        .verticalScroll(rememberScrollState(), overscrollEffect = null)
+                        .verticalScroll(key(visual) { rememberScrollState() }, overscrollEffect = null)
                         .padding(navigation.hidden)
                         .padding(horizontal = Spacing.page)
                         .padding(top = Spacing.fine, bottom = Spacing.section),
@@ -281,6 +285,10 @@ fun PlayerScreen(
                             onInputSettings = onInputSettings,
                         )
                     } else {
+                        if (visual) {
+                            VisualPreview(model, title, editable)
+                            return@Column
+                        }
                         val wide = viewportWidth >= 580.dp
                         val largeText = LocalDensity.current.fontScale > 1.18f
                         val columnWidth = (viewportWidth * .33f).coerceIn(184.dp, 276.dp)
@@ -343,6 +351,7 @@ fun PlayerScreen(
                         }
                         val transport: @Composable ColumnScope.() -> Unit = {
                             ProductCard {
+                                if (!wide) PreviewStrip(workspace.preview, editable) { visual = true }
                                 NowPlayingTimeline(plannedCount, plannedMs)
                                 PlayerTransport(progress.phase, ::performMainAction, controls.canStop, canPrepare)
                                 PlayerPlanControls(model, editable)
@@ -390,6 +399,7 @@ fun PlayerScreen(
                                     horizontalAlignment = Alignment.CenterHorizontally,
                                 ) {
                                     MusicArtwork(id, Modifier.size(coverSize), 16.dp, "player")
+                                    PreviewStrip(workspace.preview, editable) { visual = true }
                                     syncSummaryStrip()
                                 }
                                 Column(
@@ -427,6 +437,7 @@ fun PlayerScreen(
                         }
                         if (advanced) {
                             TextAction({ advanced = false }) { Text(stringResource(R.string.player_hide_advanced)) }
+                            OctaveSwitch(model, editable)
                             PlaybackDiagnostics(model, progress, editable)
                             SecondaryAction(enabled = editable && !exporting, onClick = {
                                 if (ScriptConverter.matchesProfile(script, layout?.profile ?: DefaultProfiles.delta(), layout))
@@ -875,29 +886,55 @@ private fun PlayerTransport(
 }
 
 @Composable
-private fun PlayerButtonLabel(icon: ProductIcon, @StringRes label: Int) {
+internal fun PlayerButtonLabel(icon: ProductIcon, @StringRes label: Int) {
     ProductGlyph(icon, LocalContentColor.current, Modifier.size(18.dp))
     Spacer(Modifier.width(Spacing.small))
     Text(stringResource(label), style = MiuixTheme.textStyles.button)
 }
 
 @Composable
-internal fun speedOptionLabel(speed: Double): String = when (speed) {
-    0.5 -> stringResource(R.string.player_speed_050)
-    0.75 -> stringResource(R.string.player_speed_075)
-    else -> stringResource(R.string.player_speed, speed.toInt())
+internal fun PlaybackSpeedSlider(
+    title: String,
+    speed: Double,
+    enabled: Boolean,
+    modifier: Modifier = Modifier,
+    onChange: (Double) -> Unit,
+) {
+    val valueLabel = PlaybackSpeed.label(speed)
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(Spacing.fine)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.weight(1f)) { SectionTitle(title) }
+            Text(valueLabel, color = MiuixTheme.colorScheme.primary, style = StudioTypography.titleMedium)
+        }
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Slider(
+                value = speed.toFloat(),
+                onValueChange = { value ->
+                    val next = PlaybackSpeed.value((value * PlaybackSpeed.NORMAL).roundToInt())
+                    if (next != speed) onChange(next)
+                },
+                enabled = enabled,
+                modifier = Modifier.weight(1f).heightIn(min = Spacing.touchTarget).semantics {
+                    contentDescription = title
+                    stateDescription = valueLabel
+                },
+                valueRange = PlaybackSpeed.value(PlaybackSpeed.MIN).toFloat()..PlaybackSpeed.value(PlaybackSpeed.MAX).toFloat(),
+                steps = PlaybackSpeed.MAX - PlaybackSpeed.MIN - 1,
+            )
+            TextAction(onClick = { onChange(1.0) }, enabled = enabled && speed != 1.0) {
+                Text(stringResource(R.string.reset_speed))
+            }
+        }
+    }
 }
 
 @Composable
 private fun PlayerPlanControls(model: AppViewModel, editable: Boolean) {
     val workspace = model.midiWorkspace
     val rangeLabels = PlaybackRange.entries.map { stringResource(it.rangeLabel()) }
-    val speeds = ALL_PLAYBACK_SPEEDS
-    val speedLabels = speeds.map { speedOptionLabel(it) }
     val rangeTabWidth = transportTabWidth(rangeLabels)
-    val speedTabWidth = transportTabWidth(speedLabels)
     val rangeWidth = rangeTabWidth * rangeLabels.size + Spacing.fine * (rangeLabels.size - 1)
-    val speedWidth = speedTabWidth * speedLabels.size + Spacing.fine * (speedLabels.size - 1)
+    val speedWidth = 232.dp
     val rangeControl: @Composable (Modifier) -> Unit = { modifier ->
         Column(modifier, verticalArrangement = Arrangement.spacedBy(Spacing.fine)) {
             SectionTitle(stringResource(R.string.player_range_title))
@@ -912,17 +949,8 @@ private fun PlayerPlanControls(model: AppViewModel, editable: Boolean) {
         }
     }
     val speedControl: @Composable (Modifier) -> Unit = { modifier ->
-        Column(modifier, verticalArrangement = Arrangement.spacedBy(Spacing.fine)) {
-            SectionTitle(stringResource(R.string.player_speed_title))
-            TransportChoices(
-                speeds,
-                speedLabels,
-                workspace.speed,
-                { value -> model.changePlan { speed = value } },
-                editable,
-                speedTabWidth,
-            )
-        }
+        PlaybackSpeedSlider(stringResource(R.string.player_speed_title), workspace.speed, editable,
+            modifier.testTag("player/speed")) { value -> model.changePlan { speed = value } }
     }
     val largeText = LocalDensity.current.fontScale > 1.18f
     BoxWithConstraints(Modifier.fillMaxWidth()) {
@@ -1034,10 +1062,6 @@ private fun PlaybackDiagnostics(model: AppViewModel, progress: PlaybackProgress,
     var page by rememberSaveable(workspace.songId, workspace.dryRun?.events?.size) { mutableIntStateOf(0) }
     ProductCard {
         SectionTitle(stringResource(R.string.player_settings))
-        TextAction(onClick = { model.changePlan { speed = .5 } }, enabled = editable) {
-            val slow = stringResource(R.string.player_slow)
-            Text(if (workspace.speed == .5) stringResource(R.string.music_checked, slow) else slow)
-        }
         Row(
             Modifier.fillMaxWidth()
                 .heightIn(min = Spacing.touchTarget)
