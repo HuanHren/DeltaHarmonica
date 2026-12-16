@@ -6,6 +6,23 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class StudioAppearanceTest {
+    @Test fun pitchOptionsDefaultOnAndRememberIndependentChoices() {
+        val storage = MapSharedPreferences()
+        val prefs = PlayerPreferences(storage)
+        assertTrue(prefs.equivalentOctave)
+        assertTrue(prefs.skipSemitone)
+        assertTrue(MidiWorkspace().run { equivalentOctave && skipSemitone })
+
+        prefs.skipSemitone = false
+        val restored = PlayerPreferences(storage)
+        assertFalse(restored.skipSemitone)
+        assertTrue(restored.equivalentOctave)
+        restored.equivalentOctave = false
+        restored.skipSemitone = true
+        assertFalse(PlayerPreferences(storage).equivalentOctave)
+        assertTrue(PlayerPreferences(storage).skipSemitone)
+    }
+
     @Test fun defaultSpeedReadsLegacyFastThenPersistsFractionalSteps() {
         val storage = MapSharedPreferences(mutableMapOf("fast" to true))
         val prefs = PlayerPreferences(storage)

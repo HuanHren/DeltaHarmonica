@@ -23,6 +23,63 @@ import org.junit.runner.RunWith
 class VisualPreviewDeviceTest {
     @get:Rule val compose = createEmptyComposeRule()
 
+    @Test fun skipSwitchRebuildsPreviewAndCanRestoreAnEmptyScore() {
+        requireIsolatedTestHost()
+        startIsolatedMainActivity()
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val app = instrumentation.targetContext.applicationContext as IsolatedTestApplication
+        val w = app.model.midiWorkspace
+        val layout = DefaultLayouts.create()
+        val priorReport = w.report
+        val priorSkip = w.skipSemitone
+        val priorId = w.songId
+        val priorFold = w.equivalentOctave
+        fun load(vararg pitches: Int) {
+            val notes = pitches.mapIndexed { i, pitch -> MidiNote(i * 500L, 400, pitch, 90, 0) }
+            val report = ScriptConverter.convertTrack(notes, "switch.mid", 0, MonophonyPolicy.HIGHEST_NOTE,
+                0, layout.profile!!, layout, ScriptTiming(480, emptyList(), emptyList()), equivalentOctave = true)
+            instrumentation.runOnMainSync {
+                w.songId = "switch-test"
+                w.report = report
+                w.invalidatePreview()
+            }
+        }
+        fun toggleSkip() {
+            compose.waitForTag("preview/skip-semitone").performScrollTo().performClick()
+        }
+        val state = w.preview.state
+        try {
+            instrumentation.runOnMainSync { app.model.setSkipSemitone(true) }
+            load(60, 61, 62)
+            compose.waitForTag("nav/player").performClick()
+            compose.waitForTag("preview/open").performScrollTo().performClick()
+            compose.waitForTag("preview/roll")
+            assertEquals(listOf(60, 62), state.value.score!!.notes.map { it.midiNote })
+            assertEquals(1000L, state.value.score!!.notes.last().startTimeMs)
+            assertEquals(1, state.value.score!!.plan.skippedSemitoneNotes)
+            toggleSkip()
+            compose.waitUntil(5000) { state.value.score?.notes?.size == 3 }
+            assertFalse(w.skipSemitone)
+            assertFalse(PlayerPreferences(app).skipSemitone)
+            assertEquals(priorFold, w.equivalentOctave)
+            load(61)
+            compose.waitUntil(5000) { state.value.score?.notes?.size == 1 }
+            toggleSkip()
+            compose.waitUntil(5000) { w.skipSemitone && state.value.score == null }
+            compose.waitForTag("preview/octave").performScrollTo().assertIsDisplayed()
+            toggleSkip()
+            compose.waitUntil(5000) { state.value.score?.notes?.singleOrNull()?.midiNote == 61 }
+            assertEquals(PreviewMode.IDLE, state.value.mode)
+        } finally {
+            instrumentation.runOnMainSync {
+                w.songId = priorId
+                w.report = priorReport
+                app.model.setSkipSemitone(priorSkip)
+            }
+            closeIsolatedActivities()
+        }
+    }
+
     @Test fun playerOpensRollSeeksAndRestoresFullRange() {
         requireIsolatedTestHost()
         startIsolatedMainActivity()

@@ -8,6 +8,7 @@
     <string name="preview_reset">全曲</string>
     <string name="preview_failure">无法播放音频，请检查媒体输出后重试</string>
     <string name="preview_empty">暂无可试听的音符，请检查等价八度和跳过半音设置</string>
+    <string name="preview_skip_semitone_summary">试听和演奏共用。需要半音键的音符会留作休止，节奏不变。</string>
     <string name="preview_octave">等价八度</string>
     <string name="preview_octave_summary">超出游戏可演奏音域时，自动转换为同名可吹奏八度。</string>
     <string name="preview_folded">描边为等价八度 · %1$d 音</string>

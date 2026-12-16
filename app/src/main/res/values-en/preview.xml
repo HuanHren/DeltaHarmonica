@@ -8,6 +8,7 @@
     <string name="preview_reset">Full score</string>
     <string name="preview_failure">Audio unavailable. Check media output and retry.</string>
     <string name="preview_empty">No playable notes. Check octave and semitone settings.</string>
+    <string name="preview_skip_semitone_summary">Applies to preview and performance. Notes that require the semitone button become rests, preserving the timing.</string>
     <string name="preview_octave">Equivalent octave</string>
     <string name="preview_octave_summary">Move out-of-range notes to the nearest playable octave of the same pitch class.</string>
     <string name="preview_folded">Outlined notes shifted by octaves · %1$d</string>

@@ -68,7 +68,7 @@ class MidiWorkspace {
     var speed by mutableStateOf(1.0)
     var minimumTouchMs by mutableStateOf(1L)
     var range by mutableStateOf(PlaybackRange.FIRST_8)
-    var equivalentOctave by mutableStateOf(false)
+    var equivalentOctave by mutableStateOf(true)
     internal var onlineOptions: OnlineConversionOptions? = null
     internal var previewRevision by mutableLongStateOf(0L)
         private set
@@ -77,7 +77,7 @@ class MidiWorkspace {
         previewRevision++
     }
     internal val preview = com.huanhren.deltaharmonica.playback.PreviewPlayer()
-    var skipSemitone by mutableStateOf(false)
+    var skipSemitone by mutableStateOf(true)
     var combinedMode by mutableStateOf(false)
     var combinedLeadMs by mutableStateOf(40L)
     var confirmPlayback by mutableStateOf(false)

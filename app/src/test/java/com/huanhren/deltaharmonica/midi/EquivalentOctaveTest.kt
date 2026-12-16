@@ -88,7 +88,9 @@ class EquivalentOctaveTest {
         val stored = ScriptConverter.convert(song, "oct.mid", 0, policy, 0, profile, layout).script
         val item = repo.add("oct.mid", SongSourceType.MIDI, bytes, stored, emptyList())
         val w = MidiWorkspace()
-        assertFalse(w.equivalentOctave)
+        loadLibrarySong(repo, item.id, w, layout)
+        assertTrue(w.equivalentOctave)
+        assertEquals(listOf(48, 64), w.report!!.script.events.map { it.midiNote })
         for (enabled in listOf(false, true, true, false, true)) {
             val revision = w.previewRevision
             loadLibrarySong(repo, item.id, w, layout, equivalentOctave = enabled)

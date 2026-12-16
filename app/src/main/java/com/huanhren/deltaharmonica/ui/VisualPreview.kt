@@ -145,6 +145,9 @@ internal fun VisualPreview(model: AppViewModel, title: String, editable: Boolean
     } else SupportingText(stringResource(R.string.preview_empty))
     val unmapped = w.report?.compatibility?.unmappedCount ?: 0
     if (unmapped > 0) SupportingText(stringResource(R.string.preview_unmapped, unmapped), error = true)
+    SwitchPreference(w.skipSemitone, model::setSkipSemitone,
+        stringResource(R.string.player_skip_semitone), summary = stringResource(R.string.preview_skip_semitone_summary),
+        enabled = editable, modifier = Modifier.testTag("preview/skip-semitone"))
     OctaveSwitch(model, editable)
 }
 

@@ -48,10 +48,10 @@ class PlayerPreferences internal constructor(private val storage: SharedPreferen
     )
     val speed = mutableSpeed.asStateFlow()
     internal var equivalentOctave: Boolean
-        get() = storage.getBoolean("equivalent_octave", false)
+        get() = storage.getBoolean("equivalent_octave", true)
         set(enabled) { storage.edit().putBoolean("equivalent_octave", enabled).apply() }
     internal var skipSemitone: Boolean
-        get() = storage.getBoolean("skip_semitone", false)
+        get() = storage.getBoolean("skip_semitone", true)
         set(enabled) { storage.edit().putBoolean("skip_semitone", enabled).apply() }
     private val mutableInputBackend = MutableStateFlow(
         storage.getString("input_backend", null)?.takeIf { it == "Root" || it == "Accessibility" },
