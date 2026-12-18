@@ -153,6 +153,7 @@ internal fun OnlineLibraryScreen(
     onBack: () -> Unit,
     onPlay: () -> Unit,
     isCurrentEntry: Boolean,
+    onOpenPrecisionMidi: () -> Unit,
 ) {
     val songs by model.songs.items.collectAsStateWithLifecycle()
     val problems by model.songs.problems.collectAsStateWithLifecycle()
@@ -201,6 +202,7 @@ internal fun OnlineLibraryScreen(
             onBack = onBack,
             onPlay = onPlay,
             isCurrentEntry = isCurrentEntry,
+            onOpenPrecisionMidi = onOpenPrecisionMidi,
         )
     }
 }
@@ -223,6 +225,7 @@ internal fun OnlineLibraryContent(
     isCurrentEntry: Boolean = true,
     source: OnlineSource = OnlineSource.ORIGINAL,
     onSource: ((OnlineSource) -> Unit)? = null,
+    onOpenPrecisionMidi: (() -> Unit)? = null,
 ) {
     val scope = rememberCoroutineScope()
     var catalog by remember { mutableStateOf<OnlineCatalog?>(null) }
@@ -319,6 +322,9 @@ internal fun OnlineLibraryContent(
             OnlineCatalogScreen(
                 source = source,
                 onSource = onSource,
+                onOpenPrecisionMidi = onOpenPrecisionMidi?.let { open ->
+                    { keyboard?.hide(); focus.clearFocus(); open() }
+                },
                 catalog = catalog.takeUnless { favoritesOnly }, error = error.takeUnless { favoritesOnly },
                 loading = loading && !favoritesOnly, cacheCleared = cacheCleared && !favoritesOnly,
                 favoritesOnly = favoritesOnly,
@@ -371,6 +377,7 @@ internal fun OnlineLibraryContent(
 private fun OnlineCatalogScreen(
     source: OnlineSource,
     onSource: ((OnlineSource) -> Unit)?,
+    onOpenPrecisionMidi: (() -> Unit)?,
     catalog: OnlineCatalog?,
     error: Exception?,
     loading: Boolean,
@@ -410,7 +417,9 @@ private fun OnlineCatalogScreen(
         val waiting = results == null || (!favoritesOnly && catalog == null)
         LazyColumn(page.testTag("online/catalog-list"), state = if (waiting) loadingList else listState, contentPadding = padding) {
             if (onSource != null && !favoritesOnly) item(key = "source") {
-                val names = OnlineSource.entries.map { stringResource(it.label) }
+                val nativeNames = OnlineSource.entries.map { stringResource(it.label) }
+                val names = if (onOpenPrecisionMidi == null) nativeNames else
+                    nativeNames + stringResource(R.string.precision_midi_source)
                 OverlayDropdownPreference(
                     items = names,
                     selectedIndex = source.ordinal,
@@ -421,7 +430,11 @@ private fun OnlineCatalogScreen(
                     showValue = false,
                     insideMargin = PaddingValues(vertical = Spacing.small),
                     modifier = Modifier.heightIn(min = Spacing.touchTarget).testTag("online/source"),
-                    onSelectedIndexChange = { onSource(OnlineSource.entries[it]) },
+                    onSelectedIndexChange = { index ->
+                        val native = OnlineSource.entries.getOrNull(index)
+                        if (native != null) onSource(native)
+                        else if (index == nativeNames.size) onOpenPrecisionMidi?.invoke()
+                    },
                 )
                 HorizontalDivider(thickness = Dp.Hairline)
             }
@@ -572,7 +585,7 @@ private fun OnlineCatalogScreen(
 }
 
 @Composable
-private fun OnlinePage(
+internal fun OnlinePage(
     title: String,
     onBack: () -> Unit,
     expandTitle: Boolean = false,

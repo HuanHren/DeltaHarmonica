@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="precision_midi_source">Precision MIDI · 官网</string>
+    <string name="precision_midi_title">Precision MIDI</string>
+    <string name="precision_midi_browse_title">三角洲行动曲库</string>
+    <string name="precision_midi_browse_detail">在官网搜索曲谱、在线看谱或试听。下载需在官网登录，并按站方规则操作。</string>
+    <string name="precision_midi_open_catalog">打开三角洲行动曲库</string>
+    <string name="precision_midi_open_home">打开 Precision MIDI 首页</string>
+    <string name="precision_midi_browser_unavailable">无法打开浏览器。请在浏览器中访问 precisionmidi.cloud。</string>
+    <string name="precision_midi_import_title">把曲谱导入本地曲库</string>
+    <string name="precision_midi_import_detail">下载 .mid 后回到这里，在文件选择器里选择曲谱。导入后可用 DeltaHarmonica 原有的预检、试听和演奏功能。</string>
+    <string name="precision_midi_import_button">导入已下载的 MIDI</string>
+</resources>

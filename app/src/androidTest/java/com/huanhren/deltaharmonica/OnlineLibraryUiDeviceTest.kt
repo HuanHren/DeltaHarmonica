@@ -86,6 +86,50 @@ class OnlineLibraryUiDeviceTest {
         }
     }
 
+    @Test fun precisionMidiOpensSeparateCatalogAndReusesImportWithoutChangingNativeSource() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val source = MusicCenterPreferences(context).source.value
+        awaitTag("nav/library")
+        compose.onNodeWithTag("nav/library").performClick()
+        awaitTag("library/online")
+        compose.onNodeWithTag("library/online").performClick()
+        awaitTag("online/source")
+        compose.onNodeWithTag("online/source").performClick()
+        val option = context.getString(R.string.precision_midi_source)
+        compose.waitUntil(timeoutMillis = 5_000) {
+            compose.onAllNodes(androidx.compose.ui.test.hasText(option)).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithText(option).performClick()
+        awaitTag("precision-midi/library")
+        awaitTag("precision-midi/open")
+        compose.onNodeWithTag("precision-midi/open").assertIsDisplayed()
+        compose.onNodeWithTag("precision-midi/library").performScrollToNode(hasTestTag("precision-midi/import"))
+        compose.onNodeWithTag("precision-midi/import").performClick()
+        awaitTag("import/pick")
+        assertEquals(source, MusicCenterPreferences(context).source.value)
+    }
+
+    @Test fun precisionMidiBrowserActionUsesOfficialTagAndHasVisibleFailureState() {
+        var requested = ""
+        setContent {
+            com.huanhren.deltaharmonica.ui.PrecisionMidiScreen(
+                onBack = {},
+                onImport = {},
+                launchExternal = {
+                    requested = it
+                    throw IllegalArgumentException("No browser in this fixture")
+                },
+            )
+        }
+        awaitTag("precision-midi/open")
+        compose.onNodeWithTag("precision-midi/open").performClick()
+        awaitTag("precision-midi/browser-error")
+        compose.onNodeWithTag("precision-midi/browser-error").assertIsDisplayed()
+        compose.runOnIdle {
+            assertEquals(com.huanhren.deltaharmonica.online.PrecisionMidiCatalog.deltaForcePage, requested)
+        }
+    }
+
     @Test fun favoritesStayInSyncBetweenAppAndOverlay() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val appPreferences = MusicCenterPreferences(context)

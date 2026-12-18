@@ -420,9 +420,26 @@ fun AppNavigation(model: AppViewModel, activity: Activity) {
                                         OnlineLibraryScreen(model, state.saved,
                                             onBack = { if (nav.currentDestination?.route == "online-library") nav.popBackStack() },
                                             onPlay = { if (nav.currentBackStackEntry?.id == onlineEntry.id) openPlayer("online", true) },
-                                            isCurrentEntry = entry?.id == onlineEntry.id)
+                                            isCurrentEntry = entry?.id == onlineEntry.id,
+                                            onOpenPrecisionMidi = {
+                                                if (nav.currentBackStackEntry?.id == onlineEntry.id) {
+                                                    nav.navigate(PRECISION_MIDI_ROUTE) { launchSingleTop = true }
+                                                }
+                                            })
                                     }
                                 }
+                            }
+                            composable(PRECISION_MIDI_ROUTE) { sourceEntry ->
+                                PrecisionMidiScreen(
+                                    onBack = {
+                                        if (nav.currentBackStackEntry?.id == sourceEntry.id) nav.popBackStack()
+                                    },
+                                    onImport = {
+                                        if (nav.currentBackStackEntry?.id == sourceEntry.id) {
+                                            nav.navigate("import") { launchSingleTop = true }
+                                        }
+                                    },
+                                )
                             }
                             composable("import") { importEntry ->
                                 BackHandler(enabled = !appearance.predictiveBack && entry?.id == importEntry.id) {

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="precision_midi_source">Precision MIDI · Website</string>
+    <string name="precision_midi_title">Precision MIDI</string>
+    <string name="precision_midi_browse_title">Delta Force catalog</string>
+    <string name="precision_midi_browse_detail">Find scores, view notation, or listen on the official site. Downloads require signing in and following the site’s rules.</string>
+    <string name="precision_midi_open_catalog">Open Delta Force catalog</string>
+    <string name="precision_midi_open_home">Open Precision MIDI homepage</string>
+    <string name="precision_midi_browser_unavailable">Could not open a browser. Visit precisionmidi.cloud in your browser.</string>
+    <string name="precision_midi_import_title">Import a score into your library</string>
+    <string name="precision_midi_import_detail">After downloading a .mid file, return here and choose it in the file picker. Use the existing compatibility check, preview, and player after importing.</string>
+    <string name="precision_midi_import_button">Import downloaded MIDI</string>
+</resources>
