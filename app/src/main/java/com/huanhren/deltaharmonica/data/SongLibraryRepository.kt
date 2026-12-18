@@ -70,6 +70,7 @@ class SongLibraryRepository(
     documents: DownloadDocuments? = null,
 ) {
     private val downloads = DownloadStorage(root, documents)
+    private val index = SongMetadataIndex(root)
     internal val defaultDownloadDirectory get() = root.absolutePath
 
     internal suspend fun downloadDirectory() = withContext(Dispatchers.IO) {
@@ -79,9 +80,9 @@ class SongLibraryRepository(
     internal suspend fun changeDownloadDirectory(target: String?, move: Boolean) = withContext(Dispatchers.IO) {
         val context = currentCoroutineContext()
         synchronized(lock) {
-            val items = if (move) scan().filter { it.online != null } else emptyList()
+            val items = if (move) indexed().filter { it.online != null } else emptyList()
             val retained = downloads.change(target, items, context)
-            if (move) publish()
+            if (move) mutableProblems.value = mutableProblems.value - items.map { it.id }.toSet()
             retained
         }
     }
@@ -134,10 +135,54 @@ class SongLibraryRepository(
             .sortedWith(compareByDescending<SongLibraryItem> { it.createdAt }.thenBy { it.id })
             .toList()
 
-    private fun publish() {
+    private fun indexed(): List<SongLibraryItem> {
+        if (index.current()) return mutableItems.value
+        val saved = index.read()
+        if (saved != null) {
+            mutableItems.value = saved
+            return saved
+        }
+        rebuildList(verify = false)
+        return mutableItems.value
+    }
+
+    /** Warm start reads one metadata log. Unfinished transactions still go through recovery. */
+    internal suspend fun openIndex() = withContext(Dispatchers.IO) {
+        val context = currentCoroutineContext()
+        synchronized(lock) {
+            if (!index.current()) {
+                val saved = index.read()
+                if (saved != null) mutableItems.value = saved else {
+                    root.mkdirs()
+                    recoverLocked(context, audit = false)
+                    context.ensureActive()
+                    rebuildList(verify = false)
+                }
+            }
+        }
+    }
+
+    private fun publishChange(id: String, item: SongLibraryItem?) {
+        val next = mutableItems.value.toMutableList()
+        val at = next.indexOfFirst { it.id == id }
+        if (item == null) {
+            if (at >= 0) next.removeAt(at)
+            mutableProblems.value = mutableProblems.value - id
+        } else if (at >= 0) next[at] = item else {
+            val insertion = next.binarySearch(item, SongMetadataIndex.order)
+            next.add(-insertion - 1, item)
+        }
+        mutableItems.value = next
+        if (recoveryIssues.isEmpty()) index.update(next, id, item)
+    }
+
+    private fun rebuildList(verify: Boolean) {
         val invalidRecords = mutableMapOf<String, String>()
         val items = scan(invalidRecords)
-        mutableProblems.value = recoveryIssues + invalidRecords + items.mapNotNull { item ->
+        val knownIds = items.mapTo(hashSetOf()) { it.id }
+        mutableProblems.value = recoveryIssues + invalidRecords + if (!verify) {
+            mutableProblems.value.filterKeys { it in knownIds }
+        } else items.mapNotNull { item ->
             val issue = try {
                 readVerifiedScript(item)
                 null
@@ -146,6 +191,7 @@ class SongLibraryRepository(
             issue?.let { item.id to (it.localizedMessage ?: "文件不可用") }
         }.toMap()
         mutableItems.value = items
+        if (invalidRecords.isEmpty() && recoveryIssues.isEmpty()) index.update(items) else index.invalidate()
     }
     private fun verifyPublished(dir: File, entry: ImportJournal) {
         val item = metadata(dir)
@@ -166,7 +212,7 @@ class SongLibraryRepository(
         context.ensureActive()
         check(operations.deleteTree(temp)) { "无法清理已验证的事务临时目录" }
     }
-    private fun recoverLocked(context: kotlin.coroutines.CoroutineContext) {
+    private fun recoverLocked(context: kotlin.coroutines.CoroutineContext, audit: Boolean = true) {
         val issues = mutableMapOf<String,String>()
         journals.ids().forEach { id ->
             try {
@@ -194,6 +240,7 @@ class SongLibraryRepository(
                         }
                     }
                     ImportJournalState.COMMITTED -> {
+                        if (!audit && !operations.exists(temp)) return@forEach
                         verifyPublished(final,entry)
                         context.ensureActive()
                         cleanVerifiedResidual(temp, final, context)
@@ -205,7 +252,7 @@ class SongLibraryRepository(
         }
         recoveryIssues = issues
     }
-    suspend fun recoverPendingTransactions() = withContext(Dispatchers.IO) { val context = currentCoroutineContext(); synchronized(lock) { root.mkdirs(); recoverLocked(context); context.ensureActive(); publish() } }
+    suspend fun recoverPendingTransactions() = withContext(Dispatchers.IO) { val context = currentCoroutineContext(); synchronized(lock) { root.mkdirs(); recoverLocked(context); context.ensureActive(); rebuildList(verify = true) } }
     suspend fun refresh() = recoverPendingTransactions()
     suspend fun cleanupExpiredCandidates(now: Long) = withContext(Dispatchers.IO) { synchronized(lock) {
         val entries = root.listFiles().orEmpty()
@@ -288,7 +335,7 @@ class SongLibraryRepository(
 
     internal suspend fun findOnline(remoteId: String): SongLibraryItem? = withContext(Dispatchers.IO) {
         require(OnlineSource.fromId(remoteId) != null) { "曲谱 ID 无效" }
-        synchronized(lock) { findOnline(scan(), remoteId) }
+        synchronized(lock) { findOnline(indexed(), remoteId) }
     }
 
     suspend fun add(name: String, source: SongSourceType, original: ByteArray, script: PerformanceScript, warnings: List<String>): SongLibraryItem =
@@ -322,7 +369,7 @@ class SongLibraryRepository(
             SongSourceType.ONLINE_DFHS -> Unit // The online import passes already decoded and validated bytes.
         }
         root.mkdirs()
-        val existing = scan()
+        val existing = indexed()
         if (online != null) {
             val sameId = findOnline(existing, online.remoteId)
             val previousRevision = sameId?.online?.revision(online.remoteId)
@@ -339,8 +386,7 @@ class SongLibraryRepository(
                     revisions = origin.revisions + (online.remoteId to online.updatedAt),
                 ))
                 validateOnlineOrigin(requireNotNull(revised.online))
-                replaceMetadata(songDir(revised.id), revised)
-                publish()
+                replaceListedMetadata(songDir(revised.id), revised)
                 return@synchronized revised
             }
         }
@@ -356,7 +402,8 @@ class SongLibraryRepository(
             if (source != SongSourceType.JSON) script.transpose else null, warnings, contentHash = originalHash, scriptHash = scriptHash,
             scriptVersion = script.schemaVersion, online = online)
         val temporary = File(root, ".pending-$id")
-        var journal = ImportJournal(UUID.randomUUID().toString(), id, ImportJournalState.PREPARING, temporary.name, id, now, now, originalHash, scriptHash)
+        var journal = ImportJournal(id, id, ImportJournalState.PREPARING, temporary.name, id, now, now, originalHash, scriptHash)
+        index.invalidate()
         journals.write(journal)
         context.ensureActive()
         check(operations.createDirectory(temporary)) { "无法创建临时目录" }
@@ -382,7 +429,7 @@ class SongLibraryRepository(
             }
             verifyPublished(songDir(id),journal)
             journal = journal.copy(state=ImportJournalState.COMMITTED,updatedAt=System.currentTimeMillis()); journals.write(journal)
-            publish()
+            publishChange(id, item)
             context.ensureActive()
             item
         } catch (failure: Throwable) {
@@ -415,11 +462,10 @@ class SongLibraryRepository(
     // A rename or favorite change preserves creation order and all artifact checks.
     // Keep known problems until a full refresh. A cold repository still needs its first scan.
     private fun replaceListedMetadata(dir: File, item: SongLibraryItem) {
+        val _ = indexed()
+        index.invalidate()
         replaceMetadata(dir, item)
-        val listed = mutableItems.value
-        val index = listed.indexOfFirst { it.id == item.id }
-        if (index < 0) publish()
-        else mutableItems.value = listed.toMutableList().apply { this[index] = item }
+        publishChange(item.id, item)
     }
 
     private fun replaceMetadata(dir: File, item: SongLibraryItem) {
@@ -434,9 +480,14 @@ class SongLibraryRepository(
     suspend fun delete(id: String): Boolean = withContext(Dispatchers.IO) { synchronized(lock) {
         val dir = songDir(id); if (!dir.exists()) false else {
             val item = metadata(dir)
-            val ownedJournals = journals.ids().filter { journals.read(it).songId == id }
+            val ownedJournals = if (File(root, ".transactions/$id.json").isFile) {
+                require(journals.read(id).songId == id)
+                listOf(id)
+            } else journals.ids().filter { journals.read(it).songId == id }
             val allowed = setOf("metadata.json", item.originalArtifact, item.playbackScriptArtifact)
             check(dir.listFiles()?.all { it.name in allowed && it.isFile && !Files.isSymbolicLink(it.toPath()) } == true) { "目录包含未知文件，已保留" }
+            val _ = indexed()
+            index.invalidate()
             try {
                 if (item.online != null) downloads.delete(item)
                 setOf(item.originalArtifact, item.playbackScriptArtifact).forEach { name ->
@@ -445,7 +496,9 @@ class SongLibraryRepository(
                 check(File(dir,"metadata.json").delete()) { "无法删除曲目记录" }
                 check(dir.delete()) { "曲目记录已删除，但目录清理失败" }
                 ownedJournals.forEach { journals.remove(it) }
-            } finally { publish() }
+            } finally {
+                if (!dir.exists()) publishChange(id, null) else rebuildList(verify = false)
+            }
             true
         }
     } }
@@ -454,7 +507,12 @@ class SongLibraryRepository(
         check(hash(bytes) == item.contentHash) { "原始文件校验失败" }; bytes
     } }
     suspend fun readScript(id: String): PerformanceScript = withContext(Dispatchers.IO) { synchronized(lock) {
-        readVerifiedScript(metadata(songDir(id)))
+        try {
+            readVerifiedScript(metadata(songDir(id))).also { mutableProblems.value = mutableProblems.value - id }
+        } catch (e: Exception) {
+            if (e !is CancellationException) mutableProblems.value = mutableProblems.value + (id to (e.message ?: "Unavailable"))
+            throw e
+        }
     } }
 
     private fun readVerifiedScript(item: SongLibraryItem): PerformanceScript {

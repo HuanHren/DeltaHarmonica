@@ -21,7 +21,7 @@ class ImportPipeline(
 ) {
     fun importDocument(read: suspend () -> Pair<String, ByteArray>): Boolean = imports.start {
         update(ImportPhase.READING, "正在读取文件…")
-        songs.refresh()
+        songs.openIndex()
         val readStarted = System.nanoTime()
         val (fileName, bytes) = read()
         recordTiming("document_read", readStarted)

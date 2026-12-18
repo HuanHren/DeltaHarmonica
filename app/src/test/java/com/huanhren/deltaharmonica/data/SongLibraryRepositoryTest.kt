@@ -22,6 +22,61 @@ import com.huanhren.deltaharmonica.model.ReferenceDisplay
 
 class SongLibraryRepositoryTest {
     @get:Rule val temporary = TemporaryFolder()
+
+    @Test fun incrementalIndexRepairsDamageAndReplaysDeletion() = runBlocking {
+        val root = temporary.newFolder()
+        val songs = SongLibraryRepository(root)
+        val saved = songs.add("one", SongSourceType.JSON, ScriptCodec.encode(script()).toByteArray(), script(), emptyList())
+        songs.rename(saved.id, "changed")
+        songs.toggleLocalFavorite(saved.id)
+        root.resolve(".songs-v1").appendBytes(byteArrayOf(0x12))
+        val repaired = SongLibraryRepository(root)
+        repaired.openIndex()
+        assertTrue(repaired.items.value.single().favorite)
+        assertEquals("changed", repaired.items.value.single().displayName)
+        assertTrue(repaired.delete(saved.id))
+        val last = SongLibraryRepository(root)
+        last.openIndex()
+        assertTrue(last.items.value.isEmpty())
+    }
+
+    @Test fun metadataBenchmark1000And10000() = runBlocking {
+        for (count in listOf(1_000, 10_000)) {
+            val dir = temporary.newFolder()
+            val saved = SongLibraryRepository(dir).add("one", SongSourceType.JSON,
+                ScriptCodec.encode(script()).toByteArray(), script(), emptyList())
+            val items = List(count) { i ->
+                if (i == 0) saved else saved.copy(id = java.util.UUID(0L, i.toLong()).toString(),
+                    displayName = "Track $i", createdAt = saved.createdAt - i)
+            }
+            // Other rows only need real serialized metadata. The selected row has a real playable file.
+            SongMetadataIndex(dir).update(items)
+            val reads = mutableListOf<java.io.File>()
+            val ops = object : ImportFileOperations by RealImportFileOperations {
+                override fun readFile(file: java.io.File): ByteArray {
+                    reads += file
+                    return RealImportFileOperations.readFile(file)
+                }
+            }
+            val times = List(5) { run ->
+                reads.clear()
+                val repo = SongLibraryRepository(dir, ops)
+                val load = kotlin.system.measureNanoTime { repo.openIndex() }
+                assertEquals(count, repo.items.value.size)
+                assertTrue(reads.isEmpty())
+                val rename = kotlin.system.measureNanoTime { repo.rename(saved.id, "renamed $run") }
+                val favorite = kotlin.system.measureNanoTime { repo.toggleLocalFavorite(saved.id) }
+                assertEquals(4, reads.size)
+                assertTrue(reads.all { it.parentFile?.name == saved.id && it.name.contains("metadata") })
+                reads.clear()
+                val open = kotlin.system.measureNanoTime { assertEquals(script(), repo.readScript(saved.id)) }
+                assertEquals(1, reads.count { it.name == "original" })
+                listOf(load, rename, favorite, open)
+            }
+            val medians = (0..3).map { column -> times.map { it[column] }.sorted()[2] / 1000 }
+            println("SONG_INDEX count=$count median_us [openIndex,rename,favorite,openSong]=$medians")
+        }
+    }
     private fun script() = PerformanceScript(1, "profile", "fingerprint", "song.mid", 0,
         MonophonyPolicy.HIGHEST_NOTE, false,
         listOf(ScriptEvent(0, 120, 60, "NOTE_1", Region.NATURAL, false)))

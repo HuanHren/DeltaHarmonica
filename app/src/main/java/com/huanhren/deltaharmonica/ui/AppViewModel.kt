@@ -122,7 +122,7 @@ class AppViewModel(
             mutableLibraryError.value = null
             try {
                 songs.cleanupExpiredCandidates(System.currentTimeMillis())
-                songs.refresh()
+                songs.openIndex()
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) { mutableLibraryError.value = e.asAppError() }
             finally { mutableLibraryLoading.value = false }
