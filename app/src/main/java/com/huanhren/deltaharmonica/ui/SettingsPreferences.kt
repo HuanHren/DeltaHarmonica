@@ -133,7 +133,7 @@ internal fun CalibrationPreferences(
 ) {
     val idle = settingsPlaybackIdle()
     PreferenceGroup {
-        ArrowPreference(stringResource(R.string.calibrate), summary = state.loadError ?: settingsCalibrationStatus(state),
+        ArrowPreference(stringResource(R.string.calibrate), summary = state.loadError?.let { messageText(it) } ?: settingsCalibrationStatus(state),
             modifier = Modifier.settingsAnchor(SettingsEntry.CALIBRATION),
             enabled = idle && !state.loading && !state.saving && state.loadError == null, onClick = onCalibrate)
         if (state.loadError != null) ArrowPreference(stringResource(R.string.retry_read), onClick = model::load)
@@ -182,8 +182,8 @@ internal fun SystemPreferences(
             })
         }
         if (accessibilityError) SupportingText(stringResource(R.string.accessibility_settings_error), Modifier.padding(horizontal = Spacing.card), error = true)
-        if (state.accessibilityGrantMessage.isNotEmpty()) SupportingText(
-            musicDiagnostic(state.accessibilityGrantMessage), Modifier.padding(horizontal = Spacing.card),
+        if (state.accessibilityGrantMessage != null) SupportingText(
+            messageText(state.accessibilityGrantMessage), Modifier.padding(horizontal = Spacing.card),
         )
         PreferenceRule(Modifier.padding(horizontal = Spacing.card))
         OverlayPermissionStatus(model.rootUiAllowed, overlayGranted, onOverlayPermission)
@@ -615,10 +615,7 @@ internal fun backendLabel(name: String): String =
 
 @Composable
 internal fun backendSummary(name: String, status: BackendStatus): String {
-    val locales = androidx.compose.ui.platform.LocalConfiguration.current.locales
-    if (locales[0]?.language == "zh") return status.message
-    val translated = musicBackendStatus(status.message)
-    if (translated.isNotBlank() && translated != status.message) return translated
+    if (status.code != null) return musicBackendStatus(status)
     return stringResource(when {
         status.available && name == "Root" -> R.string.engine_root_enabled
         status.available && name == "Accessibility" -> R.string.engine_accessibility_ready

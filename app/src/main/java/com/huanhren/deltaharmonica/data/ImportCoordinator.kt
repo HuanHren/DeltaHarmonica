@@ -1,5 +1,7 @@
 package com.huanhren.deltaharmonica.data
 
+import com.huanhren.deltaharmonica.message.*
+
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -12,9 +14,11 @@ import java.util.UUID
 import kotlin.coroutines.coroutineContext
 
 enum class ImportPhase { IDLE, READING, PREFLIGHT, PARSING, CONVERTING, VALIDATING, SAVING, COMMITTED, READY, CANCELLED, FAILED }
+enum class ImportDetail { DEFAULT, JSON, DFHS, CONVERTED, RECOVERED, RECOVERY_PENDING }
 data class ImportUiState(val taskId: String? = null, val phase: ImportPhase = ImportPhase.IDLE,
     val message: String = "", val songId: String? = null, val committed: Boolean = false,
-    val active: Boolean = false, val rejection: String? = null)
+    val active: Boolean = false, val rejection: String? = null,
+    val detail: ImportDetail = ImportDetail.DEFAULT, val error: AppError? = null)
 
 /** A single task survives observers; owner cancellation cancels its work. */
 class ImportCoordinator(private val scope: CoroutineScope) {
@@ -24,11 +28,11 @@ class ImportCoordinator(private val scope: CoroutineScope) {
     val state = mutableState.asStateFlow()
 
     inner class Task internal constructor(private val id: String) {
-        suspend fun update(phase: ImportPhase, message: String, songId: String? = null, committed: Boolean = false) {
+        suspend fun update(phase: ImportPhase, message: String, songId: String? = null, committed: Boolean = false, detail: ImportDetail = ImportDetail.DEFAULT) {
             coroutineContext.ensureActive()
             synchronized(lock) {
                 if (mutableState.value.taskId == id && mutableState.value.active && job?.isActive == true)
-                    mutableState.value = ImportUiState(id, phase, message, songId, committed, true)
+                    mutableState.value = ImportUiState(id, phase, message, songId, committed, true, detail = detail)
             }
         }
         suspend fun checkActive() = coroutineContext.ensureActive()
@@ -47,10 +51,10 @@ class ImportCoordinator(private val scope: CoroutineScope) {
                 coroutineContext.ensureActive()
                 synchronized(lock) { if (mutableState.value.taskId == id) mutableState.value = mutableState.value.copy(active = false) }
             } catch (e: CancellationException) {
-                synchronized(lock) { if (mutableState.value.taskId == id) mutableState.value = mutableState.value.copy(phase = ImportPhase.CANCELLED, message = if (mutableState.value.committed) "导入已保存，后续操作已取消" else "导入已取消；如文件已发布，将在下次刷新时恢复", active = false) }
+                synchronized(lock) { if (mutableState.value.taskId == id) mutableState.value = mutableState.value.copy(phase = ImportPhase.CANCELLED, detail = ImportDetail.RECOVERY_PENDING, message = if (mutableState.value.committed) "导入已保存，后续操作已取消" else "导入已取消；如文件已发布，将在下次刷新时恢复", active = false) }
                 throw e
             } catch (e: Exception) {
-                synchronized(lock) { if (mutableState.value.taskId == id) mutableState.value = mutableState.value.copy(phase = ImportPhase.FAILED, message = (if (mutableState.value.committed) "曲目已保存，加载失败：" else "导入失败：") + (e.localizedMessage ?: "未知错误"), active = false) }
+                synchronized(lock) { if (mutableState.value.taskId == id) mutableState.value = mutableState.value.copy(phase = ImportPhase.FAILED, error = e.asAppError(), message = (if (mutableState.value.committed) "曲目已保存，加载失败：" else "导入失败：") + (e.localizedMessage ?: "未知错误"), active = false) }
             } finally {
                 synchronized(lock) { if (mutableState.value.taskId == id) job = null }
             }

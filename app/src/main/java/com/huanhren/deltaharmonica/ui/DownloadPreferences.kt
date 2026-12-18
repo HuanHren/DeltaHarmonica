@@ -101,7 +101,7 @@ internal fun DownloadPreferences(songs: SongLibraryRepository) {
                         val kept = songs.changeDownloadDirectory(destination, move && count > 0)
                         current = destination
                         val message = if (kept == 0) resources.getString(R.string.download_done)
-                            else resources.getString(R.string.download_kept, kept)
+                            else resources.getQuantityString(R.plurals.download_kept, kept, kept)
                         Toast.makeText(context, message, Toast.LENGTH_LONG).show()
                     } catch (e: CancellationException) {
                         throw e

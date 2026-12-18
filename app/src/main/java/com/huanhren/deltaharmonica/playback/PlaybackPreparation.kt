@@ -1,5 +1,7 @@
 package com.huanhren.deltaharmonica.playback
 
+import com.huanhren.deltaharmonica.message.*
+
 import com.huanhren.deltaharmonica.midi.PerformanceScript
 import com.huanhren.deltaharmonica.model.Region
 import com.huanhren.deltaharmonica.model.InstrumentRuntimeState
@@ -13,7 +15,7 @@ data class PreparedPlayback(val script: PerformanceScript, val plan: PlaybackPla
 /** Only held in process memory; a process restart requires a new Dry-run. */
 enum class PlaybackStatus { READY, CHECKING, CONFIRMING, WAITING_FOR_GAME, PLAYING, PAUSING, PAUSED, STOPPING, COMPLETED, FAILED }
 data class PlaybackProgress(val total: Int = 0, val completed: Int = 0, val current: String? = null, val state: String = "等待播放", val phase: PlaybackStatus = PlaybackStatus.READY,
-    val elapsedMs: Long = 0L, val durationMs: Long = 0L, val stopped: Boolean = false) {
+    val elapsedMs: Long = 0L, val durationMs: Long = 0L, val stopped: Boolean = false, val error: AppError? = null) {
     companion object {
         fun waitingForGame(plan: PlaybackPlan): PlaybackProgress {
             require(plan.events.isNotEmpty() && plan.fatalErrors.isEmpty())

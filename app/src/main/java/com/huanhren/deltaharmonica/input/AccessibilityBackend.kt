@@ -1,5 +1,7 @@
 package com.huanhren.deltaharmonica.input
 
+import com.huanhren.deltaharmonica.message.*
+
 import android.content.ComponentName
 import android.content.Context
 import android.provider.Settings
@@ -23,9 +25,9 @@ class AccessibilityBackend(context: Context) : InputBackend {
     override fun status(): BackendStatus {
         val enabled = containsAccessibilityService(configuredServices(), componentName)
         return when {
-            !enabled -> BackendStatus(BackendAvailability.NOT_ENABLED, "未启用 · 请在系统无障碍设置中开启")
-            !AccessibilityConnection.connected.value -> BackendStatus(BackendAvailability.NOT_CONNECTED, "已启用，等待系统连接服务")
-            else -> BackendStatus(BackendAvailability.AVAILABLE, "可用 · 无障碍服务已连接")
+            !enabled -> BackendStatus(BackendAvailability.NOT_ENABLED, "未启用 · 请在系统无障碍设置中开启", MessageCode.MUSIC_BACKEND_ACCESSIBILITY_OFF)
+            !AccessibilityConnection.connected.value -> BackendStatus(BackendAvailability.NOT_CONNECTED, "已启用，等待系统连接服务", MessageCode.MUSIC_BACKEND_ACCESSIBILITY_WAIT)
+            else -> BackendStatus(BackendAvailability.AVAILABLE, "可用 · 无障碍服务已连接", MessageCode.MUSIC_BACKEND_ACCESSIBILITY_READY)
         }
     }
 

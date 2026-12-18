@@ -494,7 +494,7 @@ fun PlayerScreen(
                 stringResource(
                     R.string.music_backend_status,
                     backendLabel(state.selectedBackend),
-                    musicBackendStatus(state.selectedBackendStatus?.message),
+                    musicBackendStatus(state.selectedBackendStatus),
                 ),
             )
             SupportingText(stringResource(R.string.player_runtime, musicRegion(runtime.pitchRegion), musicSemitone(runtime.semitoneEnabled)))
@@ -595,7 +595,8 @@ fun PlayerScreen(
                     SupportingText(stringResource(R.string.player_skip_semitone_count, plan.adjustedSemitoneNotes))
                 }
                 if (plan.warnings.isNotEmpty()) LazyColumn(Modifier.heightIn(max = 120.dp)) {
-                    items(plan.warnings) { SupportingText(musicDiagnostic(it), error = true) }
+                    if (plan.notices.isNotEmpty()) items(plan.notices) { SupportingText(messageText(it), error = true) }
+                    else items(plan.warnings) { SupportingText(it, error = true) }
                 }
                 Row(
                     Modifier.fillMaxWidth()
@@ -674,8 +675,8 @@ private fun EmptyPlayerDeck(
                     Text(stringResource(R.string.online_library_title))
                 }
             }
-            if (workspace.message.isNotBlank()) {
-                SupportingText(musicDiagnostic(workspace.message), error = true)
+            workspace.message?.let { problem ->
+                SupportingText(messageText(problem), error = true)
             }
         }
     }
@@ -765,7 +766,7 @@ private fun EmptyPlayerDeck(
                 )
             }
             SupportingText(
-                state.loadError ?: when {
+                state.loadError?.let { messageText(it) } ?: when {
                     state.loading -> stringResource(R.string.layout_loading)
                     layout == null -> stringResource(R.string.layout_missing)
                     else -> stringResource(R.string.layout_ready, layout.targets.size)
@@ -1067,7 +1068,7 @@ internal fun PlayerProgress(
         ) {
             SupportingText(stringResource(R.string.player_wait_for_touch_release))
         }
-        if (failed && progress.state != "演奏异常") SupportingText(musicDiagnostic(progress.state), error = true, maxLines = 3)
+        if (failed) progress.error?.let { SupportingText(messageText(it), error = true, maxLines = 3) }
     }
 }
 
@@ -1116,7 +1117,7 @@ private fun PlaybackDiagnostics(model: AppViewModel, progress: PlaybackProgress,
     }
     ProductCard {
         SectionTitle(stringResource(R.string.player_script_timing))
-        SupportingText(musicDiagnostic(progress.state), error = progress.phase == PlaybackStatus.FAILED)
+        SupportingText(progress.error?.let { messageText(it) } ?: progress.state, error = progress.phase == PlaybackStatus.FAILED)
         val provenance = report.script.provenance
         val unknown = stringResource(R.string.music_unknown)
         val count = provenance?.sourceNoteCount?.let { musicNumber(it) } ?: unknown
@@ -1125,28 +1126,22 @@ private fun PlaybackDiagnostics(model: AppViewModel, progress: PlaybackProgress,
         val compatibility = report.compatibility
         SupportingText(stringResource(compatibility.status.label()), error = compatibility.errors.isNotEmpty())
         if (compatibility.unmappedCount > 0) {
-            SupportingText(stringResource(R.string.score_unmapped, compatibility.unmappedCount), error = true)
+            SupportingText(androidx.compose.ui.res.pluralStringResource(R.plurals.score_unmapped, compatibility.unmappedCount, compatibility.unmappedCount), error = true)
         }
-        val fatal = workspace.dryRun?.fatalErrors.orEmpty()
+        val fatal = workspace.dryRun?.errors.orEmpty()
         val errors = compatibility.errors
         if (errors.isNotEmpty() || fatal.isNotEmpty()) {
             SectionTitle(stringResource(R.string.player_diagnostic_errors, errors.size + fatal.size))
         }
         DiagnosticRows(workspace.songId, errors.size + fatal.size) { i ->
-            val message = if (i < errors.size) errors[i] else fatal[i - errors.size]
+            val message = if (i < errors.size) errors[i] else messageText(fatal[i - errors.size])
             SupportingText(musicDiagnostic(message), error = true)
         }
-        val plannedWarnings = workspace.dryRun?.warnings.orEmpty()
-        val warnings by produceState(report.warnings, report.warnings, plannedWarnings) {
-            value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-                (report.warnings.asSequence() + plannedWarnings.asSequence()).distinct().toList()
-            }
-        }
-        if (warnings.isNotEmpty()) {
-            SectionTitle(stringResource(R.string.player_diagnostic_warnings, warnings.size))
-        }
-        DiagnosticRows(workspace.songId, warnings.size) { i ->
-            SupportingText(musicDiagnostic(warnings[i]))
+        val plannedWarnings = workspace.dryRun?.notices.orEmpty()
+        val totalWarnings = report.warnings.size + plannedWarnings.size
+        if (totalWarnings > 0) SectionTitle(stringResource(R.string.player_diagnostic_warnings, totalWarnings))
+        DiagnosticRows(workspace.songId, totalWarnings) { i ->
+            SupportingText(if (i < report.warnings.size) report.warnings[i] else messageText(plannedWarnings[i - report.warnings.size]))
         }
         workspace.dryRun?.let { plan ->
             SupportingText(stringResource(R.string.player_switch_counts, plan.regionSwitches, plan.semitoneSwitches, plan.extendedNotes))

@@ -18,5 +18,4 @@
     <string name="download_scope">仅处理在线下载的 .dfhs 原谱。播放脚本和曲库记录留在应用内，本地导入的文件保持原位。</string>
     <string name="download_busy">正在保存，请稍候…</string>
     <string name="download_done">下载目录已更新</string>
-    <string name="download_kept">目录已更新，有 %1$d 份旧文件未能清理，已保留。</string>
 </resources>

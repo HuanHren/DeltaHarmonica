@@ -1,5 +1,7 @@
 package com.huanhren.deltaharmonica.playback
 
+import com.huanhren.deltaharmonica.message.*
+
 import com.huanhren.deltaharmonica.midi.*
 import com.huanhren.deltaharmonica.model.*
 import com.huanhren.deltaharmonica.input.MAX_GESTURE_DURATION_MS
@@ -16,7 +18,9 @@ data class PlaybackPlan(val events: List<PlannedEvent>, val regionSwitches: Int,
     val minimumTouchMs: Long = 1, val extendedNotes: Int = 0, val combinedLeadMs: Long = 40, val gestureOverheadMs: Long = 30,
     val rootTiming: RootPlaybackTiming? = null, val shortenedNotes: Int = 0, val rootPreRollMs: Long = 0,
     val rootTimingConflicts: List<RootTimingConflict> = emptyList(), val skipSemitone: Boolean = false,
-    val adjustedSemitoneNotes: Int = 0) {
+    val adjustedSemitoneNotes: Int = 0,
+    val errors: List<AppError> = emptyList(),
+    val notices: List<AppMessage> = emptyList()) {
     // Evaluate while planning on the worker, not while arming the overlay on the main thread.
     internal val hasConcurrentControls = combined && events.any { it.regionSwitch && it.semitoneSwitch }
 
@@ -56,7 +60,7 @@ object PlaybackPlanner {
         val requested = build(combined)
         if (!requested.hasConcurrentControls || requested.fatalErrors.isNotEmpty()) return requested
         val separate = build(false)
-        return separate.copy(warnings =
+        return separate.copy(notices = listOf(Notice(MessageCode.PLAN_SPLIT)) + separate.notices, warnings =
             listOf("曲中需要同时切换音区和半音，已按分离手势重新计算本次演奏时间") + separate.warnings)
     }
 
@@ -83,39 +87,50 @@ object PlaybackPlanner {
         require(combinedLeadMs in 0..79)
         require(gestureOverheadMs in 0..500)
         require(rootTiming == null || !combined)
-        val warnings = mutableListOf<String>(); val errors = mutableListOf<String>()
+        val warnings = mutableListOf<String>()
+        val errors = mutableListOf<String>()
+        val notices = mutableListOf<AppMessage>()
+        val failures = mutableListOf<AppError>()
+        fun warn(log: String, code: MessageCode, vararg args: Any) {
+            warnings.add(log)
+            notices.add(Notice(code, args.toList()))
+        }
+        fun reject(log: String, code: MessageCode, vararg args: Any) {
+            errors.add(log)
+            failures.add(failure(code, *args))
+        }
         val profile = layout.profile
-        if (script.schemaVersion !in 1..2) errors.add("不支持的脚本版本")
-        if (profile == null || !ScriptConverter.matchesProfile(script,profile,layout)) errors.add("乐器配置或键位映射不匹配")
-        if (initialSemitone == null) errors.add("半音状态未知，请先确认游戏中的半音开关")
-        if (skipSemitone && initialSemitone == true) errors.add("请在游戏内关闭半音并重新同步")
-        if (layout.referenceDisplay == null) errors.add("布局没有已校准的参考屏幕")
-        if (script.schemaVersion == 1 || script.provenance == null) { warnings.add("旧脚本的转换历史未知，需重新转换"); errors.add("无法验证旧脚本是否存在未映射音符") }
+        if (script.schemaVersion !in 1..2) reject("不支持的脚本版本", MessageCode.PLAYER_ERROR_SCRIPT_VERSION)
+        if (profile == null || !ScriptConverter.matchesProfile(script,profile,layout)) reject("乐器配置或键位映射不匹配", MessageCode.PLAYER_ERROR_PROFILE)
+        if (initialSemitone == null) reject("半音状态未知，请先确认游戏中的半音开关", MessageCode.PLAYER_ERROR_SEMITONE)
+        if (skipSemitone && initialSemitone == true) reject("请在游戏内关闭半音并重新同步", MessageCode.PLAYER_ERROR_SKIP_SEMITONE_SYNC)
+        if (layout.referenceDisplay == null) reject("布局没有已校准的参考屏幕", MessageCode.PLAYER_ERROR_LAYOUT_REFERENCE)
+        if (script.schemaVersion == 1 || script.provenance == null) { warn("旧脚本的转换历史未知，需重新转换", MessageCode.PLAYER_ERROR_LEGACY_SCRIPT); reject("无法验证旧脚本是否存在未映射音符", MessageCode.PLAYER_ERROR_LEGACY_MAPPING) }
         script.provenance?.let { p ->
             warnings.addAll(p.warnings)
-            if (p.importStatus != "CLEAN") warnings.add("MIDI 导入状态：${p.importStatus}；请检查来源警告")
-            if (p.discardedMs > 0) warnings.add("单音化裁剪 ${p.discardedMs} ms")
-            if (p.unmappedCount > 0) errors.add("脚本有 ${p.unmappedCount} 个未映射音符，不能真实播放")
+            if (p.importStatus != "CLEAN") warn("MIDI 导入状态：${p.importStatus}；请检查来源警告", MessageCode.PLAN_STATUS, p.importStatus)
+            if (p.discardedMs > 0) warn("单音化裁剪 ${p.discardedMs} ms", MessageCode.IMPORT_WARNING_SHORTENED, p.discardedMs)
+            if (p.unmappedCount > 0) reject("脚本有 ${p.unmappedCount} 个未映射音符，不能真实播放", MessageCode.SCORE_UNMAPPED, p.unmappedCount)
         }
-        if (!script.mappingVerified) warnings.add("音高映射未经实机验证")
-        if (combined) warnings.add("组合触摸的游戏生效顺序尚需实机验证；请先试听并核对音高")
-        if (rootTiming != null) warnings.add("Root 连续触控使用待实测的 Android 时序，请先试听并核对音高与节奏")
+        if (!script.mappingVerified) warn("音高映射未经实机验证", MessageCode.PLAYER_ERROR_MAPPING_UNVERIFIED)
+        if (combined) warn("组合触摸的游戏生效顺序尚需实机验证；请先试听并核对音高", MessageCode.PLAYER_ERROR_COMBINED_UNVERIFIED)
+        if (rootTiming != null) warn("Root 连续触控使用待实测的 Android 时序，请先试听并核对音高与节奏", MessageCode.PLAN_ROOT)
         val validScript = runCatching { ScriptCodec.validate(script) }.isSuccess
-        if (!validScript) errors.add("脚本数据无效")
+        if (!validScript) reject("脚本数据无效", MessageCode.PLAYER_ERROR_SCRIPT_DATA)
         checkActive()
         // Reject extreme values before subtraction, scaling, or accumulating durations can overflow.
         // The bound reserves ample headroom for all 100,000 control and gesture durations.
         val timeLimit = Long.MAX_VALUE / 8
         val unsafeTime = validScript && (script.events.any { it.startTimeMs > timeLimit || it.durationMs > timeLimit } ||
             PlaybackSpeed.scale(script.events.last().startTimeMs, speedStep) > timeLimit)
-        if (unsafeTime) errors.add("脚本时间超出安全计算范围，请重新转换")
+        if (unsafeTime) reject("脚本时间超出安全计算范围，请重新转换", MessageCode.PLAN_TIME)
         if (unsafeTime || !validScript)
             return PlaybackPlan(emptyList(),0,0,0,warnings.distinct(),errors.distinct(),controlMs,settleMs,combined,minimumTouchMs,0,combinedLeadMs,gestureOverheadMs,rootTiming,
-                skipSemitone = skipSemitone)
+                skipSemitone = skipSemitone, errors = failures.distinct(), notices = notices.distinct())
         val targetById = layout.targets.associateBy { it.id }
         val noteKeys = PlaybackMapping.noteKeys(layout)
         val firstInvalid = script.events.indexOfFirst { !PlaybackMapping.isMapped(it, profile, noteKeys) }
-        if (firstInvalid >= 0) errors.add("脚本第 ${firstInvalid+1} 个事件的目标或音高映射无效")
+        if (firstInvalid >= 0) reject("脚本第 ${firstInvalid+1} 个事件的目标或音高映射无效", MessageCode.PLAN_EVENT, firstInvalid + 1)
         val original = script.events.subList(start, start + count)
         val naturalPitches = if (skipSemitone && profile != null) {
             profile.pitches.values.flatMap { pitches -> noteKeys.values.mapNotNull(pitches::getOrNull) }.toSet()
@@ -194,23 +209,23 @@ object PlaybackPlanner {
                     pitchRegion = choice.region, semitoneEnabled = choice.semitone)
             val target = targetById[e.noteKeyId]
             if ((skipSemitone && e.semitoneEnabled) || !PlaybackMapping.isMapped(e, profile, noteKeys))
-                errors.add("事件 ${sourceIndex+1} 的目标或音高映射无效")
+                reject("事件 ${sourceIndex+1} 的目标或音高映射无效", MessageCode.PLAN_EVENT, sourceIndex + 1)
             val changeRegion=currentRegion != e.pitchRegion; val changeSemi=currentSemi != e.semitoneEnabled
             val regionTarget = if (changeRegion) targetById["REGION_${e.pitchRegion.name}"] else null
             val semiTarget = if (changeSemi) targetById["SEMITONE_TOGGLE"] else null
             if (changeRegion) {
                 nr++
-                if (regionTarget?.type != TargetType.REGION) errors.add("音区目标缺失：${e.pitchRegion}")
+                if (regionTarget?.type != TargetType.REGION) reject("音区目标缺失：${e.pitchRegion}", MessageCode.PLAN_MISSING)
             }
             if (changeSemi) {
                 ns++
-                if (semiTarget?.type != TargetType.TOGGLE) errors.add("半音目标缺失")
+                if (semiTarget?.type != TargetType.TOGGLE) reject("半音目标缺失", MessageCode.PLAN_MISSING)
             }
             // Rechecking a serial fallback must retain the same calibration checks.
             if (target != null && (target.position == regionTarget?.position ||
                     target.position == semiTarget?.position ||
                     (regionTarget != null && regionTarget.position == semiTarget?.position))) {
-                errors.add("事件 ${sourceIndex+1} 的触摸目标重合，请重新校准")
+                reject("事件 ${sourceIndex+1} 的触摸目标重合，请重新校准", MessageCode.PLAN_COINCIDENT, sourceIndex + 1)
             }
             val requested = requestedStarts[index]
             val minHold = minimumHoldAt(index)
@@ -224,7 +239,7 @@ object PlaybackPlanner {
             }
             val duration=scaledDuration.coerceAtLeast(minHold)
             val maxDuration=MAX_GESTURE_DURATION_MS - if(combined && (changeRegion || changeSemi)) combinedLeadMs else 0
-            if (duration !in 1..maxDuration) errors.add("事件 ${sourceIndex+1} 时长 $duration ms 超出手势范围，最大 $maxDuration ms")
+            if (duration !in 1..maxDuration) reject("事件 ${sourceIndex+1} 时长 $duration ms 超出手势范围，最大 $maxDuration ms", MessageCode.PLAN_DURATION, sourceIndex + 1, duration, maxDuration)
             val before = when {
                 rootTiming != null -> (if (changeRegion) rootTiming.controlSlotMs else 0L) +
                     (if (changeSemi) rootTiming.controlSlotMs else 0L)
@@ -267,21 +282,21 @@ object PlaybackPlanner {
             currentRegion=e.pitchRegion; currentSemi=e.semitoneEnabled
             plans.add(PlannedEvent(sourceIndex,requested,begin,end,changeRegion,changeSemi,e,noteKeys[e.noteKeyId]))
         }
-        if (delayedCount > 0) warnings.add("时间预算不足：$delayedCount 个事件需延迟，最大预计延迟 $maxDelay ms；时间轴已拉伸")
+        if (delayedCount > 0) warn("时间预算不足：$delayedCount 个事件需延迟，最大预计延迟 $maxDelay ms；时间轴已拉伸", MessageCode.PLAN_DELAYED, delayedCount, maxDelay)
         if (rootTiming != null) {
             val originalEnd = requestedStarts.last() + requestedHolds.last()
             val stretch = (cursor - preRoll - originalEnd).coerceAtLeast(0L)
-            if (preRoll > 0) warnings.add("首音前预留 $preRoll ms 切换控制状态")
+            if (preRoll > 0) warn("首音前预留 $preRoll ms 切换控制状态", MessageCode.PLAN_PREROLL, preRoll)
             largestDeficit?.let { worst ->
-                warnings.add("Root 有 $blockedTransitions 处起音间隔不足，涉及同键 $blockedRepeats 处、控制切换 $blockedControlChanges 处。" +
-                    "第 ${worst.sourceIndex + 1} 个音符的起音间隔最紧，原谱仅给 ${worst.availableMs} ms，至少需要 ${worst.requiredMs} ms")
+                warn("Root 有 $blockedTransitions 处起音间隔不足，涉及同键 $blockedRepeats 处、控制切换 $blockedControlChanges 处。" +
+                    "第 ${worst.sourceIndex + 1} 个音符的起音间隔最紧，原谱仅给 ${worst.availableMs} ms，至少需要 ${worst.requiredMs} ms", MessageCode.PLAN_CONFLICTS, blockedTransitions, blockedRepeats, blockedControlChanges, worst.sourceIndex + 1, worst.availableMs, worst.requiredMs)
             }
-            if (stretch > 0L) warnings.add("Root 预计比所选速度的原谱延长 $stretch ms")
+            if (stretch > 0L) warn("Root 预计比所选速度的原谱延长 $stretch ms", MessageCode.PLAN_STRETCH, stretch)
             if (stretch > maxOf(2_000L, originalEnd * 2L)) {
-                errors.add("当前速度的触控量超出时序预算，请降低倍速或换用较稀疏的曲谱")
+                reject("当前速度的触控量超出时序预算，请降低倍速或换用较稀疏的曲谱", MessageCode.PLAN_BUDGET)
             }
         }
-        if (rootTiming == null && gestureOverheadMs > 0) warnings.add("每次手势额外预留 ${gestureOverheadMs} ms（估算，非设备实测）；休止时间可吸收，实际节奏可能变慢")
+        if (rootTiming == null && gestureOverheadMs > 0) warn("每次手势额外预留 ${gestureOverheadMs} ms（估算，非设备实测）；休止时间可吸收，实际节奏可能变慢", MessageCode.PLAN_OVERHEAD, gestureOverheadMs)
         if (extendedNotes > 0) {
             val holdConflicts = rootConflicts.asSequence().filter { it.constraint == RootTimingConflict.Constraint.NOTE_HOLD }
             val examples = holdConflicts.take(4).joinToString("、") { (it.sourceIndex + 1).toString() }
@@ -289,15 +304,15 @@ object PlaybackPlanner {
             val limits = holdConflicts.map { it.requiredMs }.toSortedSet().ifEmpty { sortedSetOf(baseMinimumHold) }
                 .joinToString("/")
             val floor = if (limits == "$baseMinimumHold") "最短触摸" else "最低按住时长"
-            warnings.add("$extendedNotes 个短音按$floor $limits ms 延长$indices；后续音符可能推迟")
+            warn("$extendedNotes 个短音按$floor $limits ms 延长$indices；后续音符可能推迟", MessageCode.PLAN_EXTENDED, extendedNotes, limits)
         }
-        if (shortenedNotes > 0) warnings.add("$shortenedNotes 个音符为后续控制或重触发缩短，共 $shortenedMs ms")
+        if (shortenedNotes > 0) warn("$shortenedNotes 个音符为后续控制或重触发缩短，共 $shortenedMs ms", MessageCode.PLAN_SHORTENED, shortenedNotes, shortenedMs)
         val unverifiedShort = plans.count { it.predictedEndMs - it.predictedStartMs < 150L }
-        if (unverifiedShort > 0) warnings.add("$unverifiedShort 个音符短于此前已验证的 150 ms，真实响应尚未验证")
+        if (unverifiedShort > 0) warn("$unverifiedShort 个音符短于此前已验证的 150 ms，真实响应尚未验证", MessageCode.PLAN_UNVERIFIED, unverifiedShort)
         return PlaybackPlan(plans, nr, ns, cursor, warnings.distinct(), errors.distinct(),
             rootTiming?.controlHoldMs ?: controlMs, rootTiming?.let { it.controlSlotMs - it.controlHoldMs } ?: settleMs,
             combined, baseMinimumHold, extendedNotes, combinedLeadMs, if (rootTiming == null) gestureOverheadMs else 0,
-            rootTiming, shortenedNotes, preRoll, rootConflicts, skipSemitone, adjusted)
+            rootTiming, shortenedNotes, preRoll, rootConflicts, skipSemitone, adjusted, failures.distinct(), notices.distinct())
     }
 
 }

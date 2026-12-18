@@ -4,7 +4,6 @@
     <string name="hydra_day">Daily</string>
     <string name="hydra_week">Weekly</string>
     <string name="hydra_points">%1$s points</string>
-    <string name="hydra_loaded">%1$d loaded</string>
     <string name="hydra_more">Load next 50</string>
     <string name="hydra_search_chart">Search this chart</string>
     <string name="hydra_empty">No scores on this chart yet</string>

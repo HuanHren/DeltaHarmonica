@@ -1,5 +1,7 @@
 package com.huanhren.deltaharmonica.ui
 
+import com.huanhren.deltaharmonica.message.*
+
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -63,7 +65,7 @@ class MidiWorkspace {
     var policy by mutableStateOf(MonophonyPolicy.HIGHEST_NOTE)
     var transpose by mutableStateOf(0)
     var report by mutableStateOf<ConversionReport?>(null)
-    var message by mutableStateOf("")
+    var message by mutableStateOf<AppError?>(null)
     var dryRun by mutableStateOf<PlaybackPlan?>(null)
     var speed by mutableStateOf(1.0)
     var minimumTouchMs by mutableStateOf(1L)

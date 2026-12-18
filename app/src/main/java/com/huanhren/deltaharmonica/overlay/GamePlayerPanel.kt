@@ -1,5 +1,7 @@
 package com.huanhren.deltaharmonica.overlay
 
+import com.huanhren.deltaharmonica.ui.messageText
+
 import android.content.res.ColorStateList
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
@@ -600,7 +602,7 @@ internal class GamePlayerPanel(
                 open(Page.PLAYER)
                 if (play) beginFromLoadedTrack()
             } else {
-                localError = error
+                localError = view.resources.messageText(error)
                 render()
             }
         }

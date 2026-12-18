@@ -1,5 +1,7 @@
 package com.huanhren.deltaharmonica.ui
 
+import com.huanhren.deltaharmonica.message.*
+
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.LocalIndication
@@ -96,7 +98,7 @@ internal fun LibraryScreen(
     var deleteId by rememberSaveable { mutableStateOf<String?>(null) }
     val renameText = rememberTextFieldState()
     val name = renameText.text.toString()
-    var error by rememberSaveable { mutableStateOf<String?>(null) }
+    var error by remember { mutableStateOf<AppError?>(null) }
     var notice by rememberSaveable { mutableIntStateOf(0) }
     val sortHistory = if (sort == SongSort.RECENT) recent else emptyMap()
     fun isFavorite(item: SongLibraryItem) = model.isSongFavorite(item, onlineFavorites)
@@ -252,7 +254,7 @@ internal fun LibraryScreen(
             }
             error?.let {
                 item(key = "action-error") {
-                    StatusCard(stringResource(R.string.library_operation_failed), musicDiagnostic(it), error = true)
+                    StatusCard(stringResource(R.string.library_operation_failed), messageText(it), error = true)
                 }
             }
             if (notice != 0) item(key = "notice") {

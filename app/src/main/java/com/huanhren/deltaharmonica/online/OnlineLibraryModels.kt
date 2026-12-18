@@ -1,5 +1,7 @@
 package com.huanhren.deltaharmonica.online
 
+import com.huanhren.deltaharmonica.message.*
+
 import kotlinx.serialization.Serializable
 
 @Serializable
@@ -84,6 +86,17 @@ class OnlineLibraryException(
     val kind: Kind,
     message: String,
     cause: Throwable? = null,
-) : Exception(message, cause) {
+) : Exception(message, cause), HasAppError {
+    override val error: AppError get() = failure(when (kind) {
+        Kind.INVALID_ID -> MessageCode.ONLINE_ERROR_INVALID_ID
+        Kind.NOT_FOUND -> MessageCode.ONLINE_ERROR_GONE
+        Kind.REFUSED -> MessageCode.ONLINE_ERROR_REFUSED
+        Kind.UNAUTHORIZED -> MessageCode.ONLINE_ERROR_UNAUTHORIZED
+        Kind.RATE_LIMITED -> MessageCode.ONLINE_ERROR_RATE_LIMIT
+        Kind.SERVER -> MessageCode.ONLINE_ERROR_SERVER
+        Kind.NETWORK -> MessageCode.ONLINE_ERROR_NETWORK
+        Kind.TIMEOUT -> MessageCode.ONLINE_ERROR_TIMEOUT
+        Kind.PROTOCOL -> MessageCode.ONLINE_ERROR_PROTOCOL
+    })
     enum class Kind { INVALID_ID, NOT_FOUND, REFUSED, UNAUTHORIZED, RATE_LIMITED, SERVER, NETWORK, TIMEOUT, PROTOCOL }
 }

@@ -106,12 +106,12 @@ fun HomeScreen(
             }
         }
         error?.let {
-            StatusCard(stringResource(R.string.studio_error_library), it, error = true) {
+            StatusCard(stringResource(R.string.studio_error_library), messageText(it), error = true) {
                 PrimaryButton(stringResource(R.string.retry), model::refreshLibrary)
             }
         }
-        if (workspace.message.isNotBlank()) {
-            StatusCard(stringResource(R.string.nav_player), musicDiagnostic(workspace.message))
+        workspace.message?.let { problem ->
+            StatusCard(stringResource(R.string.nav_player), messageText(problem))
         }
 
         Column(
@@ -372,7 +372,7 @@ private fun HomeReadinessSection(
         HomeAction(
             ProductIcon.Calibration,
             stringResource(if (state.loadError == null) R.string.calibration_manage else R.string.retry_read),
-            state.loadError ?: settingsCalibrationStatus(state),
+            state.loadError?.let { messageText(it) } ?: settingsCalibrationStatus(state),
             enabled = !state.loading && !state.saving,
             onClick = if (state.loadError == null) onCalibrate else onRetryLoad,
         )

@@ -1,5 +1,8 @@
 package com.huanhren.deltaharmonica.ui
 
+import com.huanhren.deltaharmonica.message.*
+import com.huanhren.deltaharmonica.message.MessageCode.*
+
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -47,7 +50,9 @@ internal enum class OnlineSongStage { DOWNLOADING, CONVERTING, SAVING, ACTIVATIN
 
 internal data class OnlineConversionOptions(val policy: MonophonyPolicy, val transpose: Int)
 
-internal class OnlineSongException(message: String, cause: Exception? = null) : IllegalStateException(message, cause)
+internal class OnlineSongException(val code: MessageCode, cause: Exception? = null) : IllegalStateException(code.name, cause), HasAppError {
+    override val error = failure(code)
+}
 
 private const val SCORE_TIMING_TAG = "DeltaScore"
 
@@ -58,23 +63,24 @@ private fun logScoreTiming(operation: String, startedNs: Long) {
 
 data class AppUiState(
     val loading: Boolean = true,
-    val loadError: String? = null,
+    val loadError: AppError? = null,
     val draft: InstrumentLayout? = null,
     val saved: InstrumentLayout? = null,
     val selectedId: String? = null,
     val saving: Boolean = false,
     val draftChanged: Boolean = false,
     val draftConflict: Boolean = false,
-    val message: String = "",
+    val calibrationMessage: AppMessage? = null,
     val backends: List<Pair<String, BackendStatus>> = emptyList(),
     val selectedBackend: String = "Root",
     val preferredBackend: String = selectedBackend,
     val checkingRoot: Boolean = false,
     val enablingAccessibility: Boolean = false,
-    val accessibilityGrantMessage: String = "",
+    val accessibilityGrantMessage: AppMessage? = null,
     val testing: Boolean = false,
-    val testMessage: String = "尚未测试",
-    val hitMessage: String = "尚未收到测试触摸",
+    val testMessage: AppMessage = Notice(TOUCH_TEST_NOT_RUN),
+    val hitMessage: AppMessage = Notice(TOUCH_TEST_NO_TOUCH),
+    val hitTarget: String? = null,
     val canTestSelectedInput: Boolean = false,
 ) {
     val dirty: Boolean get() = draft != saved
@@ -104,7 +110,7 @@ class AppViewModel(
     }
     private val mutableLibraryLoading = MutableStateFlow(true)
     val libraryLoading = mutableLibraryLoading.asStateFlow()
-    private val mutableLibraryError = MutableStateFlow<String?>(null)
+    private val mutableLibraryError = MutableStateFlow<AppError?>(null)
     val libraryError = mutableLibraryError.asStateFlow()
     private val mutableLibraryBusy = MutableStateFlow(false)
     val libraryBusy = mutableLibraryBusy.asStateFlow()
@@ -118,14 +124,14 @@ class AppViewModel(
                 songs.cleanupExpiredCandidates(System.currentTimeMillis())
                 songs.refresh()
             } catch (e: CancellationException) { throw e }
-            catch (e: Exception) { mutableLibraryError.value = "曲库读取失败：${e.localizedMessage}" }
+            catch (e: Exception) { mutableLibraryError.value = e.asAppError() }
             finally { mutableLibraryLoading.value = false }
         }
     }
 
     private var libraryRefresh: Job? = null
 
-    fun activateSong(id: String, onFinished: (String?) -> Unit) = libraryAction(onFinished) {
+    fun activateSong(id: String, onFinished: (AppError?) -> Unit) = libraryAction(onFinished) {
         loadLibrarySong(songs, id, midiWorkspace, state.value.saved)
     }
 
@@ -169,7 +175,7 @@ class AppViewModel(
         if ((play && (!currentPlaybackControls().canStart || midiWorkspace.stateDialog || midiWorkspace.confirmPlayback)) ||
             imports.state.value.active ||
             !mutableLibraryBusy.compareAndSet(expect = false, update = true)) {
-            throw OnlineSongException("请先结束当前演奏或曲目操作")
+            throw OnlineSongException(OPERATION_BUSY)
         }
         try {
             val defaultOptions = OnlineConversionOptions(midiWorkspace.candidatePolicy, midiWorkspace.candidateTranspose)
@@ -182,12 +188,12 @@ class AppViewModel(
                 onStage(OnlineSongStage.DOWNLOADING)
                 val selected = score?.takeIf { !update && it.entry.id == entry.id }
                     ?: onlineLibrary.detail(entry, force = update, onProgress = onProgress)
-                if (update && selected.stale) throw OnlineSongException("暂时无法取得新版曲谱，请联网后重试")
+                if (update && selected.stale) throw OnlineSongException(SCORE_OUTDATED)
                 onStage(OnlineSongStage.CONVERTING)
                 val (original, report) = try {
                     convertOnlineScore(selected, OnlineConversionOptions(policy, userTranspose), conversionLayout)
                 } catch (e: IllegalArgumentException) {
-                    throw OnlineSongException(e.localizedMessage ?: "曲谱损坏或无法转换", e)
+                    throw OnlineSongException(SCORE_BROKEN, e)
                 }
                 val meta = selected.entry
                 val origin = OnlineSongOrigin(meta.id, meta.updatedAt, source = requireNotNull(OnlineSource.fromId(meta.id)).key,
@@ -200,7 +206,7 @@ class AppViewModel(
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    throw OnlineSongException("无法保存曲谱，请检查存储空间后重试", e)
+                    throw OnlineSongException(SCORE_SAVE_FAILED, e)
                 }
             }
             if (play) {
@@ -210,9 +216,9 @@ class AppViewModel(
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: IllegalArgumentException) {
-                    throw OnlineSongException("曲谱已保存。请检查乐器配置和校准，再打开曲目", e)
+                    throw OnlineSongException(SCORE_CHECK_LAYOUT, e)
                 } catch (e: Exception) {
-                    throw OnlineSongException("曲谱已保存，暂时无法打开，请从本地曲库重试", e)
+                    throw OnlineSongException(SCORE_SAVED_RETRY, e)
                 }
             }
             return item
@@ -221,12 +227,12 @@ class AppViewModel(
         }
     }
 
-    fun renameSong(id: String, name: String, onFinished: (String?) -> Unit) = libraryAction(onFinished) {
+    fun renameSong(id: String, name: String, onFinished: (AppError?) -> Unit) = libraryAction(onFinished) {
         val item = songs.rename(id, name)
         if (midiWorkspace.songId == id) midiWorkspace.name = item.displayName
     }
 
-    fun toggleLocalFavorite(id: String, onFinished: (String?) -> Unit) = libraryAction(onFinished) {
+    fun toggleLocalFavorite(id: String, onFinished: (AppError?) -> Unit) = libraryAction(onFinished) {
         songs.toggleLocalFavorite(id)
     }
 
@@ -236,27 +242,27 @@ class AppViewModel(
     fun toggleSongFavorite(
         item: SongLibraryItem,
         prefs: MusicCenterPreferences? = musicPreferences,
-        onFinished: (String?) -> Unit = {},
+        onFinished: (AppError?) -> Unit = {},
     ) {
         val origin = item.online
         if (origin == null) {
             toggleLocalFavorite(item.id, onFinished)
         } else if (prefs != null) {
             val changed = prefs.toggleFavorite(item.toOnlineFavoriteEntry(origin), origin.remoteIds)
-            onFinished(if (changed) null else "无法读取收藏，已保留原数据")
+            onFinished(if (changed) null else failure(LIBRARY_OPERATION_FAILED))
         } else {
-            onFinished("无法保存收藏状态")
+            onFinished(failure(LIBRARY_OPERATION_FAILED))
         }
     }
 
-    fun deleteSong(id: String, onFinished: (String?) -> Unit) = libraryAction(onFinished) {
+    fun deleteSong(id: String, onFinished: (AppError?) -> Unit) = libraryAction(onFinished) {
         removeLibrarySong(songs, id, midiWorkspace)
         preferences?.removeHistory(id)
     }
 
-    private fun libraryAction(onFinished: (String?) -> Unit, action: suspend () -> Unit) {
+    private fun libraryAction(onFinished: (AppError?) -> Unit, action: suspend () -> Unit) {
         if (mutableLibraryBusy.value || imports.state.value.active || !currentPlaybackControls().canStart) {
-            onFinished("请等待当前操作结束")
+            onFinished(failure(OPERATION_BUSY))
             return
         }
         mutableLibraryBusy.value = true
@@ -265,7 +271,7 @@ class AppViewModel(
                 action()
                 null
             } catch (e: CancellationException) { throw e }
-            catch (e: Exception) { e.localizedMessage ?: "曲目操作失败" }
+            catch (e: Exception) { e.asAppError() }
             finally { mutableLibraryBusy.value = false }
             onFinished(error)
         }
@@ -288,13 +294,13 @@ class AppViewModel(
         PlaybackPreparation.progress.value = checking
         return try {
             require(rootUiAllowed) { "隔离测试宿主不执行演奏" }
-            require(overlayAllowed) { "请先授权悬浮窗" }
+            if (!overlayAllowed) throw BusinessException(failure(PLAYER_ERROR_OVERLAY_PERMISSION))
             val backend = accessibilityBackend.status()
-            require(!rootBackend.releaseUncertain || rootBackend.preferred) { rootBackend.status().message }
-            require(rootBackend.preferred || backend.available) { backend.message }
+            if (rootBackend.releaseUncertain && !rootBackend.preferred) throw BusinessException(failure(PLAYER_ERROR_RELEASE))
+            if (!rootBackend.preferred && !backend.available) throw BusinessException(failure(backend.code ?: MUSIC_BACKEND_UNAVAILABLE))
             val runtime = PlaybackPreparation.runtimeState.value
-            require(runtime.syncStatus == SyncStatus.USER_CONFIRMED) { "请先同步游戏音区与半音" }
-            val calibratedLayout = requireNotNull(layout) { "请先保存校准布局" }
+            if (runtime.syncStatus != SyncStatus.USER_CONFIRMED) throw BusinessException(failure(PLAYER_ERROR_SYNC))
+            val calibratedLayout = layout ?: throw BusinessException(failure(PLAYER_LAYOUT_MISSING))
             val savedLayout = state.value.saved
             val speed = workspace.speed
             val skipSemitone = workspace.skipSemitone
@@ -319,9 +325,8 @@ class AppViewModel(
                 "曲谱、布局或游戏状态已变化，请重新预检"
             }
             workspace.dryRun = plan
-            require(plan.isPlayableSelection(count)) {
-                plan.fatalErrors.firstOrNull() ?: "选定范围没有完整的可播放事件"
-            }
+            if (!plan.isPlayableSelection(count)) throw BusinessException(
+                plan.errors.firstOrNull() ?: failure(PLAYER_ERROR_NO_EVENTS))
             checkedLayout = calibratedLayout
             checkedRuntime = runtime
             PlaybackPreparation.progress.value = PlaybackProgress(count, state = "等待确认演奏", phase = PlaybackStatus.CONFIRMING)
@@ -331,7 +336,7 @@ class AppViewModel(
             throw e
         } catch (e: Exception) {
             if (PlaybackPreparation.progress.value === checking)
-                PlaybackPreparation.progress.value = PlaybackProgress(count, state = "预检失败：${e.localizedMessage}", phase = PlaybackStatus.FAILED)
+                PlaybackPreparation.progress.value = PlaybackProgress(count, error = AppError.Context(PLAYER_ERROR_PREFLIGHT, e.asAppError()), phase = PlaybackStatus.FAILED)
             false
         }
     }
@@ -345,7 +350,7 @@ class AppViewModel(
         val runtime = PlaybackPreparation.runtimeState.value
         if (runtime != checkedRuntime || checkedLayout == null || state.value.testing || overlayTesting) {
             PlaybackPreparation.pending = null
-            PlaybackPreparation.progress.value = progress.copy(state = "游戏状态已变化，请重新预检", phase = PlaybackStatus.FAILED)
+            PlaybackPreparation.progress.value = progress.copy(error = failure(PLAYER_ERROR_ENVIRONMENT), phase = PlaybackStatus.FAILED)
             return
         }
         val region = runtime.pitchRegion ?: return
@@ -357,7 +362,7 @@ class AppViewModel(
         PlaybackPreparation.progress.value = PlaybackProgress.waitingForGame(plan)
         try { onArmed() } catch (e: Exception) {
             PlaybackPreparation.pending = null
-            PlaybackPreparation.progress.value = progress.copy(state = "无法启动悬浮窗：${e.localizedMessage}", phase = PlaybackStatus.FAILED)
+            PlaybackPreparation.progress.value = progress.copy(error = AppError.Context(PLAYER_ERROR_OVERLAY_START, e.asAppError()), phase = PlaybackStatus.FAILED)
         }
     }
 
@@ -386,7 +391,7 @@ class AppViewModel(
         changePlan { this.speed = speed }
     }
 
-    var octaveFailure by androidx.compose.runtime.mutableStateOf<String?>(null)
+    var octaveFailure by androidx.compose.runtime.mutableStateOf<AppError?>(null)
         private set
 
     fun setEquivalentOctave(enabled: Boolean) {
@@ -509,7 +514,7 @@ class AppViewModel(
     fun enableAccessibilityWithRoot() {
         if (!rootUiAllowed || state.value.enablingAccessibility || state.value.testing || overlayTesting || state.value.checkingRoot ||
             !currentPlaybackControls().canStart || !rootBackend.status().available) return
-        mutableState.update { it.copy(enablingAccessibility = true, accessibilityGrantMessage = "正在启用无障碍服务…") }
+        mutableState.update { it.copy(enablingAccessibility = true, accessibilityGrantMessage = Notice(GRANT_PENDING)) }
         viewModelScope.launch {
             try {
                 val existing = accessibilityBackend.configuredServices()
@@ -521,20 +526,20 @@ class AppViewModel(
                         repeat(20) {
                             refreshBackends()
                             if (accessibilityBackend.status().available) {
-                                mutableState.update { state -> state.copy(accessibilityGrantMessage = "无障碍服务已启用并连接") }
+                                mutableState.update { state -> state.copy(accessibilityGrantMessage = Notice(GRANT_CONNECTED)) }
                                 return@launch
                             }
                             delay(250)
                         }
-                        mutableState.update { it.copy(accessibilityGrantMessage = "设置已写入，但服务尚未连接；请刷新状态或检查系统设置") }
+                        mutableState.update { it.copy(accessibilityGrantMessage = Notice(GRANT_WAIT)) }
                     }
-                    is RootCommandResult.Failure -> mutableState.update { it.copy(accessibilityGrantMessage = "启用失败：${result.reason}") }
-                    RootCommandResult.TimedOut -> mutableState.update { it.copy(accessibilityGrantMessage = "启用超时，请刷新状态后重试") }
+                    is RootCommandResult.Failure -> mutableState.update { it.copy(accessibilityGrantMessage = Notice(GRANT_FAILED)) }
+                    RootCommandResult.TimedOut -> mutableState.update { it.copy(accessibilityGrantMessage = Notice(GRANT_TIMEOUT)) }
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                mutableState.update { it.copy(accessibilityGrantMessage = "启用失败：${e.localizedMessage}") }
+                mutableState.update { it.copy(accessibilityGrantMessage = Notice(GRANT_FAILED)) }
             } finally {
                 mutableState.update { it.copy(enablingAccessibility = false) }
                 refreshBackends()
@@ -562,7 +567,7 @@ class AppViewModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                mutableState.update { it.copy(loading = false, loadError = "读取失败，原数据未覆盖：${e.localizedMessage}") }
+                mutableState.update { it.copy(loading = false, loadError = AppError.Context(CALIBRATION_LOAD_ERROR, e.asAppError())) }
             }
         }
     }
@@ -570,7 +575,7 @@ class AppViewModel(
     fun beginCalibration() {
         if (state.value.saving) return
         val draft = state.value.saved ?: DefaultLayouts.create()
-        mutableState.update { it.copy(draft = draft, selectedId = draft.targets.first().id, message = "", draftChanged = false, draftConflict = false) }
+        mutableState.update { it.copy(draft = draft, selectedId = draft.targets.first().id, calibrationMessage = null, draftChanged = false, draftConflict = false) }
     }
 
     fun select(id: String) { mutableState.update { it.copy(selectedId = id) } }
@@ -580,7 +585,7 @@ class AppViewModel(
         mutableState.update { current ->
             current.copy(draft = current.draft?.let { layout ->
                 layout.copy(targets = layout.targets.map { if (it.id == id) it.copy(position = position) else it })
-            }, selectedId = id, message = "未保存", draftChanged = true)
+            }, selectedId = id, calibrationMessage = Notice(CALIBRATION_UNSAVED), draftChanged = true)
         }
     }
 
@@ -595,7 +600,7 @@ class AppViewModel(
         mutableState.update { current ->
             current.copy(draft = current.draft?.let {
                 it.copy(targets = DefaultLayouts.arrange(it.targets), orientation = orientation ?: it.orientation, referenceDisplay = if (orientation != null && orientation != it.orientation) null else it.referenceDisplay)
-            }, message = "已恢复默认草稿 · 尚未保存", draftChanged = true)
+            }, calibrationMessage = Notice(CALIBRATION_DEFAULT_DRAFT), draftChanged = true)
         }
     }
 
@@ -606,16 +611,16 @@ class AppViewModel(
         val draft = current.draft ?: return
         if (screenSize.orientation != draft.orientation) return
         val saved = draft.copy(updatedAt = maxOf(System.currentTimeMillis(), draft.createdAt), referenceDisplay = ReferenceDisplay(screenSize.width, screenSize.height))
-        mutableState.update { it.copy(saving = true, message = "正在保存…") }
+        mutableState.update { it.copy(saving = true, calibrationMessage = Notice(CALIBRATION_SAVING)) }
         viewModelScope.launch {
             try {
                 repository.saveDraft(saved, current.saved)
                 PlaybackPreparation.controlsConfirmed = false
-                mutableState.update { it.copy(saved = saved, draft = saved, saving = false, message = "已保存", draftChanged = false, draftConflict = false) }
+                mutableState.update { it.copy(saved = saved, draft = saved, saving = false, calibrationMessage = Notice(CALIBRATION_SAVED), draftChanged = false, draftConflict = false) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                mutableState.update { it.copy(saving = false, message = "保存失败：${e.localizedMessage}") }
+                mutableState.update { it.copy(saving = false, calibrationMessage = AppError.Context(CALIBRATION_SAVE_ERROR, e.asAppError())) }
             }
         }
     }
@@ -625,75 +630,75 @@ class AppViewModel(
         val layout = state.value.saved ?: return
         val target = layout.targets.find { it.id == targetId } ?: return
         if (rootBackend.releaseUncertain) {
-            mutableState.update { it.copy(testMessage = rootBackend.status().message) }
+            mutableState.update { it.copy(testMessage = failure(rootBackend.status().code ?: TOUCH_TEST_FAILED)) }
             return
         }
         val requested = allBackends.firstOrNull { it.name == state.value.selectedBackend } ?: return
         if (requested !== rootBackend && !requested.status().available) {
-            mutableState.update { it.copy(testMessage = requested.status().message) }
+            mutableState.update { it.copy(testMessage = failure(requested.status().code ?: TOUCH_TEST_FAILED)) }
             return
         }
         if (!before.supported || before.size.orientation != layout.orientation) {
-            mutableState.update { it.copy(testMessage = "请使用布局对应方向的全屏主显示屏") }
+            mutableState.update { it.copy(testMessage = Notice(TOUCH_TEST_ORIENTATION)) }
             return
         }
-        mutableState.update { it.copy(testing = true, hitMessage = "等待测试触摸…") }
+        mutableState.update { it.copy(testing = true, hitTarget = null, hitMessage = Notice(TOUCH_TEST_WAIT)) }
         testJob = viewModelScope.launch {
             try {
                 val inputBackend = if (requested === rootBackend && !rootBackend.checkAccessForUse().available) {
                     if (!accessibilityBackend.status().available) {
-                        mutableState.update { it.copy(testMessage = rootBackend.status().message) }
+                        mutableState.update { it.copy(testMessage = failure(rootBackend.status().code ?: TOUCH_TEST_FAILED)) }
                         return@launch
                     }
                     accessibilityBackend
                 } else requested
                 for (seconds in 3 downTo 1) {
-                    mutableState.update { it.copy(testMessage = "$seconds 秒后测试 ${target.label}；返回可取消") }
+                    mutableState.update { it.copy(testMessage = Notice(TOUCH_TEST_COUNTDOWN, listOf(seconds, target.label))) }
                     delay(1_000)
                 }
                 if (repository.load() != layout || rootBackend.releaseUncertain || overlayTesting ||
                     !currentPlaybackControls().canStart || state.value.selectedBackend != requested.name) {
-                    mutableState.update { it.copy(testMessage = "校准或输入状态已变化，测试已取消") }
+                    mutableState.update { it.copy(testMessage = failure(TOUCH_TEST_CHANGED)) }
                     return@launch
                 }
                 if (currentDisplay() != before) {
-                    mutableState.update { it.copy(testMessage = "屏幕配置变化，测试已取消") }
+                    mutableState.update { it.copy(testMessage = Notice(TOUCH_TEST_DISPLAY_CHANGED)) }
                     return@launch
                 }
                 val result = inputBackend.tap(Coordinates.toScreen(target.position, before.size))
                 refreshBackends()
                 mutableState.update { it.copy(testMessage = when (result) {
-                    TapResult.Completed -> if (inputBackend.name == "Root") "Root 触摸已派发 · 请核对下方实际命中"
-                        else "系统手势完成 · 请核对下方实际命中"
-                    TapResult.Cancelled -> "系统取消了手势"
-                    TapResult.Rejected -> "系统拒绝了手势"
-                    TapResult.TimedOut -> "等待系统回调超时"
-                    TapResult.Busy -> "已有手势正在执行"
-                    is TapResult.Unavailable -> result.reason
-                    is TapResult.InvalidPoint -> result.reason
+                    TapResult.Completed -> if (inputBackend.name == "Root") Notice(TOUCH_TEST_ROOT_DISPATCHED)
+                        else Notice(TOUCH_TEST_SYSTEM_DONE)
+                    TapResult.Cancelled -> Notice(TOUCH_TEST_SYSTEM_CANCELLED)
+                    TapResult.Rejected -> Notice(TOUCH_TEST_SYSTEM_REJECTED)
+                    TapResult.TimedOut -> Notice(TOUCH_TEST_SYSTEM_TIMEOUT)
+                    TapResult.Busy -> Notice(TOUCH_TEST_SYSTEM_BUSY)
+                    is TapResult.Unavailable -> failure(TOUCH_TEST_FAILED)
+                    is TapResult.InvalidPoint -> failure(TOUCH_TEST_FAILED)
                 }) }
                 // Leave the receiving canvas unobstructed through the UP event.
                 delay(350)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                mutableState.update { it.copy(testMessage = "测试失败：${e.localizedMessage}") }
+                mutableState.update { it.copy(testMessage = failure(TOUCH_TEST_FAILED)) }
             } finally {
                 mutableState.update { it.copy(testing = false) }
             }
         }
     }
 
-    fun recordHit(label: String?) {
+    fun recordHit(targetId: String?) {
         if (state.value.testing) mutableState.update {
-            it.copy(hitMessage = label?.let { "测试期间收到触摸：$it" } ?: "测试期间收到触摸，但未命中目标")
+            it.copy(hitTarget = targetId, hitMessage = Notice(TOUCH_TEST_MISSED))
         }
     }
 
     fun cancelTest() {
         if (state.value.testing) {
             testJob?.cancel()
-            mutableState.update { it.copy(testMessage = "测试已取消") }
+            mutableState.update { it.copy(testMessage = Notice(TOUCH_TEST_CANCELLED)) }
         }
         testJob = null
     }

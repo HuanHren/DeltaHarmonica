@@ -56,7 +56,7 @@ internal fun OctaveSwitch(model: AppViewModel, editable: Boolean) {
     SwitchPreference(model.midiWorkspace.equivalentOctave, model::setEquivalentOctave,
         stringResource(R.string.preview_octave), summary = stringResource(R.string.preview_octave_summary),
         enabled = editable && !busy && !importing.active, modifier = Modifier.testTag("preview/octave"))
-    model.octaveFailure?.let { SupportingText(musicDiagnostic(it), error = true) }
+    model.octaveFailure?.let { SupportingText(messageText(it), error = true) }
 }
 
 @Composable

@@ -92,7 +92,7 @@ fun CalibrationScreen(
             SupportingText(
                 calibrationStatus(state),
                 Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                error = state.draftConflict || state.loadError != null || state.message.startsWith("保存失败"),
+                error = state.draftConflict || state.loadError != null || state.calibrationMessage is com.huanhren.deltaharmonica.message.AppError,
             )
             if (markers.isNotEmpty()) {
                 FlowRow(
@@ -186,16 +186,11 @@ private fun CalibrationNudgeRow(
 @Composable
 private fun calibrationStatus(state: AppUiState): String {
     if (state.draftConflict) return stringResource(R.string.calibration_conflict)
-    state.loadError?.let { return stringResource(R.string.calibration_load_error, musicDiagnostic(it.substringAfter('：'))) }
+    state.loadError?.let { return messageText(it) }
     val label = when {
         state.saving -> R.string.calibration_saving
         state.loading -> R.string.calibration_loading
-        state.message == "未保存" -> R.string.calibration_unsaved
-        state.message == "已保存" -> R.string.calibration_saved
-        state.message == "已恢复默认草稿 · 尚未保存" -> R.string.calibration_default_draft
-        state.message.startsWith("保存失败：") ->
-            return stringResource(R.string.calibration_save_error, musicDiagnostic(state.message.substringAfter('：')))
-        state.message.isNotBlank() -> return musicDiagnostic(state.message)
+        state.calibrationMessage != null -> return messageText(state.calibrationMessage)
         state.dirty -> R.string.calibration_dirty
         state.saved == null -> R.string.calibration_no_layout
         else -> R.string.calibration_layout_saved

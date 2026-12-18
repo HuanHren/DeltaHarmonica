@@ -1,5 +1,7 @@
 package com.huanhren.deltaharmonica.ui
 
+import com.huanhren.deltaharmonica.message.*
+
 import android.app.Activity
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -54,7 +56,7 @@ fun TestScreen(state: AppUiState, activity: Activity,
                         val center = Coordinates.toLocal(it.position, geometry.origin, geometry.display.size)
                         hypot(local.x - center.x, local.y - center.y) <= radius
                     }
-                    onHit(hit?.label)
+                    onHit(hit?.id)
                 }
             }) {
                 markers.forEach { target ->
@@ -62,7 +64,9 @@ fun TestScreen(state: AppUiState, activity: Activity,
                 }
             }
         }
-        val testMessage = touchTestMessage(state.testMessage, selected)
+        val testMessage = if (state.testMessage.code == MessageCode.TOUCH_TEST_COUNTDOWN && selected != null)
+            messageText(Notice(MessageCode.TOUCH_TEST_COUNTDOWN, listOf(state.testMessage.arguments.first(), calibrationTargetLabel(selected))))
+        else messageText(state.testMessage)
         if (state.testing) {
             Text(testMessage, color = Color.White, style = StudioTheme.typography.labelLarge,
                 modifier = Modifier.safeDrawingPadding().padding(Spacing.card))
@@ -92,47 +96,15 @@ fun TestScreen(state: AppUiState, activity: Activity,
                 }
                 SectionTitle(stringResource(R.string.calibration_test_result))
                 SupportingText(testMessage)
-                Text(touchHitMessage(state.hitMessage, targets),
+                Text(state.hitTarget?.let { id -> targets.find { it.id == id } }?.let {
+                    stringResource(R.string.touch_test_detected, calibrationTargetLabel(it))
+                } ?: messageText(state.hitMessage),
                     modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                     style = StudioTheme.typography.titleMedium)
                 SupportingText(stringResource(R.string.music_backend_status, backendLabel(state.selectedBackend),
-                    musicBackendStatus(state.selectedBackendStatus?.message)))
+                    musicBackendStatus(state.selectedBackendStatus)))
                 SupportingText(stringResource(R.string.touch_test_help))
             }
         }
     }
-}
-
-@Composable
-private fun touchTestMessage(message: String, target: TouchTarget?): String {
-    val label = when (message) {
-        "尚未测试" -> R.string.touch_test_not_run
-        "请使用布局对应方向的全屏主显示屏" -> R.string.touch_test_orientation
-        "屏幕配置变化，测试已取消" -> R.string.touch_test_display_changed
-        "Root 触摸已派发 · 请核对下方实际命中" -> R.string.touch_test_root_dispatched
-        "系统手势完成 · 请核对下方实际命中" -> R.string.touch_test_system_done
-        "系统取消了手势" -> R.string.touch_test_system_cancelled
-        "系统拒绝了手势" -> R.string.touch_test_system_rejected
-        "等待系统回调超时" -> R.string.touch_test_system_timeout
-        "已有手势正在执行" -> R.string.touch_test_system_busy
-        "测试已取消" -> R.string.touch_test_cancelled
-        else -> null
-    }
-    if (label != null) return stringResource(label)
-    val countdown = message.substringBefore(" 秒后测试 ").toIntOrNull()
-    return if (countdown != null && target != null) stringResource(R.string.touch_test_countdown, countdown, calibrationTargetLabel(target))
-    else musicBackendStatus(message)
-}
-
-@Composable
-private fun touchHitMessage(message: String, targets: List<TouchTarget>): String = when {
-    message == "尚未收到测试触摸" -> stringResource(R.string.touch_test_no_touch)
-    message == "等待测试触摸…" -> stringResource(R.string.touch_test_wait)
-    message == "测试期间收到触摸，但未命中目标" -> stringResource(R.string.touch_test_missed)
-    message.startsWith("测试期间收到触摸：") -> {
-        val original = message.substringAfter('：')
-        val label = targets.find { it.label == original }?.let { calibrationTargetLabel(it) } ?: original
-        stringResource(R.string.touch_test_detected, label)
-    }
-    else -> musicDiagnostic(message)
 }

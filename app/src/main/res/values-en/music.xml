@@ -191,7 +191,6 @@
     <string name="touch_test_not_run">No test run yet</string>
     <string name="touch_test_no_touch">No test touch received yet</string>
     <string name="touch_test_wait">Waiting for test touch…</string>
-    <string name="touch_test_countdown">Testing %2$s in %1$d seconds. Go back to cancel</string>
     <string name="touch_test_display_changed">Display configuration changed. Test canceled</string>
     <string name="touch_test_root_dispatched">Root touch dispatched. Check which target was hit below</string>
     <string name="touch_test_system_done">System gesture completed. Check which target was hit below</string>

@@ -1,0 +1,71 @@
+<resources>
+    <string name="grant_pending">Enabling the accessibility service…</string>
+    <string name="grant_connected">Accessibility service connected</string>
+    <string name="grant_wait">Settings saved. The service has not connected yet. Refresh or check system settings.</string>
+    <string name="grant_failed">Could not enable the accessibility service. Check permissions.</string>
+    <string name="grant_timeout">Timed out. Refresh the status and try again.</string>
+    <string name="touch_test_changed">Test cancelled because calibration or input changed.</string>
+    <string name="touch_test_failed">Test failed. Check the input status.</string>
+    <string name="operation_busy">Finish playback or the current library operation first.</string>
+    <string name="score_outdated">The latest score is unavailable. Check your connection and retry.</string>
+    <string name="score_broken">The score is damaged or could not be converted.</string>
+    <string name="score_save_failed">Could not save the score. Check free space and try again.</string>
+    <string name="score_check_layout">Score saved. Check the instrument and calibration before opening it.</string>
+    <string name="score_saved_retry">Score saved. Try opening it from the local library.</string>
+    <string name="root_recovering">Recovering Root input…</string>
+    <string name="root_not_available">Root is unavailable on this device.</string>
+    <string name="root_previous">Previously authorized. Access will be checked before use.</string>
+    <string name="root_manager_unavailable">The Root manager or su is unavailable.</string>
+    <string name="root_check_failed">Root verification failed. Check permissions again.</string>
+    <string name="io_problem">Could not read or write the file. Check permissions and free space.</string>
+    <string name="invalid_data">The file is damaged or its format is unsupported.</string>
+    <string name="unexpected_error">The operation failed. Try again.</string>
+    <string name="plan_event">Invalid target or pitch mapping at event %1$d.</string>
+    <string name="plan_coincident">Touch targets overlap at event %1$d. Recalibrate the layout.</string>
+    <string name="plan_duration">Event %1$d lasts %2$d ms. The gesture limit is %3$d ms.</string>
+    <string name="plan_time">The script timing is out of range. Convert it again.</string>
+    <string name="plan_missing">A required control is missing from the layout.</string>
+    <string name="plan_budget">The touch timing budget was exceeded. Lower the playback speed.</string>
+    <string name="plan_root">Root touch timing is unverified. Preview the pitch and rhythm first.</string>
+    <string name="plan_status">MIDI import status is %1$s. Check the source warnings.</string>
+    <string name="plan_preroll">Reserved %1$d ms before the first note to switch controls.</string>
+    <string name="plan_stretch">Root playback may take %1$d ms longer.</string>
+    <string name="plan_overhead">Each gesture reserves %1$d ms. Playback may slow down.</string>
+    <string name="plan_split">Recalculated timing for separate register and semitone gestures.</string>
+    <plurals name="score_unmapped">
+        <item quantity="one">%1$d note is unmapped. Playback is unavailable.</item>
+        <item quantity="other">%1$d notes are unmapped. Playback is unavailable.</item>
+    </plurals>
+    <plurals name="hydra_loaded">
+        <item quantity="one">%1$d song loaded</item>
+        <item quantity="other">%1$d songs loaded</item>
+    </plurals>
+    <plurals name="download_kept">
+        <item quantity="one">Folder updated. %1$d old file could not be removed.</item>
+        <item quantity="other">Folder updated. %1$d old files could not be removed.</item>
+    </plurals>
+    <plurals name="touch_test_countdown">
+        <item quantity="one">Testing %2$s in %1$d second. Go back to cancel.</item>
+        <item quantity="other">Testing %2$s in %1$d seconds. Go back to cancel.</item>
+    </plurals>
+    <plurals name="plan_delayed">
+        <item quantity="one">%1$d event delayed by up to %2$d ms.</item>
+        <item quantity="other">%1$d events delayed by up to %2$d ms.</item>
+    </plurals>
+    <plurals name="plan_shortened">
+        <item quantity="one">Shortened %1$d note by %2$d ms.</item>
+        <item quantity="other">Shortened %1$d notes by %2$d ms in total.</item>
+    </plurals>
+    <plurals name="plan_extended">
+        <item quantity="one">Extended %1$d short note to the %2$s ms minimum. Later notes may be delayed.</item>
+        <item quantity="other">Extended %1$d short notes to the %2$s ms minimum. Later notes may be delayed.</item>
+    </plurals>
+    <plurals name="plan_unverified">
+        <item quantity="one">%1$d note is shorter than the verified 150 ms.</item>
+        <item quantity="other">%1$d notes are shorter than the verified 150 ms.</item>
+    </plurals>
+    <plurals name="plan_conflicts">
+        <item quantity="one">%1$d timing conflict (%2$d repeats, %3$d control changes). Note %4$d has %5$d ms and needs %6$d ms.</item>
+        <item quantity="other">%1$d timing conflicts (%2$d repeats, %3$d control changes). Note %4$d has %5$d ms and needs %6$d ms.</item>
+    </plurals>
+</resources>

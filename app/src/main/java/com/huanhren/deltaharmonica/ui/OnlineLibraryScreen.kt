@@ -1,5 +1,7 @@
 package com.huanhren.deltaharmonica.ui
 
+import com.huanhren.deltaharmonica.message.*
+
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
@@ -493,7 +495,7 @@ private fun OnlineCatalogScreen(
                     selectedIndex = source.ordinal,
                     title = stringResource(R.string.online_source),
                     summary = names[source.ordinal] + (catalog?.let {
-                        "  ·  " + if (it.nextCursor != null) stringResource(R.string.hydra_loaded, it.entries.size)
+                        "  ·  " + if (it.nextCursor != null) pluralStringResource(R.plurals.hydra_loaded, it.entries.size, it.entries.size)
                         else pluralStringResource(R.plurals.library_track_count, it.entries.size, it.entries.size)
                     } ?: ""),
                     modifier = Modifier.testTag("online/source"),
@@ -1033,7 +1035,7 @@ private fun OnlineDetailScreen(
                         StudioBadge(stringResource(report.status.label()), accent = !invalid, error = invalid)
                         report.errors.forEach { SupportingText(musicDiagnostic(it), error = true) }
                         if (report.unmappedCount > 0) {
-                            SupportingText(stringResource(R.string.score_unmapped, report.unmappedCount), error = true)
+                            SupportingText(pluralStringResource(R.plurals.score_unmapped, report.unmappedCount, report.unmappedCount), error = true)
                         }
                     }
                 }
@@ -1247,21 +1249,8 @@ private fun downloadPercent(bytes: Long, total: Long?): Int? =
     total?.takeIf { it > 0 }?.let { (bytes.toDouble() * 100 / it).toInt().coerceIn(0, 100) }
 
 @Composable
-private fun onlineErrorMessage(error: Exception): String = when (error) {
-    is OnlineLibraryException -> stringResource(when (error.kind) {
-        OnlineLibraryException.Kind.INVALID_ID -> R.string.online_error_invalid_id
-        OnlineLibraryException.Kind.NOT_FOUND -> R.string.online_error_gone
-        OnlineLibraryException.Kind.REFUSED -> R.string.online_error_refused
-        OnlineLibraryException.Kind.UNAUTHORIZED -> R.string.online_error_unauthorized
-        OnlineLibraryException.Kind.RATE_LIMITED -> R.string.online_error_rate_limit
-        OnlineLibraryException.Kind.SERVER -> R.string.online_error_server
-        OnlineLibraryException.Kind.NETWORK -> R.string.online_error_network
-        OnlineLibraryException.Kind.TIMEOUT -> R.string.online_error_timeout
-        OnlineLibraryException.Kind.PROTOCOL -> R.string.online_error_protocol
-    })
-    is OnlineSongException -> error.message ?: stringResource(R.string.online_error_generic)
-    else -> stringResource(R.string.online_error_generic)
-}
+private fun onlineErrorMessage(error: Exception): String =
+    if (error is HasAppError) messageText(error.error) else stringResource(R.string.online_error_generic)
 
 @Composable
 private fun onlineBpm(bpm: Double): String = NumberFormat.getNumberInstance(LocalConfiguration.current.locales[0])

@@ -1,5 +1,8 @@
 package com.huanhren.deltaharmonica.overlay
 
+import com.huanhren.deltaharmonica.message.*
+import com.huanhren.deltaharmonica.ui.messageText
+
 import android.content.res.ColorStateList
 import android.text.InputFilter
 import android.text.InputType
@@ -209,7 +212,7 @@ internal class GameMusicCenter(
                 if (source == OnlineSource.PRECISION) return@collect
                 searchJob?.cancel()
                 catalog = page.catalog
-                catalogFailure = page.error?.localizedMessage
+                catalogFailure = page.error?.let { context.resources.messageText(it.asAppError()) }
                 results = if (source == OnlineSource.ORIGINAL && feed == HydraFeed.LATEST) catalog?.entries.orEmpty()
                     else catalog?.search(query).orEmpty()
                 render()
@@ -373,7 +376,7 @@ internal class GameMusicCenter(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
-                catalogFailure = error.localizedMessage ?: label(R.string.online_catalog_error)
+                catalogFailure = context.resources.messageText(error.asAppError())
             } finally {
                 if (catalogJob === coroutineContext[Job]) {
                     catalogJob = null
@@ -476,7 +479,7 @@ internal class GameMusicCenter(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
-                transferMessage = error.localizedMessage ?: label(R.string.online_transfer_error)
+                transferMessage = context.resources.messageText(error.asAppError())
             } finally {
                 transferSequence++
                 operation = null
@@ -492,7 +495,7 @@ internal class GameMusicCenter(
         model.activateSong(item.id) { error ->
             if (!shown || currentLocal?.id != item.id) return@activateSong
             if (error == null) onPlay() else {
-                transferMessage = error
+                transferMessage = context.resources.messageText(error)
                 render()
             }
         }
@@ -611,7 +614,7 @@ internal class GameMusicCenter(
         status.text = when {
             tab == Tab.ONLINE && choosingSource -> label(R.string.online_source)
             hydra && choosingFeed -> ""
-            paged && paging.appending -> label(R.string.hydra_loaded, catalog?.entries?.size ?: 0)
+            paged && paging.appending -> (catalog?.entries?.size ?: 0).let { context.resources.getQuantityString(R.plurals.hydra_loaded, it, it) }
             paged && paging.loading -> label(R.string.studio_library_wait)
             tab == Tab.ONLINE && catalogFailure != null -> label(R.string.online_switch_hint)
             tab == Tab.ONLINE && catalogJob?.isActive == true -> label(R.string.studio_library_wait)
@@ -659,7 +662,7 @@ internal class GameMusicCenter(
                     enabled = mayActivate(),
                 ) {
                     model.toggleSongFavorite(item, prefs) { failure ->
-                        if (failure != null) transferMessage = failure
+                        if (failure != null) transferMessage = context.resources.messageText(failure)
                         render()
                     }
                 }

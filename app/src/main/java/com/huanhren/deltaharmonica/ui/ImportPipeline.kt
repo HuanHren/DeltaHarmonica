@@ -37,8 +37,8 @@ class ImportPipeline(
         if (isJson || isDfhs) {
             val layout = selectedLayout()
             val sourceType = if (isJson) SongSourceType.JSON else SongSourceType.LOCAL_DFHS
-            if (isJson) update(ImportPhase.PARSING, "正在解析 JSON…")
-            else update(ImportPhase.CONVERTING, "正在转换 DFHS1…")
+            if (isJson) update(ImportPhase.PARSING, "正在解析 JSON…", detail = ImportDetail.JSON)
+            else update(ImportPhase.CONVERTING, "正在转换 DFHS1…", detail = ImportDetail.DFHS)
             val parseStarted = System.nanoTime()
             val report = withContext(Dispatchers.Default) {
                 if (!isJson) OnlineSongConverter.convertCompressed(bytes, fileName, MonophonyPolicy.HIGHEST_NOTE, 0,
@@ -61,7 +61,7 @@ class ImportPipeline(
             midiWorkspace.candidateToken = null
             midiWorkspace.candidateHash = null
             update(ImportPhase.COMMITTED, if (isJson) "已保存到曲库，请检查风险并开始预检"
-                else "转换完成并保存到曲库，请检查警告", item.id, true)
+                else "转换完成并保存到曲库，请检查警告", item.id, true, if (isJson) ImportDetail.JSON else ImportDetail.CONVERTED)
         } else {
             update(ImportPhase.PARSING, "正在解析 MIDI…")
             val parseStarted = System.nanoTime()
@@ -82,7 +82,8 @@ class ImportPipeline(
                 withContext(NonCancellable) { songs.discardCandidate(token) }
                 throw e
             }
-            update(ImportPhase.READY, if (midi.importStatus == ImportStatus.RECOVERED) "已恢复完整事件，请检查并确认可能丢失的音符" else "MIDI 已读取，请选择轨道并转换")
+            update(ImportPhase.READY, if (midi.importStatus == ImportStatus.RECOVERED) "已恢复完整事件，请检查并确认可能丢失的音符" else "MIDI 已读取，请选择轨道并转换",
+                detail = if (midi.importStatus == ImportStatus.RECOVERED) ImportDetail.RECOVERED else ImportDetail.DEFAULT)
         }
     }
 
@@ -117,7 +118,7 @@ class ImportPipeline(
             checkActive()
             activate(item.id)
             keepSourceFacts(item.id, converted)
-            update(ImportPhase.COMMITTED, "转换完成并保存到曲库，请检查警告", item.id, true)
+            update(ImportPhase.COMMITTED, "转换完成并保存到曲库，请检查警告", item.id, true, ImportDetail.CONVERTED)
         } finally {
             withContext(NonCancellable) {
                 if (midiWorkspace.candidateToken == token) {

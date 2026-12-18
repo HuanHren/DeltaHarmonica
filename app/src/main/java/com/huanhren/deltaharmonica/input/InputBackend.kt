@@ -1,10 +1,12 @@
 package com.huanhren.deltaharmonica.input
 
+import com.huanhren.deltaharmonica.message.*
+
 import com.huanhren.deltaharmonica.model.ScreenPoint
 
 enum class BackendAvailability { AVAILABLE, NOT_ENABLED, NOT_CONNECTED, NOT_IMPLEMENTED }
 
-data class BackendStatus(val availability: BackendAvailability, val message: String) {
+data class BackendStatus(val availability: BackendAvailability, val message: String, val code: MessageCode? = null) {
     val available: Boolean get() = availability == BackendAvailability.AVAILABLE
 }
 

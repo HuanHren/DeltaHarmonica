@@ -1,5 +1,7 @@
 package com.huanhren.deltaharmonica.input
 
+import com.huanhren.deltaharmonica.message.*
+
 import android.util.Log
 import com.huanhren.deltaharmonica.model.ScreenPoint
 import com.huanhren.deltaharmonica.model.ScreenSize
@@ -97,16 +99,21 @@ class RootBackend internal constructor(
         val session = sessionState.value
         return when {
             session.phase == RootSessionPhase.RECOVERING ->
-                BackendStatus(BackendAvailability.NOT_CONNECTED, "正在恢复 Root 输入状态…")
+                BackendStatus(BackendAvailability.NOT_CONNECTED, "正在恢复 Root 输入状态…", MessageCode.ROOT_RECOVERING)
             session.recoveryRequired ->
-                BackendStatus(BackendAvailability.NOT_CONNECTED, "Root 触控释放待确认，可在设置中恢复 Root 输入状态")
-            state.checking -> BackendStatus(BackendAvailability.NOT_CONNECTED, "正在检查 Root 授权…")
-            state.verified -> BackendStatus(BackendAvailability.AVAILABLE, "可用 · 已获得 Root 授权")
+                BackendStatus(BackendAvailability.NOT_CONNECTED, "Root 触控释放待确认，可在设置中恢复 Root 输入状态", MessageCode.MUSIC_BACKEND_ROOT_RELEASE)
+            state.checking -> BackendStatus(BackendAvailability.NOT_CONNECTED, "正在检查 Root 授权…", MessageCode.MUSIC_BACKEND_ROOT_CHECK)
+            state.verified -> BackendStatus(BackendAvailability.AVAILABLE, "可用 · 已获得 Root 授权", MessageCode.MUSIC_BACKEND_ROOT_AVAILABLE)
             else -> BackendStatus(BackendAvailability.NOT_ENABLED, state.failure ?: when (state.authorization) {
                 RootAuthorizationState.NOT_ROOTED -> "未检测到可用的 Root 环境"
                 RootAuthorizationState.PREVIOUSLY_AUTHORIZED -> "上次已授权，使用时验证"
                 RootAuthorizationState.MANAGER_UNAVAILABLE -> "Root 管理器或 su 不可用"
                 else -> "尚未检查 Root 授权"
+            }, if (state.failure != null) MessageCode.ROOT_CHECK_FAILED else when (state.authorization) {
+                RootAuthorizationState.NOT_ROOTED -> MessageCode.ROOT_NOT_AVAILABLE
+                RootAuthorizationState.PREVIOUSLY_AUTHORIZED -> MessageCode.ROOT_PREVIOUS
+                RootAuthorizationState.MANAGER_UNAVAILABLE -> MessageCode.ROOT_MANAGER_UNAVAILABLE
+                else -> MessageCode.MUSIC_BACKEND_ROOT_UNCHECKED
             })
         }
     }

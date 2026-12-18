@@ -191,7 +191,6 @@
     <string name="touch_test_not_run">尚未测试</string>
     <string name="touch_test_no_touch">尚未收到测试触摸</string>
     <string name="touch_test_wait">等待测试触摸…</string>
-    <string name="touch_test_countdown">%1$d 秒后测试 %2$s；返回可取消</string>
     <string name="touch_test_display_changed">屏幕配置变化，测试已取消</string>
     <string name="touch_test_root_dispatched">Root 触摸已派发 · 请核对下方实际命中</string>
     <string name="touch_test_system_done">系统手势完成 · 请核对下方实际命中</string>

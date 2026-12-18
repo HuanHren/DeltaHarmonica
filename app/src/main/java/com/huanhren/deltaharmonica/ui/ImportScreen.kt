@@ -26,6 +26,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.huanhren.deltaharmonica.R
+import com.huanhren.deltaharmonica.data.ImportDetail
 import com.huanhren.deltaharmonica.data.ImportPhase
 import com.huanhren.deltaharmonica.data.ImportUiState
 import com.huanhren.deltaharmonica.midi.MonophonyPolicy
@@ -130,7 +131,7 @@ fun ImportScreen(
                 midi.warnings.take(10).forEach { SupportingText(musicDiagnostic(it), error = true) }
                 ArrowPreference(
                     title = stringResource(R.string.import_select_track),
-                    summary = midi.tracks.getOrNull(trackIndex)?.let { trackTitle(trackIndex, it.name) },
+                    summary = midi.tracks.getOrNull(trackIndex)?.let { trackTitle(trackIndex, it) },
                     modifier = Modifier.testTag("import/tracks").heightIn(min = Spacing.touchTarget),
                     insideMargin = PaddingValues(vertical = Spacing.small),
                     enabled = allowed,
@@ -236,7 +237,7 @@ fun ImportScreen(
                             },
                         ) {
                             val noteCount = pluralStringResource(R.plurals.music_note_count, track.notes.size, track.notes.size)
-                            val label = stringResource(R.string.import_track_note_count, trackTitle(index, track.name), noteCount)
+                            val label = stringResource(R.string.import_track_note_count, trackTitle(index, track), noteCount)
                             Text(if (index == workspace.candidateTrack) stringResource(R.string.music_checked, label) else label)
                         }
                     }
@@ -253,9 +254,9 @@ fun ImportScreen(
 }
 
 @Composable
-private fun trackTitle(index: Int, title: String): String =
-    if (title == "轨道 ${index + 1}") stringResource(R.string.import_track, index + 1)
-    else stringResource(R.string.import_named_track, index + 1, title)
+private fun trackTitle(index: Int, track: com.huanhren.deltaharmonica.midi.MidiTrackInfo): String =
+    if (track.generatedName) stringResource(R.string.import_track, index + 1)
+    else stringResource(R.string.import_named_track, index + 1, track.name)
 
 @Composable
 internal fun ImportStatusPanel(state: ImportUiState, onCancel: () -> Unit, onPlayer: () -> Unit, onLibrary: () -> Unit) {
@@ -298,25 +299,26 @@ private fun importDetail(state: ImportUiState): String {
     val detail = when (state.phase) {
         ImportPhase.READING -> R.string.import_detail_reading
         ImportPhase.PREFLIGHT -> R.string.import_detail_checking
-        ImportPhase.PARSING -> if (state.message.contains("JSON")) R.string.import_detail_parsing_json else R.string.import_detail_parsing_midi
-        ImportPhase.CONVERTING -> if (state.message.contains("DFHS1")) R.string.score_dfhs_converting else R.string.import_detail_converting
+        ImportPhase.PARSING -> if (state.detail == ImportDetail.JSON) R.string.import_detail_parsing_json else R.string.import_detail_parsing_midi
+        ImportPhase.CONVERTING -> if (state.detail == ImportDetail.DFHS) R.string.score_dfhs_converting else R.string.import_detail_converting
         ImportPhase.SAVING -> R.string.import_detail_saving
         ImportPhase.COMMITTED -> when {
             state.active -> R.string.import_detail_loading
-            state.message.startsWith("转换") -> R.string.import_detail_midi_saved
+            state.detail == ImportDetail.CONVERTED -> R.string.import_detail_midi_saved
             else -> R.string.import_detail_json_saved
         }
-        ImportPhase.READY -> if (state.message.startsWith("已恢复")) R.string.import_detail_recovered else R.string.import_detail_track_select
+        ImportPhase.READY -> if (state.detail == ImportDetail.RECOVERED) R.string.import_detail_recovered else R.string.import_detail_track_select
         ImportPhase.CANCELLED -> when {
             state.committed -> R.string.import_detail_cancelled_saved
-            state.message.contains("恢复") -> R.string.import_detail_cancelled_recovery
+            state.detail == ImportDetail.RECOVERY_PENDING -> R.string.import_detail_cancelled_recovery
             else -> R.string.import_detail_cancelled
         }
         ImportPhase.FAILED -> {
-            val reason = musicDiagnostic(state.message.substringAfter('：').ifBlank { "未知错误" })
+            val reason = state.error?.let { messageText(it) } ?: stringResource(R.string.music_unknown)
             return stringResource(if (state.committed) R.string.import_detail_failed_saved else R.string.import_detail_failed, reason)
         }
-        ImportPhase.VALIDATING, ImportPhase.IDLE -> return musicDiagnostic(state.message)
+        ImportPhase.VALIDATING -> R.string.import_detail_checking
+        ImportPhase.IDLE -> return ""
     }
     return stringResource(detail)
 }

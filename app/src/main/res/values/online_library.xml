@@ -5,7 +5,6 @@
     <string name="hydra_day">日榜</string>
     <string name="hydra_week">周榜</string>
     <string name="hydra_points">热度 %1$s</string>
-    <string name="hydra_loaded">已加载 %1$d 首</string>
     <string name="hydra_more">加载下 50 首</string>
     <string name="hydra_search_chart">搜索当前榜单</string>
     <string name="hydra_empty">当前榜单暂无曲目</string>
