@@ -37,7 +37,6 @@ import com.huanhren.deltaharmonica.online.OnlineCatalog
 import com.huanhren.deltaharmonica.online.OnlineEntry
 import com.huanhren.deltaharmonica.online.OnlineScore
 import com.huanhren.deltaharmonica.online.OnlineSource
-import com.huanhren.deltaharmonica.playback.PlaybackPreparation
 import com.huanhren.deltaharmonica.ui.AppViewModel
 import com.huanhren.deltaharmonica.ui.OnlineSongStage
 import com.huanhren.deltaharmonica.ui.currentPlaybackControls
@@ -277,7 +276,7 @@ internal class GameMusicCenter(
             prefs.searchHistory.collect { if (shown && tab == Tab.ONLINE && history) render() }
         }
         scope.launch {
-            PlaybackPreparation.progress
+            model.playback.progress
                 .collect { if (shown && !activeSession && (currentEntry != null || currentLocal != null)) render() }
         }
     }

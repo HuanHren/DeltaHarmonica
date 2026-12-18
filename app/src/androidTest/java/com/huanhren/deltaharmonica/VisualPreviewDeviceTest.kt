@@ -144,7 +144,7 @@ class VisualPreviewDeviceTest {
             // Use an in-memory waiting session. No runner, overlay or privileged backend is started.
             val initial = PlaybackPreparation.progress.value
             var cancelled = 0
-            lateinit var waiting: PlaybackPreparation.Session
+            lateinit var waiting: com.huanhren.deltaharmonica.playback.PlaybackSessionManager.Session
             instrumentation.runOnMainSync {
                 waiting = checkNotNull(PlaybackPreparation.beginSession { cancelled++ })
                 PlaybackPreparation.progress.value = PlaybackProgress(phase = PlaybackStatus.WAITING_FOR_GAME)

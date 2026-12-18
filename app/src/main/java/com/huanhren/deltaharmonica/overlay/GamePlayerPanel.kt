@@ -25,7 +25,6 @@ import com.huanhren.deltaharmonica.data.SongLibraryItem
 import com.huanhren.deltaharmonica.model.InstrumentLayout
 import com.huanhren.deltaharmonica.model.Region
 import com.huanhren.deltaharmonica.model.SyncStatus
-import com.huanhren.deltaharmonica.playback.PlaybackPreparation
 import com.huanhren.deltaharmonica.playback.PlaybackProgress
 import com.huanhren.deltaharmonica.playback.PlaybackSpeed
 import com.huanhren.deltaharmonica.playback.PlaybackStatus
@@ -125,7 +124,7 @@ internal class GamePlayerPanel(
 
     fun refresh() {
         if (minimized || page == Page.MUSIC) return
-        if (page == Page.CONFIRM && PlaybackPreparation.progress.value.phase != PlaybackStatus.CONFIRMING) {
+        if (page == Page.CONFIRM && model.playback.progress.value.phase != PlaybackStatus.CONFIRMING) {
             ownedConfirmation = false
             page = Page.PLAYER
         }
@@ -156,7 +155,7 @@ internal class GamePlayerPanel(
     }
 
     fun applyProgress(progress: PlaybackProgress) {
-        val controls = playbackControls(progress, PlaybackPreparation.activeRunner != null, PlaybackPreparation.cancelPendingStart != null)
+        val controls = playbackControls(progress, model.playback.activeRunner != null, model.playback.cancelPendingStart != null)
         val busy = !controls.canStart
         val refreshControls = lastBusy != busy
         lastBusy = busy
@@ -292,7 +291,7 @@ internal class GamePlayerPanel(
             bubbleButton = bubble
             view.addView(bubble, FrameLayout.LayoutParams(-1, -1))
             drag(bubble) { open(Page.PLAYER) }
-            applyProgress(PlaybackPreparation.progress.value)
+            applyProgress(model.playback.progress.value)
             onResize()
             return
         }
@@ -335,7 +334,7 @@ internal class GamePlayerPanel(
         card.addView(scroll, LinearLayout.LayoutParams(-1, -2))
         view.addView(card, FrameLayout.LayoutParams(-1, -2))
         lastBusy = !currentPlaybackControls().canStart
-        applyProgress(PlaybackPreparation.progress.value)
+        applyProgress(model.playback.progress.value)
         onResize()
     }
 
@@ -382,7 +381,7 @@ internal class GamePlayerPanel(
             start = control(label(R.string.overlay_start), primary = true, icon = GameOverlayIcon.PLAY,
                 enabled = canStart) { beginFromLoadedTrack() }
             stop = control(label(R.string.overlay_stop), stopAction = true,
-                icon = GameOverlayIcon.STOP, enabled = canStop) { PlaybackPreparation.stopPlayback() }
+                icon = GameOverlayIcon.STOP, enabled = canStop) { model.playback.stopPlayback() }
         }
         localError?.let { error ->
             body.addView(style.text(error).apply {
@@ -568,7 +567,7 @@ internal class GamePlayerPanel(
     }
 
     private fun openSync(start: Boolean) {
-        val runtime = PlaybackPreparation.runtimeState.value
+        val runtime = model.playback.runtimeState.value
         selectedRegion = runtime.pitchRegion
         selectedSemitone = runtime.semitoneEnabled
         startAfterSync = start
@@ -615,7 +614,7 @@ internal class GamePlayerPanel(
             render()
             return
         }
-        if (PlaybackPreparation.runtimeState.value.syncStatus == SyncStatus.USER_CONFIRMED) preflight()
+        if (model.playback.runtimeState.value.syncStatus == SyncStatus.USER_CONFIRMED) preflight()
         else openSync(start = true)
     }
 
@@ -642,7 +641,7 @@ internal class GamePlayerPanel(
             control(label(R.string.action_back)) { open(Page.PLAYER) }
             control(label(R.string.action_confirm), primary = true, enabled = allowed() && selectedRegion != null && selectedSemitone != null) {
                 if (!allowed()) return@control
-                PlaybackPreparation.runtimeState.value = PlaybackPreparation.runtimeState.value
+                model.playback.runtimeState.value = model.playback.runtimeState.value
                     .confirmRegion(requireNotNull(selectedRegion)).confirmSemitone(requireNotNull(selectedSemitone))
                 open(Page.PLAYER)
                 if (startAfterSync) preflight()
@@ -654,7 +653,7 @@ internal class GamePlayerPanel(
         if (preflightJob?.isActive == true) return
         preflightJob = scope.launch {
             if (model.startPreflight(layout(), Settings.canDrawOverlays(context))) {
-                calibrated = PlaybackPreparation.controlsConfirmed
+                calibrated = model.playback.controlsConfirmed
                 warningPage = 0
                 ownedConfirmation = true
                 open(Page.CONFIRM)

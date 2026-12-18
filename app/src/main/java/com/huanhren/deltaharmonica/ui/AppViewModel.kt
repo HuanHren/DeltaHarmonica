@@ -99,6 +99,7 @@ class AppViewModel(
     val rootUiAllowed: Boolean = true,
     val onlineLibrary: OnlineLibraryRepository,
     val musicPreferences: MusicCenterPreferences? = null,
+    val playback: PlaybackSessionManager = PlaybackPreparation,
 ) : ViewModel() {
     val midiWorkspace = MidiWorkspace().apply {
         preferences?.let {
@@ -309,18 +310,18 @@ class AppViewModel(
         val script = workspace.report?.script ?: return false
         workspace.preview.stop()
         val count = workspace.range.count(script.events.size)
-        PlaybackPreparation.clearCompletedHistory()
+        playback.clearCompletedHistory()
         workspace.dryRun = null
-        PlaybackPreparation.pending = null
+        playback.pending = null
         val checking = PlaybackProgress(count, state = "正在检查脚本", phase = PlaybackStatus.CHECKING)
-        PlaybackPreparation.progress.value = checking
+        playback.progress.value = checking
         return try {
             require(rootUiAllowed) { "隔离测试宿主不执行演奏" }
             if (!overlayAllowed) throw BusinessException(failure(PLAYER_ERROR_OVERLAY_PERMISSION))
             val backend = accessibilityBackend.status()
             if (rootBackend.releaseUncertain && !rootBackend.preferred) throw BusinessException(failure(PLAYER_ERROR_RELEASE))
             if (!rootBackend.preferred && !backend.available) throw BusinessException(failure(backend.code ?: MUSIC_BACKEND_UNAVAILABLE))
-            val runtime = PlaybackPreparation.runtimeState.value
+            val runtime = playback.runtimeState.value
             if (runtime.syncStatus != SyncStatus.USER_CONFIRMED) throw BusinessException(failure(PLAYER_ERROR_SYNC))
             val calibratedLayout = layout ?: throw BusinessException(failure(PLAYER_LAYOUT_MISSING))
             val savedLayout = state.value.saved
@@ -341,9 +342,9 @@ class AppViewModel(
                     checkActive = { ensureActive() })
             }
             logScoreTiming("playback_plan", planStarted)
-            if (PlaybackPreparation.progress.value !== checking) return false
+            if (playback.progress.value !== checking) return false
             require(workspace.report?.script === script && state.value.saved === savedLayout &&
-                PlaybackPreparation.runtimeState.value == runtime && workspace.skipSemitone == skipSemitone) {
+                playback.runtimeState.value == runtime && workspace.skipSemitone == skipSemitone) {
                 "曲谱、布局或游戏状态已变化，请重新预检"
             }
             workspace.dryRun = plan
@@ -351,47 +352,47 @@ class AppViewModel(
                 plan.errors.firstOrNull() ?: failure(PLAYER_ERROR_NO_EVENTS))
             checkedLayout = calibratedLayout
             checkedRuntime = runtime
-            PlaybackPreparation.progress.value = PlaybackProgress(count, state = "等待确认演奏", phase = PlaybackStatus.CONFIRMING)
+            playback.progress.value = PlaybackProgress(count, state = "等待确认演奏", phase = PlaybackStatus.CONFIRMING)
             true
         } catch (e: CancellationException) {
-            if (PlaybackPreparation.progress.value === checking) PlaybackPreparation.progress.value = PlaybackProgress()
+            if (playback.progress.value === checking) playback.progress.value = PlaybackProgress()
             throw e
         } catch (e: Exception) {
-            if (PlaybackPreparation.progress.value === checking)
-                PlaybackPreparation.progress.value = PlaybackProgress(count, error = AppError.Context(PLAYER_ERROR_PREFLIGHT, e.asAppError()), phase = PlaybackStatus.FAILED)
+            if (playback.progress.value === checking)
+                playback.progress.value = PlaybackProgress(count, error = AppError.Context(PLAYER_ERROR_PREFLIGHT, e.asAppError()), phase = PlaybackStatus.FAILED)
             false
         }
     }
 
     fun confirmPreflight(onArmed: () -> Unit) {
-        val progress = PlaybackPreparation.progress.value
+        val progress = playback.progress.value
         if (progress.phase != PlaybackStatus.CONFIRMING) return
         val workspace = midiWorkspace
         val script = workspace.report?.script ?: return
         val plan = workspace.dryRun ?: return
-        val runtime = PlaybackPreparation.runtimeState.value
+        val runtime = playback.runtimeState.value
         if (runtime != checkedRuntime || checkedLayout == null || state.value.testing || overlayTesting) {
-            PlaybackPreparation.pending = null
-            PlaybackPreparation.progress.value = progress.copy(error = failure(PLAYER_ERROR_ENVIRONMENT), phase = PlaybackStatus.FAILED)
+            playback.pending = null
+            playback.progress.value = progress.copy(error = failure(PLAYER_ERROR_ENVIRONMENT), phase = PlaybackStatus.FAILED)
             return
         }
         val region = runtime.pitchRegion ?: return
         val semitone = runtime.semitoneEnabled ?: return
         val sourceCount = plan.events.size
-        PlaybackPreparation.pending = PreparedPlayback(script, plan, region, semitone, 0, sourceCount, workspace.speed, true,
+        playback.pending = PreparedPlayback(script, plan, region, semitone, 0, sourceCount, workspace.speed, true,
             songId = workspace.songId, calibratedLayout = checkedLayout)
-        PlaybackPreparation.controlsConfirmed = true
-        PlaybackPreparation.progress.value = PlaybackProgress.waitingForGame(plan)
+        playback.controlsConfirmed = true
+        playback.progress.value = PlaybackProgress.waitingForGame(plan)
         try { onArmed() } catch (e: Exception) {
-            PlaybackPreparation.pending = null
-            PlaybackPreparation.progress.value = progress.copy(error = AppError.Context(PLAYER_ERROR_OVERLAY_START, e.asAppError()), phase = PlaybackStatus.FAILED)
+            playback.pending = null
+            playback.progress.value = progress.copy(error = AppError.Context(PLAYER_ERROR_OVERLAY_START, e.asAppError()), phase = PlaybackStatus.FAILED)
         }
     }
 
     fun cancelPreflight() {
-        if (PlaybackPreparation.progress.value.phase == PlaybackStatus.CONFIRMING) {
-            PlaybackPreparation.pending = null
-            PlaybackPreparation.progress.value = PlaybackProgress()
+        if (playback.progress.value.phase == PlaybackStatus.CONFIRMING) {
+            playback.pending = null
+            playback.progress.value = PlaybackProgress()
         }
     }
 
@@ -400,7 +401,7 @@ class AppViewModel(
         midiWorkspace.change()
         midiWorkspace.preview.speed(midiWorkspace.speed)
         midiWorkspace.dryRun = null
-        PlaybackPreparation.pending = null
+        playback.pending = null
     }
 
     fun setDefaultRange(range: PlaybackRange) {
@@ -637,7 +638,7 @@ class AppViewModel(
         viewModelScope.launch {
             try {
                 repository.saveDraft(saved, current.saved)
-                PlaybackPreparation.controlsConfirmed = false
+                playback.controlsConfirmed = false
                 mutableState.update { it.copy(saved = saved, draft = saved, saving = false, calibrationMessage = Notice(CALIBRATION_SAVED), draftChanged = false, draftConflict = false) }
             } catch (e: CancellationException) {
                 throw e

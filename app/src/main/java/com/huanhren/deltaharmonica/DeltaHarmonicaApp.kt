@@ -51,8 +51,18 @@ open class DeltaHarmonicaApp : Application() {
     val musicCenterPreferences by lazy { MusicCenterPreferences(this) }
     private val processScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
+    val playback = com.huanhren.deltaharmonica.playback.PlaybackSessionManager()
+
+    override fun onTerminate() {
+        playback.close()
+        com.huanhren.deltaharmonica.playback.bindApplicationPlayback(null)
+        appModels.clear()
+        super.onTerminate()
+    }
+
     override fun onCreate() {
         super.onCreate()
+        com.huanhren.deltaharmonica.playback.bindApplicationPlayback(playback)
         if (rootUiAllowed) {
             processScope.launch { rootBackend.authorization.initialize() }
             observeRootManagers()
@@ -82,7 +92,7 @@ open class DeltaHarmonicaApp : Application() {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T =
                 AppViewModel(layouts, rootBackend, accessibilityBackend, backends, songs, contentResolver,
-                    preferences, rootUiAllowed, onlineLibrary, musicCenterPreferences) as T
+                    preferences, rootUiAllowed, onlineLibrary, musicCenterPreferences, playback) as T
         })[AppViewModel::class]
     }
 

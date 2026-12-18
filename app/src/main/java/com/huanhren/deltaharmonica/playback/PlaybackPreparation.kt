@@ -27,7 +27,19 @@ data class PlaybackProgress(val total: Int = 0, val completed: Int = 0, val curr
 data class ActualTiming(val dispatchMs: Long, val callbackMs: Long?, val noteOffsetMs: Long, val plannedDurationMs: Long, val result: String = "未记录") {
     val callbackLatencyMs: Long? get() = callbackMs?.minus(dispatchMs)
 }
-object PlaybackPreparation {
+/** Explicit owner for one playback lifecycle. Sessions remain gated until cleanup acknowledges completion. */
+class PlaybackSessionManager : AutoCloseable {
+    private var closed = false
+
+    override fun close() {
+        if (closed) return
+        closed = true
+        stopPlayback(PlaybackStopOrigin.OVERLAY_CLOSED)
+        pending = null
+        controlsConfirmed = false
+        if (session == null) clearCompletedHistory()
+    }
+
     /** Ownership of the arming coroutine and, after handoff, its playback runner. Main thread only. */
     internal class Session internal constructor(val songId: String?, val cancelStart: () -> Unit) {
         var runner: PlaybackRunner? = null
@@ -53,7 +65,7 @@ object PlaybackPreparation {
     internal val timingsFlow = timingRevision.map { synchronized(this) { actualTimings.toMap() } }
 
     internal fun beginSession(songId: String? = null, cancelStart: () -> Unit): Session? {
-        if (session != null) return null
+        if (closed || session != null) return null
         return Session(songId, cancelStart).also { session = it }
     }
 
@@ -71,6 +83,7 @@ object PlaybackPreparation {
         activeInput = null
         confirmResume = null
         progress.value = terminal
+        if (closed) clearTimings()
         return true
     }
 
@@ -148,3 +161,9 @@ object PlaybackPreparation {
         progress.value=PlaybackProgress()
     }
 }
+
+// Compatibility for UI entry points that do not yet receive a model and for JVM fixtures.
+private val standalone by lazy { PlaybackSessionManager() }
+@Volatile private var applicationPlayback: PlaybackSessionManager? = null
+internal fun bindApplicationPlayback(manager: PlaybackSessionManager?) { applicationPlayback = manager }
+val PlaybackPreparation: PlaybackSessionManager get() = applicationPlayback ?: standalone

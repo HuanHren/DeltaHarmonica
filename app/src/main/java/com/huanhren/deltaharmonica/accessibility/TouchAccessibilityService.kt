@@ -10,7 +10,6 @@ import android.view.KeyEvent
 import com.huanhren.deltaharmonica.input.*
 import com.huanhren.deltaharmonica.model.ScreenPoint
 import com.huanhren.deltaharmonica.playback.CombinedGesture
-import com.huanhren.deltaharmonica.playback.PlaybackPreparation
 import com.huanhren.deltaharmonica.playback.PlaybackInput
 import com.huanhren.deltaharmonica.playback.PlaybackStopOrigin
 import com.huanhren.deltaharmonica.DeltaHarmonicaApp
@@ -65,12 +64,13 @@ class TouchAccessibilityService : AccessibilityService() {
         }
         return when (event.action) {
             KeyEvent.ACTION_DOWN -> key.down(event.deviceId, event.downTime, repeated = event.repeatCount > 0) {
-                val preferences = (application as DeltaHarmonicaApp).preferences
-                if (key === stopKey) preferences.volumeStop.value && PlaybackPreparation.stopPlayback(PlaybackStopOrigin.VOLUME_KEY)
+                val owner = application as DeltaHarmonicaApp
+                val preferences = owner.preferences
+                if (key === stopKey) preferences.volumeStop.value && owner.playback.stopPlayback(PlaybackStopOrigin.VOLUME_KEY)
                 else preferences.volumePause.value &&
-                    PlaybackPreparation.activeInput == PlaybackInput.ACCESSIBILITY &&
+                    owner.playback.activeInput == PlaybackInput.ACCESSIBILITY &&
                     focusedPackage() == FocusedWindow.GAME_PACKAGE &&
-                    PlaybackPreparation.togglePause()
+                    owner.playback.togglePause()
             }
             KeyEvent.ACTION_UP -> key.up(event.deviceId, event.downTime)
             else -> false

@@ -1,5 +1,7 @@
 package com.huanhren.deltaharmonica.playback
 
+import com.huanhren.deltaharmonica.message.MessageCode
+import com.huanhren.deltaharmonica.message.Notice
 import com.huanhren.deltaharmonica.input.TapResult
 import com.huanhren.deltaharmonica.midi.MonophonyPolicy
 import com.huanhren.deltaharmonica.midi.PerformanceScript
@@ -35,7 +37,8 @@ class PlaybackSafetyTest {
             combined = false, minimumTouchMs = 90, combinedLeadMs = 20, gestureOverheadMs = 12)
         assertTrue(safe.fatalErrors.toString(), safe.isPlayableSelection(2))
         assertFalse(safe.combined)
-        assertEquals(separate, safe.copy(warnings = separate.warnings))
+        assertEquals(separate.copy(notices = listOf(Notice(MessageCode.PLAN_SPLIT)) + separate.notices),
+            safe.copy(warnings = separate.warnings))
         assertTrue(safe.warnings.containsAll(separate.warnings))
         assertTrue(safe.warnings.any { it.contains("分离") })
         val calls = mutableListOf<String>()
