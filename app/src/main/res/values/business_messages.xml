@@ -32,6 +32,8 @@
     <string name="plan_stretch">Root 预计比原谱延长 %1$d ms</string>
     <string name="plan_overhead">每次手势预留 %1$d ms，实际节奏可能变慢</string>
     <string name="plan_split">已按分离手势重新计算演奏时间</string>
+    <string name="backup_invalid">无法恢复，请检查备份版本、校验值、曲目冲突和可用空间。</string>
+    <string name="backup_failed">未能完成备份，请检查曲谱完整性、目录权限和可用空间。</string>
     <plurals name="score_unmapped">
         <item quantity="other">有 %1$d 个音符未映射，无法演奏</item>
     </plurals>
@@ -58,5 +60,11 @@
     </plurals>
     <plurals name="plan_conflicts">
         <item quantity="other">%1$d 处起音间隔不足，同键 %2$d 处，控制切换 %3$d 处。第 %4$d 个音符仅有 %5$d ms，需要 %6$d ms</item>
+    </plurals>
+    <plurals name="backup_saved">
+        <item quantity="other">已备份 %1$d 首曲谱及设置</item>
+    </plurals>
+    <plurals name="backup_restored">
+        <item quantity="other">已恢复 %1$d 首曲谱及设置。请重启应用并核对校准。</item>
     </plurals>
 </resources>

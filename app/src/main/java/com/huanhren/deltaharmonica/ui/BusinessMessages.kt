@@ -129,6 +129,8 @@ internal fun Resources.messageText(value: AppMessage): String {
         MessageCode.PLAN_STRETCH -> R.string.plan_stretch
         MessageCode.PLAN_OVERHEAD -> R.string.plan_overhead
         MessageCode.PLAN_SPLIT -> R.string.plan_split
+        MessageCode.BACKUP_INVALID -> R.string.backup_invalid
+        MessageCode.BACKUP_FAILED -> R.string.backup_failed
         MessageCode.SCORE_UNMAPPED -> return getQuantityString(R.plurals.score_unmapped, (args.first() as Number).toInt(), *args)
         MessageCode.HYDRA_LOADED -> return getQuantityString(R.plurals.hydra_loaded, (args.first() as Number).toInt(), *args)
         MessageCode.DOWNLOAD_KEPT -> return getQuantityString(R.plurals.download_kept, (args.first() as Number).toInt(), *args)
@@ -138,6 +140,8 @@ internal fun Resources.messageText(value: AppMessage): String {
         MessageCode.PLAN_EXTENDED -> return getQuantityString(R.plurals.plan_extended, (args.first() as Number).toInt(), *args)
         MessageCode.PLAN_UNVERIFIED -> return getQuantityString(R.plurals.plan_unverified, (args.first() as Number).toInt(), *args)
         MessageCode.PLAN_CONFLICTS -> return getQuantityString(R.plurals.plan_conflicts, (args.first() as Number).toInt(), *args)
+        MessageCode.BACKUP_SAVED -> return getQuantityString(R.plurals.backup_saved, (args.first() as Number).toInt(), *args)
+        MessageCode.BACKUP_RESTORED -> return getQuantityString(R.plurals.backup_restored, (args.first() as Number).toInt(), *args)
     }
     return if (args.isEmpty()) getString(id) else getString(id, *args)
 }

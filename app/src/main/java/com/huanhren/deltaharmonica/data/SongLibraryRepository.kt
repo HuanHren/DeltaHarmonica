@@ -99,6 +99,70 @@ class SongLibraryRepository(
     }
 
     private fun hash(bytes: ByteArray): String = operations.sha256(bytes)
+
+    internal fun backupFiles(item: SongLibraryItem): Pair<ByteArray, ByteArray?> = synchronized(lock) {
+        val dir = songDir(item.id)
+        check(metadata(dir) == item)
+        val original = downloads.read(item, operations::readFile)
+        val script = if (item.originalArtifact == item.playbackScriptArtifact) null
+            else operations.readFile(File(dir, item.playbackScriptArtifact))
+        check(hash(original) == item.contentHash && hash(script ?: original) == item.scriptHash)
+        original to script
+    }
+
+    internal suspend fun restoreBackup(
+        input: java.io.InputStream,
+        applySettings: (BackupSettings) -> Unit,
+    ): Int = withContext(Dispatchers.IO) {
+        root.mkdirs()
+        val staging = Files.createTempDirectory(root.toPath(), ".restore-").toFile()
+        try {
+            val (settings, entries) = LibraryBackup.stage(input, staging)
+            val context = currentCoroutineContext()
+            synchronized(lock) {
+                val existing = indexed().associateBy { it.id }
+                for (entry in entries) {
+                    context.ensureActive()
+                    require(metadata(staging.resolve(entry.id)) == entry)
+                    val old = existing[entry.id] ?: continue
+                    require(old.contentHash == entry.contentHash && old.scriptHash == entry.scriptHash && verified(old))
+                }
+                context.ensureActive()
+                val created = mutableListOf<SongLibraryItem>()
+                val modified = mutableListOf<SongLibraryItem>()
+                index.invalidate()
+                try {
+                    for (entry in entries) {
+                        val old = existing[entry.id]
+                        if (old == null) {
+                            val destination = songDir(entry.id)
+                            check(!destination.exists())
+                            Files.move(staging.resolve(entry.id).toPath(), destination.toPath(), StandardCopyOption.ATOMIC_MOVE)
+                            created.add(entry)
+                        } else if (old != entry) {
+                            require(old.sourceType == entry.sourceType)
+                            replaceMetadata(songDir(entry.id), entry)
+                            modified.add(old)
+                        }
+                    }
+                    applySettings(settings)
+                } catch (e: Exception) {
+                    for (entry in created.asReversed()) {
+                        runCatching { Files.move(songDir(entry.id).toPath(), staging.resolve(entry.id).toPath()) }
+                            .exceptionOrNull()?.let(e::addSuppressed)
+                    }
+                    for (old in modified) runCatching { replaceMetadata(songDir(old.id), old) }
+                        .exceptionOrNull()?.let(e::addSuppressed)
+                    throw e
+                } finally {
+                    rebuildList(verify = false)
+                }
+                entries.size
+            }
+        } finally {
+            staging.deleteRecursively()
+        }
+    }
     private fun songDir(id: String): File {
         require(runCatching { UUID.fromString(id).toString() == id }.getOrDefault(false)) { "无效曲目 ID" }
         return File(root, id)

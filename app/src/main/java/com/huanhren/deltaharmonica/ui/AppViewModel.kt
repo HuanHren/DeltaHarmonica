@@ -114,6 +114,28 @@ class AppViewModel(
     val libraryError = mutableLibraryError.asStateFlow()
     private val mutableLibraryBusy = MutableStateFlow(false)
     val libraryBusy = mutableLibraryBusy.asStateFlow()
+    var backupResult by androidx.compose.runtime.mutableStateOf<AppMessage?>(null)
+        private set
+
+    internal fun transferBackup(app: com.huanhren.deltaharmonica.DeltaHarmonicaApp, uri: android.net.Uri, restore: Boolean) {
+        backupResult = null
+        libraryAction({ problem ->
+            if (problem != null) backupResult = if (problem.code == OPERATION_BUSY) problem
+                else failure(if (restore) BACKUP_INVALID else BACKUP_FAILED)
+        }) {
+            check(app.songs === songs && !state.value.saving && !state.value.draftChanged)
+            val count = withContext(Dispatchers.IO) {
+                val settings = com.huanhren.deltaharmonica.data.BackupPreferences(app)
+                if (restore) checkNotNull(app.contentResolver.openInputStream(uri)).use {
+                    songs.restoreBackup(it, settings::restore)
+                } else checkNotNull(app.contentResolver.openOutputStream(uri, "wt")).use {
+                    com.huanhren.deltaharmonica.data.LibraryBackup.write(it, songs, settings.snapshot())
+                }
+            }
+            if (restore) load()
+            backupResult = Notice(if (restore) BACKUP_RESTORED else BACKUP_SAVED, listOf(count))
+        }
+    }
 
     fun refreshLibrary() {
         if (libraryRefresh?.isActive == true) return

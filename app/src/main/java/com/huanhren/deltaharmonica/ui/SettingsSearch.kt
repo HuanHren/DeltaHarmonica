@@ -47,6 +47,7 @@ internal enum class SettingsEntry(
     CALIBRATION_TEST(SettingsPage.CALIBRATION, R.string.calibration_test, "studio/settings/calibration-test"),
     IMPORT(SettingsPage.LIBRARY, R.string.library_import_track, "studio/settings/import", R.string.settings_import_aliases),
     DOWNLOADS(SettingsPage.LIBRARY, R.string.download_folder, "studio/settings/downloads", R.string.download_aliases),
+    BACKUP(SettingsPage.LIBRARY, R.string.backup_title, "studio/settings/backup"),
     ACCESSIBILITY(SettingsPage.SYSTEM, R.string.settings_accessibility_title, "studio/settings/accessibility", R.string.settings_accessibility_aliases),
     INPUT_STATUS(SettingsPage.SYSTEM, R.string.settings_input_status, "studio/settings/input-status", R.string.settings_backend_aliases),
     ROOT(SettingsPage.SYSTEM, R.string.root_request_authorization, "studio/settings/root", R.string.settings_root_aliases),

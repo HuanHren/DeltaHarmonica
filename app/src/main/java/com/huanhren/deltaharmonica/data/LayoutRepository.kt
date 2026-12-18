@@ -34,4 +34,13 @@ class LayoutRepository(private val store: DataStore<Preferences>) {
         }
     }
     suspend fun legacyBackup(): String? = store.data.first()[backupKey]
+
+    internal suspend fun restoreLayout(current: String?, legacy: String?) {
+        current?.let(LayoutCodec::decode)
+        legacy?.let(LayoutCodec::decode)
+        store.edit { values ->
+            if (current == null) values.remove(key) else values[key] = current
+            if (legacy == null) values.remove(backupKey) else values[backupKey] = legacy
+        }
+    }
 }

@@ -33,7 +33,7 @@ internal interface ReleaseSettings {
     suspend fun recordCheck(atMs: Long)
 }
 
-private val Context.releasePreferences by preferencesDataStore("release_updates")
+internal val Context.releasePreferences by preferencesDataStore("release_updates")
 
 private class DataStoreReleaseSettings(context: Context) : ReleaseSettings {
     private val store = context.releasePreferences

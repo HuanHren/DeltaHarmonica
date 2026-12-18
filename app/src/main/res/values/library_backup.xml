@@ -1,0 +1,8 @@
+<resources>
+    <string name="backup_title">完整备份与恢复</string>
+    <string name="backup_save">导出完整备份</string>
+    <string name="backup_includes">包含曲谱、收藏、校准、布局和偏好。备份未加密，请妥善保管。</string>
+    <string name="backup_restore">恢复备份</string>
+    <string name="backup_draft">请先保存或放弃校准草稿。</string>
+    <string name="backup_warning">恢复将替换校准、偏好和在线收藏，合并本地曲库并还原同一曲目的名称与收藏状态。其他曲目保留。建议先导出当前备份。请仅恢复可信来源的文件。</string>
+</resources>

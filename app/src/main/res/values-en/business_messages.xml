@@ -32,6 +32,8 @@
     <string name="plan_stretch">Root playback may take %1$d ms longer.</string>
     <string name="plan_overhead">Each gesture reserves %1$d ms. Playback may slow down.</string>
     <string name="plan_split">Recalculated timing for separate register and semitone gestures.</string>
+    <string name="backup_invalid">Restore failed. Check the archive version, integrity, conflicting songs and free space.</string>
+    <string name="backup_failed">Backup failed. Check song integrity, folder access and free space.</string>
     <plurals name="score_unmapped">
         <item quantity="one">%1$d note is unmapped. Playback is unavailable.</item>
         <item quantity="other">%1$d notes are unmapped. Playback is unavailable.</item>
@@ -67,5 +69,13 @@
     <plurals name="plan_conflicts">
         <item quantity="one">%1$d timing conflict (%2$d repeats, %3$d control changes). Note %4$d has %5$d ms and needs %6$d ms.</item>
         <item quantity="other">%1$d timing conflicts (%2$d repeats, %3$d control changes). Note %4$d has %5$d ms and needs %6$d ms.</item>
+    </plurals>
+    <plurals name="backup_saved">
+        <item quantity="one">Backed up %1$d song and settings.</item>
+        <item quantity="other">Backed up %1$d songs and settings.</item>
+    </plurals>
+    <plurals name="backup_restored">
+        <item quantity="one">Restored %1$d song and settings. Restart the app and check calibration.</item>
+        <item quantity="other">Restored %1$d songs and settings. Restart the app and check calibration.</item>
     </plurals>
 </resources>

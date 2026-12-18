@@ -151,6 +151,45 @@ internal fun LibraryPreferences(model: AppViewModel, onLibrary: () -> Unit, onIm
             onClick = onImport)
     }
     DownloadPreferences(model.songs)
+    BackupSection(model, settingsPlaybackIdle())
+}
+
+@Composable
+private fun BackupSection(model: AppViewModel, idle: Boolean) {
+    val context = LocalContext.current
+    val app = context.applicationContext as com.huanhren.deltaharmonica.DeltaHarmonicaApp
+    val busy by model.libraryBusy.collectAsStateWithLifecycle()
+    val imports by model.imports.state.collectAsStateWithLifecycle()
+    val ui by model.state.collectAsStateWithLifecycle()
+    val allowed = idle && !busy && !imports.active && !ui.draftChanged && !ui.saving && !ui.loading
+    var pending by rememberSaveable { mutableStateOf<String?>(null) }
+    val save = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/octet-stream")
+    ) { uri -> if (uri != null) model.transferBackup(app, uri, restore = false) }
+    val open = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
+    ) { pending = it?.toString() }
+    PreferenceGroup(R.string.backup_title) {
+        ArrowPreference(stringResource(R.string.backup_save), summary = stringResource(R.string.backup_includes),
+            modifier = Modifier.settingsAnchor(SettingsEntry.BACKUP), enabled = allowed, onClick = {
+                save.launch("DeltaHarmonica-${java.time.LocalDate.now()}.dhbackup")
+            })
+        ArrowPreference(stringResource(R.string.backup_restore), enabled = allowed,
+            onClick = { open.launch(arrayOf("*/*")) })
+        val result = model.backupResult
+        if (busy || ui.draftChanged || result != null) SupportingText(when {
+            busy -> stringResource(R.string.studio_library_wait)
+            ui.draftChanged -> stringResource(R.string.backup_draft)
+            else -> messageText(checkNotNull(result))
+        }, Modifier.padding(Spacing.card), error = result is com.huanhren.deltaharmonica.message.AppError)
+    }
+    pending?.let { address ->
+        ProductDialog(stringResource(R.string.backup_restore), { pending = null },
+            stringResource(R.string.backup_restore), onConfirm = {
+                pending = null
+                model.transferBackup(app, address.toUri(), restore = true)
+            }, enabled = allowed) { Text(stringResource(R.string.backup_warning)) }
+    }
 }
 
 @Composable

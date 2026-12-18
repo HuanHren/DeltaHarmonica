@@ -134,4 +134,15 @@ class PlayerPreferences internal constructor(private val storage: SharedPreferen
     }
 
     companion object { private const val RECENT_PREFIX = "played_" }
+
+    internal fun reloadAfterRestore() {
+        val restored = PlayerPreferences(storage)
+        mutableAppearance.value = restored.appearance.value
+        mutableSpeed.value = restored.speed.value
+        mutableRange.value = restored.range.value
+        mutableVolumePause.value = restored.volumePause.value
+        mutableVolumeStop.value = restored.volumeStop.value
+        mutableInputBackend.value = restored.inputBackend.value
+        mutableRecent.value = restored.recent.value
+    }
 }

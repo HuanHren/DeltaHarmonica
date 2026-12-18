@@ -32,6 +32,36 @@ class OnlineSongPersistenceTest {
         MonophonyPolicy.HIGHEST_NOTE, false, listOf(ScriptEvent(0, 500, 60, "NOTE_1", Region.NATURAL, false)))
     private val source = OnlineSongOrigin("public1", 42)
 
+    @Test fun schemaBackupIncludesExternalDownloadsFavoritesAndSettingsAndChecksBeforeRestore() = runBlocking {
+        val docs = Documents()
+        val from = SongLibraryRepository(temporary.newFolder(), documents = docs)
+        from.changeDownloadDirectory("music", move = false)
+        val song = from.addOnline("歌曲", original, script, emptyList(), source)
+        val local = from.add("local", SongSourceType.JSON,
+            com.huanhren.deltaharmonica.midi.ScriptCodec.encode(script).toByteArray(), script, emptyList())
+        from.toggleLocalFavorite(local.id)
+        val settings = BackupSettings(calibration = LayoutCodec.encode(DefaultLayouts.create()), preferences = mapOf(
+            "overlay_music" to mapOf("favorites" to PreferenceValue("text", listOf("[]"))),
+            "player_ui" to mapOf("studio_scale" to PreferenceValue("float", listOf("1.2")))))
+        val stream = java.io.ByteArrayOutputStream()
+        assertEquals(2, LibraryBackup.write(stream, from, settings))
+        val good = stream.toByteArray()
+        val to = SongLibraryRepository(temporary.newFolder())
+        for (invalid in listOf(good.copyOf().apply { this[7] = 9 }, good.copyOf(good.size - 4),
+            good.copyOf().apply { this[lastIndex] = (last().toInt() xor 1).toByte() }, good + 1.toByte())) {
+            assertTrue(runCatching { to.restoreBackup(invalid.inputStream()) { fail("Unverified settings") } }.isFailure)
+            assertTrue(to.items.value.isEmpty())
+        }
+        assertTrue(runCatching { to.restoreBackup(good.inputStream()) { error("injected settings failure") } }.isFailure)
+        assertTrue(to.items.value.isEmpty())
+        assertEquals(2, to.restoreBackup(good.inputStream()) { assertEquals(settings, it) })
+        assertArrayEquals(original, to.readOriginal(song.id))
+        assertTrue(to.get(local.id)!!.favorite)
+        assertEquals(script, to.readScript(song.id))
+        assertEquals(2, to.restoreBackup(good.inputStream()) {})
+        assertEquals(2, to.items.value.size)
+    }
+
     private class Documents : DownloadDocuments {
         val files = mutableMapOf<String, ByteArray>()
         var corrupt = false

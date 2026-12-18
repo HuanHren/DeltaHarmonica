@@ -1,0 +1,8 @@
+<resources>
+    <string name="backup_title">Full backup and restore</string>
+    <string name="backup_save">Export full backup</string>
+    <string name="backup_includes">Includes songs, favorites, calibration, layout and preferences. Keep the unencrypted file private.</string>
+    <string name="backup_restore">Restore backup</string>
+    <string name="backup_draft">Save or discard your calibration draft first.</string>
+    <string name="backup_warning">Restoring replaces calibration, preferences and online favorites. Local songs are merged. Matching songs regain their saved names and favorite status. Export a backup first and only restore trusted files.</string>
+</resources>

@@ -118,6 +118,8 @@ enum class MessageCode {
     PLAN_STRETCH,
     PLAN_OVERHEAD,
     PLAN_SPLIT,
+    BACKUP_INVALID,
+    BACKUP_FAILED,
     SCORE_UNMAPPED,
     HYDRA_LOADED,
     DOWNLOAD_KEPT,
@@ -127,6 +129,8 @@ enum class MessageCode {
     PLAN_EXTENDED,
     PLAN_UNVERIFIED,
     PLAN_CONFLICTS,
+    BACKUP_SAVED,
+    BACKUP_RESTORED,
 }
 
 sealed interface AppMessage {
