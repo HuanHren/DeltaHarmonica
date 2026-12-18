@@ -739,10 +739,6 @@ private fun OnlineDetailScreen(
     val chosen = OnlineConversionOptions(customPolicy ?: baseline.policy, customTranspose ?: baseline.transpose)
     var editing by remember { mutableStateOf<OnlineConversionOptions?>(null) }
     var detail by remember { mutableStateOf<OnlineScore?>(null) }
-    var detailError by remember { mutableStateOf<Exception?>(null) }
-    var detailLoading by remember { mutableStateOf(!downloaded) }
-    var detailAttempt by remember { mutableIntStateOf(0) }
-    var detailPercent by remember { mutableStateOf<Int?>(null) }
     var stage by remember { mutableStateOf<OnlineSongStage?>(null) }
     var transferPercent by remember { mutableStateOf<Int?>(null) }
     var actionError by remember { mutableStateOf<Exception?>(null) }
@@ -753,44 +749,21 @@ private fun OnlineDetailScreen(
         if (inspect != null && score != null) value = inspect(score, chosen)
     }
 
-    LaunchedEffect(entry.id, downloaded, localLoading, detailAttempt) {
-        if (downloaded) {
-            detailLoading = false
-            detailError = null
-            return@LaunchedEffect
-        }
-        detailLoading = true
-        if (localLoading) return@LaunchedEffect
-        detailError = null
-        detailPercent = null
-        try {
-            detail = loadDetail(entry, detailAttempt > 0) { read, total ->
-                detailPercent = downloadPercent(read, total)
-            }
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (failure: Exception) {
-            detailError = failure
-        } finally {
-            detailLoading = false
-        }
-    }
-
     fun run(action: PrepareAction) {
-        if (!canPrepare || stage != null || detailLoading || (!downloaded && detail == null)) return
+        if (!canPrepare || stage != null || localLoading) return
         val options = chosen.takeUnless { it == baseline }
         actionError = null
         failedAction = null
         transferPercent = null
         stage = when {
-            action.update || action.refreshDetail -> OnlineSongStage.DOWNLOADING
+            action.update || action.refreshDetail || (!downloaded && detail == null) -> OnlineSongStage.DOWNLOADING
             downloaded -> OnlineSongStage.ACTIVATING
             else -> OnlineSongStage.CONVERTING
         }
         scope.launch {
             try {
-                if (action.refreshDetail) {
-                    detail = loadDetail(entry, true) { read, total ->
+                if (action.refreshDetail || (!downloaded && detail == null)) {
+                    detail = loadDetail(entry, action.refreshDetail) { read, total ->
                         transferPercent = downloadPercent(read, total)
                     }
                 }
@@ -811,7 +784,7 @@ private fun OnlineDetailScreen(
     }
 
     val current = detail?.entry ?: entry
-    val ready = canPrepare && stage == null && !detailLoading && (downloaded || detail != null)
+    val ready = canPrepare && stage == null && !localLoading
     OnlinePage(stringResource(R.string.online_score_details), onBack) { page, padding ->
         LazyColumn(page.testTag("online/details"), contentPadding = padding,
             verticalArrangement = Arrangement.spacedBy(Spacing.item)) {
@@ -838,18 +811,6 @@ private fun OnlineDetailScreen(
                                 if (current.bpm > 0) StudioBadge(stringResource(R.string.online_bpm_value, onlineBpm(current.bpm)))
                                 if (current.difficulty > 0) StudioBadge(onlineDifficulty(current.difficulty))
                             }
-                        }
-                    }
-                }
-            }
-            if (detailLoading) item(key = "detail-loading") {
-                OnlineTransfer(stringResource(R.string.online_loading_details), detailPercent)
-            }
-            detailError?.let { failure ->
-                item(key = "detail-error") {
-                    OnlineNotice(stringResource(R.string.online_detail_error), onlineErrorMessage(failure), error = true) {
-                        SecondaryAction(onClick = { detailAttempt++ }, modifier = Modifier.testTag("online/retry-detail")) {
-                            Text(stringResource(R.string.retry))
                         }
                     }
                 }
@@ -1081,8 +1042,12 @@ private fun OnlineDetails(entry: OnlineEntry) {
                 SupportingText(stringResource(R.string.online_midi_adaptation))
             else -> Unit
         }
-        OnlineMetadata(stringResource(R.string.online_length), musicDuration(entry.durationMs), numeric = true)
-        OnlineMetadata(stringResource(R.string.online_note_count), musicNumber(entry.noteCount), numeric = true)
+        if (entry.durationMs > 0) {
+            OnlineMetadata(stringResource(R.string.online_length), musicDuration(entry.durationMs), numeric = true)
+        }
+        if (entry.noteCount > 0) {
+            OnlineMetadata(stringResource(R.string.online_note_count), musicNumber(entry.noteCount), numeric = true)
+        }
         if (entry.difficulty > 0) {
             OnlineMetadata(stringResource(R.string.online_difficulty), onlineDifficulty(entry.difficulty), numeric = true)
         }

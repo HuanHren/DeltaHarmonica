@@ -161,10 +161,8 @@ internal class GameMusicCenter(
     private var compatibility: SongCompatibilityReport? = null
     private var catalogJob: Job? = null
     private var searchJob: Job? = null
-    private var detailJob: Job? = null
     private var transferJob: Job? = null
     private var catalogFailure: String? = null
-    private var detailFailure: String? = null
     private var operation: String? = null
     private var transferMessage: String? = null
     private var transferSequence = 0
@@ -325,30 +323,13 @@ internal class GameMusicCenter(
         render()
     }
 
-    private fun openDetail(entry: OnlineEntry, refresh: Boolean = false) {
+    private fun openDetail(entry: OnlineEntry) {
         releaseKeyboard()
-        detailJob?.cancel()
         currentEntry = entry
         currentLocal = null
         score = null
         compatibility = null
-        detailFailure = null
         transferMessage = null
-        if (entry.id !in cached || refresh) {
-            detailJob = scope.launch {
-                try {
-                    val loaded = model.onlineLibrary.detail(entry, refresh)
-                    score = loaded
-                    compatibility = model.inspectOnlineSong(loaded, layout())
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (error: Exception) {
-                    detailFailure = error.localizedMessage ?: label(R.string.online_detail_error)
-                } finally {
-                    if (currentEntry?.id == entry.id) render()
-                }
-            }
-        }
         detailScroll.scrollTo(0, 0)
         render()
     }
@@ -363,7 +344,6 @@ internal class GameMusicCenter(
     }
 
     private fun backToList() {
-        detailJob?.cancel()
         currentEntry = null
         currentLocal = null
         render()
@@ -380,7 +360,40 @@ internal class GameMusicCenter(
         transferJob = scope.launch {
             var stage = R.string.online_downloading
             try {
-                model.prepareOnlineSong(entry, selected, layout(), activate, onStage = {
+                val transferLayout = layout()
+                val requested = when {
+                    entry.id in cached -> null
+                    selected?.entry?.id == entry.id -> selected
+                    else -> {
+                        operation = label(R.string.online_downloading)
+                        renderStatus()
+                        model.onlineLibrary.detail(entry) { bytes, total ->
+                            if (total != null && total > 0) view.post {
+                                if (sequence == transferSequence && stage == R.string.online_downloading) {
+                                    operation = label(R.string.online_transfer_percent, label(stage), (bytes * 100 / total).toInt())
+                                    renderStatus()
+                                }
+                            }
+                        }
+                    }
+                }
+                if (requested != null) {
+                    stage = R.string.online_converting
+                    operation = label(R.string.score_compatibility_checking)
+                    renderStatus()
+                    val report = model.inspectOnlineSong(requested, transferLayout)
+                    if (currentEntry?.id == entry.id) {
+                        score = requested
+                        compatibility = report
+                    }
+                    check(report.status != SongCompatibility.INCOMPATIBLE) {
+                        songCompatibilityLabel(context, report.status)
+                    }
+                    check(!activate || report.unmappedCount == 0) {
+                        label(R.string.game_music_unmapped, report.unmappedCount)
+                    }
+                }
+                model.prepareOnlineSong(requested?.entry ?: entry, requested, transferLayout, activate, onStage = {
                     stage = when (it) {
                         OnlineSongStage.DOWNLOADING -> R.string.online_downloading
                         OnlineSongStage.CONVERTING -> R.string.online_converting
@@ -528,9 +541,8 @@ internal class GameMusicCenter(
 
     private fun renderDetail(entry: OnlineEntry?, item: SongLibraryItem?) {
         val cachedItem = entry?.id?.let(cached::get)
-        status.text = operation ?: transferMessage ?: detailFailure ?: when {
+        status.text = operation ?: transferMessage ?: when {
             entry != null && cachedItem != null -> label(R.string.online_available_offline)
-            detailJob?.isActive == true && score == null -> label(R.string.online_loading_details)
             score?.stale == true -> label(R.string.online_cached_details)
             else -> ""
         }
@@ -573,12 +585,16 @@ internal class GameMusicCenter(
                 render()
             }
         }
-        if (detailFailure != null) actions.action(label(R.string.retry)) { openDetail(entry, true) }
         detailBody.addView(actions)
+        val composer = selected.composer.ifBlank { label(R.string.online_unknown_composer) }
         val bpm = if (selected.bpm > 0) NumberFormat.getNumberInstance().format(selected.bpm) else "—"
-        detailBody.addView(style.text(label(R.string.game_music_online_meta,
-            selected.composer.ifBlank { label(R.string.online_unknown_composer) },
-            bpm, songDuration(selected.durationMs), selected.noteCount)))
+        val metadata = if (selected.noteCount > 0) {
+            label(R.string.game_music_online_meta, composer, bpm, songDuration(selected.durationMs), selected.noteCount)
+        } else {
+            listOfNotNull(composer, bpm.takeIf { selected.bpm > 0 }?.let { "$it BPM" },
+                selected.durationMs.takeIf { it > 0 }?.let(::songDuration)).joinToString(" · ")
+        }
+        detailBody.addView(style.text(metadata))
         detailBody.addView(style.text(label(R.string.online_uploader) + "  " + selected.uploader))
         if (selected.difficulty > 0) detailBody.addView(style.text(label(R.string.online_difficulty_level, selected.difficulty)))
         if (selected.tags.isNotEmpty()) detailBody.addView(style.text(selected.tags.joinToString(" · ")))
@@ -588,13 +604,13 @@ internal class GameMusicCenter(
             detailBody.addView(style.text(label(R.string.game_music_unmapped, current.unmappedCount)))
         }
         (current?.errors.orEmpty() + current?.warnings.orEmpty()).take(8).forEach { detailBody.addView(style.text(it)) }
-        val ready = score != null && current != null && current.status != SongCompatibility.INCOMPATIBLE
-        val playable = ready && current.unmappedCount == 0
+        val ready = transferJob?.isActive != true && !model.libraryBusy.value && !model.imports.state.value.active
+        val playable = current == null || (current.status != SongCompatibility.INCOMPATIBLE && current.unmappedCount == 0)
         val download = row()
         if (cachedItem == null) download.action(label(R.string.online_download_only),
-            enabled = ready && transferJob?.isActive != true && !model.libraryBusy.value) { transfer(selected, false) }
+            enabled = ready && current?.status != SongCompatibility.INCOMPATIBLE) { transfer(selected, false) }
         download.action(label(if (cachedItem == null) R.string.online_download_play else R.string.online_play),
-            enabled = mayActivate() && (cachedItem != null || playable), primary = true) { transfer(selected, true) }
+            enabled = ready && mayActivate() && (cachedItem != null || playable), primary = true) { transfer(selected, true) }
         detailBody.addView(download)
     }
 
