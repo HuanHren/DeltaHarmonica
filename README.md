@@ -6,7 +6,7 @@ Android 游戏口琴演奏助手。可搜索和下载公开曲谱，也可导入
 
 [正式版下载](https://github.com/HuanHren/DeltaHarmonica/releases/latest) · [更新日志](CHANGELOG.md) · [2.6.1 音频引擎与发布验收](docs/MELODICA_AUDIO.md)
 
-> **GitHub v2.5.1、v2.5.2 可直接覆盖升级，无需卸载。** 如果你仍在使用 GitHub v2.5.0，因签名已更换，请先导出曲谱并确认备份可用，记录校准和偏好设置，再卸载旧版、安装新版。卸载会清除应用本地数据。
+> **[下载 2.6.3 正式 APK](https://github.com/HuanHren/DeltaHarmonica/releases/download/v2.6.3/DeltaHarmonica-v2.6.3-release.apk)** · [SHA-256 校验文件](https://github.com/HuanHren/DeltaHarmonica/releases/download/v2.6.3/SHA256SUMS.txt)。GitHub v2.5.1 至 v2.6.2 的同签名版本可直接覆盖升级，无需卸载。 如果你仍在使用 GitHub v2.5.0，因签名已更换，请先导出曲谱并确认备份可用，记录校准和偏好设置，再卸载旧版、安装新版。卸载会清除应用本地数据。
 
 ## 本地试听
 
