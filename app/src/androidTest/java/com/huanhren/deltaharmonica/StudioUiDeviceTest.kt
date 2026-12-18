@@ -737,6 +737,18 @@ class StudioUiDeviceTest {
         captureIsolatedFrame(if (landscape) "overlay-landscape-expanded" else "overlay-portrait-expanded")
         onActivity {
             assertOverlayControls(panel.view)
+            val speed = panel.view.descendants().filterIsInstance<SeekBar>().single()
+            val down = SystemClock.uptimeMillis()
+            fun send(action: Int, x: Float) {
+                val e = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, x, speed.height / 2f, 0)
+                try { speed.dispatchTouchEvent(e) } finally { e.recycle() }
+            }
+            send(MotionEvent.ACTION_DOWN, speed.width * .3f)
+            send(MotionEvent.ACTION_MOVE, speed.width * .9f)
+            assertTrue(speed.progress > 10)
+            send(MotionEvent.ACTION_CANCEL, speed.width * .9f)
+            assertEquals(10, speed.progress)
+            assertEquals(1.0, fixture.midiWorkspace.speed, 0.0)
             panel.view.descendants().filterIsInstance<TextView>().single { it.text == getString(R.string.overlay_sync_action) }.performClick()
             assertTrue(panel.view.descendants().filterIsInstance<TextView>().any { it.text == getString(R.string.overlay_sync_hint) })
         }

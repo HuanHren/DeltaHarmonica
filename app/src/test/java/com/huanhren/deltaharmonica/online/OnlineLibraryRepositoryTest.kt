@@ -8,6 +8,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
@@ -202,6 +203,64 @@ class OnlineLibraryRepositoryTest {
         val result = withTimeout(3000) { repo.detail("song_a") }
         released.countDown()
         assertEquals("song_a", result.entry.id)
+        assertEquals(2, calls.get())
+    }
+
+    @Test
+    fun forcedRefreshWaitsForOrdinaryRequestAndSharesOneNewResponse() = runBlocking {
+        val requested = CountDownLatch(1)
+        val released = CountDownLatch(1)
+        val calls = AtomicInteger()
+        route("score/song_a") {
+            if (calls.incrementAndGet() > 1) {
+                assertEquals("no-cache", requestHeaders.getFirst("Cache-Control"))
+                reply(detail.replace("YWJj", "ZGVm"))
+            } else {
+                requested.countDown()
+                released.await(4, TimeUnit.SECONDS)
+                reply(detail)
+            }
+        }
+        val repo = repository(config.copy(readTimeoutMs = 5000))
+        val ordinary = async { repo.detail("song_a") }
+        withTimeout(3000) { while (requested.count > 0) delay(5) }
+        val refreshes = List(2) {
+            async(start = CoroutineStart.UNDISPATCHED) { repo.detail("song_a", force = true) }
+        }
+        released.countDown()
+        assertEquals("YWJj", ordinary.await().payload)
+        refreshes.forEach { assertEquals("ZGVm", it.await().payload) }
+        assertEquals("ZGVm", repo.detail("song_a").payload)
+        assertEquals(2, calls.get())
+    }
+
+    @Test
+    fun clearedCacheDoesNotRejoinAnOlderDetailRequest() = runBlocking {
+        val requested = CountDownLatch(1)
+        val released = CountDownLatch(1)
+        val calls = AtomicInteger()
+        route("score/song_a") {
+            if (calls.incrementAndGet() == 1) {
+                requested.countDown()
+                released.await(4, TimeUnit.SECONDS)
+                reply(detail)
+            } else {
+                reply(detail.replace("YWJj", "ZGVm"))
+            }
+        }
+        val repo = repository(config.copy(readTimeoutMs = 5000))
+        val old = async { repo.detail("song_a") }
+        try {
+            withTimeout(3000) { while (requested.count > 0) delay(5) }
+            repo.clearCache()
+            val fresh = async { repo.detail("song_a") }
+            withTimeout(3000) { while (calls.get() < 2) delay(5) }
+            assertEquals("ZGVm", fresh.await().payload)
+        } finally {
+            released.countDown()
+        }
+        assertEquals("YWJj", old.await().payload)
+        assertEquals("ZGVm", repo.detail("song_a").payload)
         assertEquals(2, calls.get())
     }
 

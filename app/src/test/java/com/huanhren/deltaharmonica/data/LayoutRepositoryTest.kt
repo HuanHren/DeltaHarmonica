@@ -31,6 +31,23 @@ class LayoutRepositoryTest {
         } finally { secondScope.coroutineContext.job.cancelAndJoin() }
     }
 
+    @Test fun staleEditorCannotOverwriteAnotherEditorsCalibration() = runBlocking {
+        val file = temporary.root.resolve("conflict.preferences_pb")
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        try {
+            val repo = LayoutRepository(PreferenceDataStoreFactory.create(scope = scope) { file })
+            val original = DefaultLayouts.create(1000L)
+            repo.saveDraft(original, expected = null)
+            val newer = original.copy(name = "new calibration")
+            repo.saveDraft(newer, expected = original)
+            for (base in listOf(null, original)) {
+                val failure = runCatching { repo.saveDraft(original, expected = base) }.exceptionOrNull()
+                assertTrue(failure is IllegalStateException)
+                assertEquals(newer, repo.load())
+            }
+        } finally { scope.coroutineContext.job.cancelAndJoin() }
+    }
+
     @Test fun damagedStoredJsonIsNotSilentlyReplaced() = runBlocking {
         val file = temporary.newFile("damaged.preferences_pb").also { it.delete() }
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)

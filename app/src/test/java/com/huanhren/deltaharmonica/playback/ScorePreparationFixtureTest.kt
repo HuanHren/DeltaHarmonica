@@ -29,7 +29,7 @@ class ScorePreparationFixtureTest {
     private val layout = DefaultLayouts.create(1).copy(referenceDisplay = ReferenceDisplay(2670, 1200))
     private val profile = requireNotNull(layout.profile)
 
-    @Test fun sampleLSkipsChromaticNotesWithoutMovingTheSelectionClockOrCuttingTheTail() {
+    @Test fun sampleLRetunesChromaticNotesWithoutMovingTheScoreClockOrDroppingTheTail() {
         val input = Sequence(Sequence.PPQ, 500, 1)
         input.tracks.single().apply {
             note(0, 40, 60)
@@ -51,16 +51,22 @@ class ScorePreparationFixtureTest {
             rootTiming = RootPlaybackTiming(), skipSemitone = true)
 
         assertTrue(plan.fatalErrors.toString(), plan.isPlayableSelection(5))
-        assertEquals(3, plan.skippedSemitoneNotes)
-        assertEquals(listOf(2, 4), plan.events.map { it.sourceIndex })
-        assertEquals(listOf(53, 62), plan.events.map { it.event.midiNote })
-        assertEquals(listOf(3, 1), plan.events.map { it.noteKeyIndex })
-        assertEquals(listOf(128L, 413L), plan.events.map { it.requestedStartMs })
+        assertEquals(3, plan.adjustedSemitoneNotes)
+        assertEquals(listOf(1, 2, 3, 4, 5), plan.events.map { it.sourceIndex })
+        assertEquals(listOf(62, 53, 74, 62, 50), plan.events.map { it.event.midiNote })
+        assertEquals(listOf(1, 3, 1, 1, 1), plan.events.map { it.noteKeyIndex })
+        assertEquals(listOf(0L, 128L, 233L, 413L, 1964L), plan.events.map { it.requestedStartMs })
+        assertEquals(imported.events.drop(1).map { it.durationMs }, plan.events.map { it.event.durationMs })
         assertTrue(plan.events.none { it.semitoneSwitch || it.event.semitoneEnabled })
         val tail = plan.events.last()
-        assertEquals(413L, tail.predictedStartMs)
-        assertEquals(1_501L, tail.predictedEndMs - tail.predictedStartMs)
-        assertEquals(1_914L, plan.estimatedTotalMs)
+        assertEquals(1_964L, tail.predictedStartMs)
+        assertEquals(65L, tail.predictedEndMs - tail.predictedStartMs)
+        assertEquals(2_029L, plan.estimatedTotalMs)
+        // With the following attack outside the selection the whole long note rings out.
+        val sustained = PlaybackPlanner.plan(imported, layout, Region.NATURAL, false, 4, 1, 2.0,
+            rootTiming = RootPlaybackTiming(), skipSemitone = true)
+        assertEquals(0L, sustained.events.single().predictedStartMs)
+        assertEquals(1_501L, sustained.estimatedTotalMs)
         verifyRootReplay("L-skip-semitone", plan)
     }
 

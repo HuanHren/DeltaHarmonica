@@ -1,0 +1,7 @@
+<resources>
+    <string name="preview_stop_audio">Stop preview</string>
+    <string name="preview_return_player">Return to player</string>
+    <string name="player_stop_performance">Stop performance</string>
+    <string name="player_diagnostic_errors">Errors · %1$d</string>
+    <string name="player_diagnostic_warnings">Warnings · %1$d</string>
+</resources>

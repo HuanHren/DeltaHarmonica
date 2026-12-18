@@ -4,12 +4,11 @@ import com.huanhren.deltaharmonica.midi.PerformanceScript
 import com.huanhren.deltaharmonica.model.Region
 import com.huanhren.deltaharmonica.model.InstrumentRuntimeState
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.map
 
 data class PreparedPlayback(val script: PerformanceScript, val plan: PlaybackPlan, val region: Region,
     val semitone: Boolean, val start: Int, val count: Int, val speed: Double, val warningsConfirmed: Boolean,
-    val songId: String? = null)
+    val songId: String? = null, val calibratedLayout: com.huanhren.deltaharmonica.model.InstrumentLayout? = null)
 
 /** Only held in process memory; a process restart requires a new Dry-run. */
 enum class PlaybackStatus { READY, CHECKING, CONFIRMING, WAITING_FOR_GAME, PLAYING, PAUSING, PAUSED, STOPPING, COMPLETED, FAILED }
@@ -47,8 +46,9 @@ object PlaybackPreparation {
     val progress = MutableStateFlow(PlaybackProgress())
     val runtimeState = MutableStateFlow(InstrumentRuntimeState())
     val actualTimings = mutableMapOf<Int, ActualTiming>()
-    private val mutableTimings = MutableStateFlow<Map<Int, ActualTiming>>(emptyMap())
-    val timingsFlow: StateFlow<Map<Int, ActualTiming>> = mutableTimings.asStateFlow()
+    // Only a visible diagnostics page needs snapshots. Conflate updates while it is busy.
+    private val timingRevision = MutableStateFlow(0L)
+    internal val timingsFlow = timingRevision.map { synchronized(this) { actualTimings.toMap() } }
 
     internal fun beginSession(songId: String? = null, cancelStart: () -> Unit): Session? {
         if (session != null) return null
@@ -94,12 +94,18 @@ object PlaybackPreparation {
     }
 
     @Synchronized
+    internal fun clearTimings() {
+        actualTimings.clear()
+        timingRevision.value++
+    }
+
+    @Synchronized
     internal fun recordTiming(index: Int, timing: ActualTiming) {
         if (actualTimings.size >= 1_024 && index !in actualTimings) {
             actualTimings.remove(actualTimings.keys.first())
         }
         actualTimings[index] = timing
-        mutableTimings.value = actualTimings.toMap()
+        timingRevision.value++
     }
 
     /** Record from acknowledged input progress, independent of the observers of [progress]. */
@@ -136,8 +142,7 @@ object PlaybackPreparation {
     @Synchronized
     fun clearCompletedHistory() {
         check(activeRunner == null && cancelPendingStart == null) { "播放会话仍在执行" }
-        actualTimings.clear()
-        mutableTimings.value = emptyMap()
+        clearTimings()
         progress.value=PlaybackProgress()
     }
 }

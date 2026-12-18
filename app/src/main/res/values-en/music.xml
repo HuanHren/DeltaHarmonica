@@ -13,7 +13,6 @@
     <string name="library_no_matches_hint">Clear the filters or search for another title.</string>
     <string name="library_clear_filters">Clear filters</string>
     <string name="library_empty">Your library is empty</string>
-    <string name="library_empty_hint">Import MIDI or JSON scripts to choose tracks from inside the game.</string>
     <string name="library_rename">Rename</string>
     <string name="library_delete_track">Delete track</string>
     <string name="library_rename_track">Rename track</string>
@@ -218,7 +217,6 @@
     <string name="player_error_profile">The instrument profile or key mapping does not match</string>
     <string name="player_error_semitone">Confirm the semitone switch in the game before playback</string>
     <string name="player_error_skip_semitone_sync">Turn off the semitone switch in the game and sync again</string>
-    <string name="player_error_skip_semitone_empty">This selection has no playable notes with Skip semitones on</string>
     <string name="player_error_unmapped">The script contains %1$d unmapped notes and cannot be played</string>
     <string name="player_error_delay">Playback stopped because an event was more than 2,000 ms late</string>
     <string name="player_error_environment">The display or accessibility service changed during playback</string>

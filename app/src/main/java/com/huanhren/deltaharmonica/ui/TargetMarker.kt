@@ -44,8 +44,10 @@ fun BoxScope.TargetMarker(
     val latestTarget by rememberUpdatedState(target)
     val latestMove by rememberUpdatedState(onMove)
     val latestSelect by rememberUpdatedState(onSelect)
+    // Keep an in-progress drag separate from the editable calibration.
+    var dragPoint by remember(target.id, geometry, onMove != null) { mutableStateOf<ScreenPoint?>(null) }
     var modifier = Modifier.align(AbsoluteAlignment.TopLeft).absoluteOffset {
-        val point = Coordinates.toLocal(target.position, geometry.origin, geometry.display.size)
+        val point = dragPoint ?: Coordinates.toLocal(target.position, geometry.origin, geometry.display.size)
         IntOffset((point.x - radius).roundToInt(), (point.y - radius).roundToInt())
     }.requiredSize(56.dp).semantics {
         contentDescription = target.label
@@ -53,13 +55,15 @@ fun BoxScope.TargetMarker(
     }
     if (onSelect != null) modifier = modifier.clickable(onClick = onSelect)
     if (onMove != null) modifier = modifier.pointerInput(target.id, geometry) {
-        var dragPoint: ScreenPoint? = null
         detectDragGestures(
             onDragStart = {
                 latestSelect?.invoke()
                 dragPoint = Coordinates.toLocal(latestTarget.position, geometry.origin, geometry.display.size)
             },
-            onDragEnd = { dragPoint = null },
+            onDragEnd = {
+                dragPoint?.let { latestMove?.invoke(Coordinates.fromLocal(it, geometry.origin, geometry.display.size)) }
+                dragPoint = null
+            },
             onDragCancel = { dragPoint = null },
         ) { change, amount ->
             change.consume()
@@ -68,7 +72,6 @@ fun BoxScope.TargetMarker(
             val x = (local.x + amount.x).coerceIn(radius, (geometry.size.width - radius).coerceAtLeast(radius))
             val y = (local.y + amount.y).coerceIn(radius, (geometry.size.height - radius).coerceAtLeast(radius))
             dragPoint = ScreenPoint(x, y)
-            latestMove?.invoke(Coordinates.fromLocal(ScreenPoint(x, y), geometry.origin, geometry.display.size))
         }
     }
     val colors = StudioTheme.colorScheme

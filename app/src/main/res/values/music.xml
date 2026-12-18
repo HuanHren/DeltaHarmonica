@@ -13,7 +13,6 @@
     <string name="library_no_matches_hint">清除筛选或搜索其他曲名。</string>
     <string name="library_clear_filters">清除筛选</string>
     <string name="library_empty">还没有曲目</string>
-    <string name="library_empty_hint">导入 MIDI 文件，开始你的第一次演奏。</string>
     <string name="library_rename">重命名</string>
     <string name="library_delete_track">删除曲目</string>
     <string name="library_rename_track">重命名曲目</string>
@@ -218,7 +217,6 @@
     <string name="player_error_profile">乐器配置或键位映射不匹配</string>
     <string name="player_error_semitone">半音状态未知，请先确认游戏中的半音开关</string>
     <string name="player_error_skip_semitone_sync">请在游戏内关闭半音并重新同步</string>
-    <string name="player_error_skip_semitone_empty">开启跳过半音后没有可演奏的音符</string>
     <string name="player_error_unmapped">脚本有 %1$d 个未映射音符，不能真实播放</string>
     <string name="player_error_delay">事件延迟超过 2000 ms，已停止后续事件</string>
     <string name="player_error_environment">显示环境或无障碍服务已变化</string>

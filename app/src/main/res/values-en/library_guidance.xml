@@ -1,0 +1,8 @@
+<resources>
+    <string name="home_latest_added">Recently added</string>
+    <string name="library_first_song">Import a score or download one from the online library to listen offline.</string>
+    <string name="library_favorited">Favorited</string>
+    <string name="home_preview_hint">Preview a song first. Calibrate when you’re ready to play in the game.</string>
+    <string name="home_download_hint">Find and download scores</string>
+    <string name="home_import_hint">MIDI, RMID, ZIP, DFHS1 or JSON</string>
+</resources>

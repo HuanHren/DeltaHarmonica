@@ -32,7 +32,8 @@ internal class PreviewScore private constructor(val script: PerformanceScript, v
         }
         return left
     }
-    fun at(ms: Long) = notes.getOrNull(firstVisible(ms))?.takeIf { it.startTimeMs <= ms }
+    fun plannedAt(ms: Long) = plan.events.getOrNull(firstVisible(ms))?.takeIf { it.event.startTimeMs <= ms }
+    fun at(ms: Long) = plannedAt(ms)?.event
 
     companion object {
         fun prepare(script: PerformanceScript, layout: InstrumentLayout?, skip: Boolean, check: () -> Unit = {}): PreviewScore? {

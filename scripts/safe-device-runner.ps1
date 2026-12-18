@@ -196,8 +196,10 @@ try {
             if ($result -cnotcontains 'Success') { throw 'Package manager did not explicitly confirm installation' }
             Confirm-InstalledApk $apk.expected.applicationId $apk.digest
         }
-        $classes = @('IsolatedStorageDeviceTest','DocumentTransferDeviceTest','ImportLifecycleDeviceTest','MidiImportDeviceTest','WorkspaceProtectionDeviceTest','StageOneDeviceTest#rtlCanvasKeepsPhysicalScreenCoordinates','StageOneDeviceTest#dragSaveRecreateAndReload','ProductUiDeviceTest','StudioUiDeviceTest','OnlineLibraryUiDeviceTest')
-        $expectedCount = 35
+        $classes = @('IsolatedStorageDeviceTest','DocumentTransferDeviceTest','ImportLifecycleDeviceTest','MidiImportDeviceTest','WorkspaceProtectionDeviceTest','StageOneDeviceTest#rtlCanvasKeepsPhysicalScreenCoordinates','StageOneDeviceTest#dragSaveRecreateAndReload','ProductUiDeviceTest','StudioUiDeviceTest','OnlineLibraryUiDeviceTest',
+            'VisualPreviewDeviceTest#skipSwitchRetunesEveryNoteAndRestoresTheOriginalPitch',
+            'VisualPreviewDeviceTest#playerOpensRollSeeksAndRestoresFullRange')
+        $expectedCount = 37
         $rootTestCount = 8
         $liveArguments = @()
         if ($LiveOnlineLibrary) {

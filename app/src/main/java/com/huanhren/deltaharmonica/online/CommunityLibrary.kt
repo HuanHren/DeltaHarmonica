@@ -41,8 +41,7 @@ internal class CommunityLibrary(
     data class Result(val snapshot: Snapshot, val reason: String? = null)
     private data class Loaded<T>(val value: T, val ttl: Long?)
 
-    suspend fun catalog(source: OnlineSource, force: Boolean): Result {
-        val epoch = cache.generation()
+    suspend fun catalog(source: OnlineSource, force: Boolean, epoch: Long): Result {
         val name = "catalog-${source.key}.cache"
         val record = cache.read(name, MAX_CATALOG)
         val saved = record?.let {
@@ -80,9 +79,9 @@ internal class CommunityLibrary(
         selected: OnlineEntry?,
         force: Boolean,
         progress: ((Long, Long?) -> Unit)?,
+        epoch: Long,
         load: suspend () -> Result,
     ): OnlineScore {
-        val epoch = cache.generation()
         val name = "score-$id.cache"
         val record = cache.read(name, MAX_DETAIL)
         val saved = record?.let {

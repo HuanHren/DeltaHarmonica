@@ -125,6 +125,14 @@ class StageOneDeviceTest {
         // Last key is away from the control panel and has enough room for an inward drag.
         val keyLabel = app.getString(R.string.overlay_key, 8)
         val before = compose.onNodeWithContentDescription(keyLabel).fetchSemanticsNode().boundsInRoot.center
+        val draftBefore = app.model.state.value.draft
+        compose.onNodeWithContentDescription(keyLabel).performTouchInput {
+            down(center)
+            moveBy(Offset(-70f, -60f))
+            moveBy(Offset(-20f, -20f))
+            cancel()
+        }
+        compose.runOnIdle { assertEquals(draftBefore, app.model.state.value.draft) }
         compose.onNodeWithContentDescription(keyLabel).performTouchInput {
             swipe(center, center + Offset(-80f, -70f), durationMillis = 450)
         }

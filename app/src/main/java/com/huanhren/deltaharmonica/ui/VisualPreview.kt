@@ -38,6 +38,17 @@ private fun stamp(ms: Long) = (ms / 60000).toString() + ":" + (ms / 1000 % 60).t
     "." + (ms / 10 % 100).toString().padStart(2, '0')
 internal val orange = Color(0xFFFF902E)
 
+internal fun SemanticsPropertyReceiver.previewSeek(player: PreviewPlayer, score: PreviewScore, position: Long) {
+    progressBarRangeInfo = ProgressBarRangeInfo(position.toFloat(), 0f..score.duration.toFloat())
+    setProgress { target ->
+        if (!target.isFinite() || player.state.value.score !== score) false
+        else {
+            player.seek(target.roundToLong())
+            true
+        }
+    }
+}
+
 @Composable
 internal fun OctaveSwitch(model: AppViewModel, editable: Boolean) {
     val busy by model.libraryBusy.collectAsStateWithLifecycle()
@@ -56,15 +67,19 @@ internal fun PreviewStrip(player: PreviewPlayer, editable: Boolean, expand: () -
         R.string.session_resume else R.string.preview_play)
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Spacing.small)) {
-        Column(Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).clickable(onClick = expand)
-            .testTag("preview/open").padding(horizontal = 6.dp, vertical = 4.dp)) {
-            Text(stringResource(R.string.preview_title) + "  ›", style = StudioTypography.labelLarge)
+        Column(Modifier.weight(1f).heightIn(min = Spacing.touchTarget).clip(RoundedCornerShape(12.dp)).clickable(role = Role.Button, onClick = expand)
+            .testTag("preview/open").padding(horizontal = 6.dp, vertical = 4.dp),
+            verticalArrangement = Arrangement.Center) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.fine)) {
+                Text(stringResource(R.string.preview_title), style = StudioTypography.labelLarge)
+                ProductGlyph(ProductIcon.Chevron, StudioTheme.colorScheme.onSurfaceSecondary, Modifier.size(14.dp))
+            }
             Overview(s, null, Modifier.fillMaxWidth().height(36.dp))
         }
         MusicIconButton(if (playing) ProductIcon.Pause else ProductIcon.Play, label, player::toggle,
             Modifier.testTag("preview/quick"), enabled = editable && s.score != null,
             background = orange.copy(.16f), foreground = StudioTheme.colorScheme.onSurface, animateGlyph = true)
-        if (s.mode != PreviewMode.IDLE) MusicIconButton(ProductIcon.Stop, stringResource(R.string.overlay_stop), player::stop)
+        if (s.mode != PreviewMode.IDLE) MusicIconButton(ProductIcon.Stop, stringResource(R.string.preview_stop_audio), player::stop)
     }
     if (s.failed) SupportingText(stringResource(R.string.preview_failure), error = true)
     val missing = s.score?.script?.provenance?.unmappedCount ?: 0
@@ -80,19 +95,33 @@ internal fun VisualPreview(model: AppViewModel, title: String, editable: Boolean
     var zoom by rememberSaveable(w.songId) { mutableFloatStateOf(1f) }
     Text(title, style = StudioTypography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
     if (score != null) {
+        val shortWindow = rememberViewportHeightDp() < 480.dp
+        if (shortWindow) PreviewTransport(player, s, score.duration, editable)
         val window = RollWindow(score.duration, s.position, zoom)
+        val progress = spokenTimeline(s.position, score.duration)
         Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(StudioTheme.colorScheme.surface)) {
-            Overview(s, window, Modifier.fillMaxWidth().height(54.dp).testTag("preview/overview")
-                .pointerInput(score) { detectTapGestures { player.seek((it.x / size.width * score.duration).roundToLong()) } })
+            Overview(s, window, Modifier.fillMaxWidth().height(maxOf(Spacing.touchTarget, 54.dp)).testTag("preview/overview")
+                .semantics {
+                    previewSeek(player, score, s.position)
+                    stateDescription = progress
+                }
+                .pointerInput(score) {
+                    detectTapGestures {
+                        if (size.width > 0 && player.state.value.score === score) {
+                            player.seek((it.x / size.width * score.duration).roundToLong())
+                        }
+                    }
+                })
             PianoRoll(s, score, player, zoom) { zoom = it }
             SpectrumView(s)
         }
-        val n = score.at(s.position)
+        val planned = score.plannedAt(s.position)
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.weight(1f)) {
-                if (n == null) SupportingText(stringResource(R.string.preview_rest))
+                if (planned == null) SupportingText(stringResource(R.string.preview_rest))
                 else {
-                    val original = (n.beforeOctave ?: n.midiNote) - score.script.transpose
+                    val n = planned.event
+                    val original = planned.sourcePitch(score.script)
                     Text(stringResource(R.string.preview_note, pitch(original), pitch(n.midiNote),
                         frequency(n.midiNote).roundToInt()), style = StudioTypography.labelLarge)
                     SupportingText(stamp(n.startTimeMs) + "  ·  " + n.durationMs + " ms  ·  MIDI " + n.midiNote)
@@ -107,23 +136,7 @@ internal fun VisualPreview(model: AppViewModel, title: String, editable: Boolean
                 Text("+", Modifier.semantics { contentDescription = label }, style = StudioTypography.titleLarge)
             }
         }
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(Spacing.small)) {
-            Button(onClick = player::toggle, enabled = editable, modifier = Modifier.weight(1f).testTag("preview/play"),
-                colors = ButtonDefaults.buttonColors(color = orange, contentColor = Color(0xFF321900))) {
-                val playing = s.mode == PreviewMode.PLAYING
-                PlayerButtonLabel(if (playing) ProductIcon.Pause else ProductIcon.Play,
-                    when (s.mode) {
-                        PreviewMode.PAUSED -> R.string.session_resume
-                        PreviewMode.PLAYING -> R.string.session_pause
-                        else -> R.string.preview_play
-                    })
-            }
-            MusicIconButton(ProductIcon.Stop, stringResource(R.string.overlay_stop), player::stop,
-                Modifier.testTag("preview/stop"), background = StudioTheme.colorScheme.surface)
-            Text(stamp(s.position) + "\n" + stamp(score.duration), style = StudioTypography.value)
-        }
-        if (s.failed) SupportingText(stringResource(R.string.preview_failure), error = true)
+        if (!shortWindow) PreviewTransport(player, s, score.duration, editable)
         FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
             TextAction({ player.select(s.position, s.end) }, Modifier.testTag("preview/start"), s.position < s.end) {
                 Text(stringResource(R.string.preview_start))
@@ -140,8 +153,8 @@ internal fun VisualPreview(model: AppViewModel, title: String, editable: Boolean
         PlaybackSpeedSlider(stringResource(R.string.player_speed_title), w.speed, editable) { model.changePlan { speed = it } }
         SupportingText(stringResource(R.string.preview_roll))
         if (score.folded > 0) SupportingText(stringResource(R.string.preview_folded, score.folded))
-        if (score.plan.skippedSemitoneNotes > 0)
-            SupportingText(stringResource(R.string.preview_skipped, score.plan.skippedSemitoneNotes))
+        if (score.plan.adjustedSemitoneNotes > 0)
+            SupportingText(stringResource(R.string.preview_adjusted, score.plan.adjustedSemitoneNotes))
     } else SupportingText(stringResource(R.string.preview_empty))
     val unmapped = w.report?.compatibility?.unmappedCount ?: 0
     if (unmapped > 0) SupportingText(stringResource(R.string.preview_unmapped, unmapped), error = true)
@@ -149,6 +162,30 @@ internal fun VisualPreview(model: AppViewModel, title: String, editable: Boolean
         stringResource(R.string.player_skip_semitone), summary = stringResource(R.string.preview_skip_semitone_summary),
         enabled = editable, modifier = Modifier.testTag("preview/skip-semitone"))
     OctaveSwitch(model, editable)
+}
+
+@Composable
+private fun PreviewTransport(player: PreviewPlayer, s: PreviewState, duration: Long, editable: Boolean) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Spacing.small)) {
+        Button(onClick = player::toggle, enabled = editable, modifier = Modifier.weight(1f).testTag("preview/play"),
+            minHeight = Spacing.touchTarget, insideMargin = PaddingValues(Spacing.small),
+            colors = ButtonDefaults.buttonColors(color = orange, contentColor = Color(0xFF321900))) {
+            val playing = s.mode == PreviewMode.PLAYING
+            PlayerButtonLabel(if (playing) ProductIcon.Pause else ProductIcon.Play,
+                when (s.mode) {
+                    PreviewMode.PAUSED -> R.string.session_resume
+                    PreviewMode.PLAYING -> R.string.session_pause
+                    else -> R.string.preview_play
+                })
+        }
+        if (editable || s.mode != PreviewMode.IDLE) {
+            MusicIconButton(ProductIcon.Stop, stringResource(R.string.preview_stop_audio), player::stop,
+                Modifier.testTag("preview/stop"), background = StudioTheme.colorScheme.surface)
+        }
+        Text(stamp(s.position) + "\n" + stamp(duration), style = StudioTypography.value)
+    }
+    if (s.failed) SupportingText(stringResource(R.string.preview_failure), error = true)
 }
 
 @Composable

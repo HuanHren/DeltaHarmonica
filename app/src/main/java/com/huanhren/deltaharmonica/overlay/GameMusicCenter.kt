@@ -568,7 +568,10 @@ internal class GameMusicCenter(
         val selected = score?.entry ?: entry
         val favorite = entry.id in prefs.favorites
         actions.action(label(if (favorite) R.string.game_music_unfavorite else R.string.game_music_favorite), selected = favorite) {
-            prefs.toggleFavorite(selected)
+            if (!prefs.toggleFavorite(selected)) {
+                transferMessage = label(R.string.favorite_read_error)
+                render()
+            }
         }
         if (detailFailure != null) actions.action(label(R.string.retry)) { openDetail(entry, true) }
         detailBody.addView(actions)

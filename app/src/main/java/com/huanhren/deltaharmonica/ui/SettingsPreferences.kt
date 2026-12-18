@@ -83,7 +83,7 @@ internal fun PlaybackPreferences(state: AppUiState, model: AppViewModel) {
         PlaybackSpeedSlider(stringResource(R.string.default_speed), speed, idle,
             Modifier.settingsAnchor(SettingsEntry.DEFAULT_SPEED).padding(horizontal = Spacing.card, vertical = Spacing.small),
             onChange = model::setDefaultSpeed)
-        OctaveSwitch(model, idle)
+        Column(Modifier.settingsAnchor(SettingsEntry.OCTAVE)) { OctaveSwitch(model, idle) }
         SwitchPreference(model.midiWorkspace.skipSemitone, model::setSkipSemitone, stringResource(R.string.player_skip_semitone),
             summary = stringResource(R.string.player_skip_semitone_summary), enabled = idle,
             modifier = Modifier.settingsAnchor(SettingsEntry.SKIP_SEMITONE))
@@ -205,10 +205,22 @@ internal fun SystemPreferences(
     }
     if (model.rootUiAllowed) RootAuthorizationPreferences(state, model, idle)
     if (model.rootUiAllowed && state.backends.any { it.first == "Root" && it.second.available }) {
+        var confirmGrant by remember { mutableStateOf(false) }
+        val canGrant = idle && !state.enablingAccessibility && !state.testing && !state.checkingRoot
         ExpandablePreferences(R.string.settings_advanced) {
             ArrowPreference(stringResource(if (state.enablingAccessibility) R.string.enabling_accessibility_root else R.string.enable_accessibility_root),
-                enabled = idle && !state.enablingAccessibility, onClick = model::enableAccessibilityWithRoot)
+                enabled = canGrant, onClick = { confirmGrant = true })
         }
+        if (confirmGrant) ProductDialog(
+            title = stringResource(R.string.enable_accessibility_root),
+            onClose = { confirmGrant = false },
+            confirm = stringResource(R.string.action_confirm),
+            enabled = canGrant,
+            onConfirm = {
+                confirmGrant = false
+                model.enableAccessibilityWithRoot()
+            },
+        ) { Text(stringResource(R.string.grant_input_explanation)) }
     }
 }
 

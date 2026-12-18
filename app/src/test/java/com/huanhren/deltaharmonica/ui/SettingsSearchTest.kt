@@ -5,6 +5,13 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class SettingsSearchTest {
+    @Test fun equivalentOctaveIsDiscoverableInPlaybackSettings() {
+        val hits = searchSettings("八度", SettingsEntry.entries) {
+            if (it == R.string.preview_octave) "等价八度" else ""
+        }
+        assertEquals(listOf(SettingsPage.PLAYBACK), hits.map { it.page })
+    }
+
     @Test fun localizedControlTitleRanksBeforeAliasMatches() {
         val entries = listOf(SettingsEntry.DEFAULT_RANGE, SettingsEntry.DEFAULT_SPEED, SettingsEntry.LANGUAGE)
         val words = mapOf(

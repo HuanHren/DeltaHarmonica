@@ -26,6 +26,37 @@ class SongLibraryRepositoryTest {
         MonophonyPolicy.HIGHEST_NOTE, false,
         listOf(ScriptEvent(0, 120, 60, "NOTE_1", Region.NATURAL, false)))
 
+    @Test fun renamingOnlyReadsMetadataForTheChangedSongAndRefreshStillDetectsDamage() = runBlocking {
+        val directory = temporary.newFolder()
+        val reads = mutableListOf<java.io.File>()
+        val counting = object : ImportFileOperations by RealImportFileOperations {
+            override fun readFile(file: java.io.File): ByteArray {
+                reads += file
+                return RealImportFileOperations.readFile(file)
+            }
+        }
+        val library = SongLibraryRepository(directory, counting)
+        val songs = List(12) { i ->
+            val score = script().copy(sourceMidiName = "$i.mid")
+            library.add("$i.json", SongSourceType.JSON, ScriptCodec.encode(score).toByteArray(), score, emptyList())
+        }
+        val first = songs.first()
+        val last = songs.last()
+        reads.clear()
+        library.rename(first.id, "New name")
+        assertEquals("New name", library.items.value.single { it.id == first.id }.displayName)
+        assertEquals("Only read target metadata and verify the temporary file", 2, reads.size)
+        assertTrue(reads.all { it.parentFile?.name == first.id })
+        assertFalse(reads.any { it.name == "original" })
+
+        directory.resolve(last.id).resolve("original").writeBytes(byteArrayOf(1))
+        library.refresh()
+        assertTrue(last.id in library.problems.value)
+        library.rename(first.id, "Newer name")
+        assertTrue(last.id in library.problems.value)
+        assertEquals(12, library.items.value.size)
+    }
+
     @Test fun savesAndRestoresOriginalAndScriptWithStableId() = runBlocking {
         val directory = temporary.newFolder()
         val repository = SongLibraryRepository(directory)

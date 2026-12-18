@@ -15,11 +15,19 @@ class LayoutRepository(private val store: DataStore<Preferences>) {
     private val key = stringPreferencesKey("layout_json")
     private val backupKey = stringPreferencesKey("layout_json_v1_backup")
     suspend fun load(): InstrumentLayout? = store.data.first()[key]?.let(LayoutCodec::decode)
-    suspend fun save(layout: InstrumentLayout) {
+    suspend fun save(layout: InstrumentLayout) = write(layout) {}
+
+    /** Compare the original snapshot inside the same DataStore transaction as the write. */
+    internal suspend fun saveDraft(layout: InstrumentLayout, expected: InstrumentLayout?) = write(layout) {
+        check(it == expected) { "校准已在另一处更新，请重新打开校准后再编辑" }
+    }
+
+    private suspend fun write(layout: InstrumentLayout, checkBase: (InstrumentLayout?) -> Unit) {
         val encoded = LayoutCodec.encode(layout)
         store.edit { preferences ->
-            preferences[key]?.let { old ->
-                LayoutCodec.decode(old) // Refuse to replace damaged or unsupported data.
+            val previous = preferences[key]
+            checkBase(previous?.let(LayoutCodec::decode))
+            previous?.let { old ->
                 if (LayoutCodec.isLegacy(old) && preferences[backupKey] == null) preferences[backupKey] = old
             }
             preferences[key] = encoded

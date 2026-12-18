@@ -43,6 +43,7 @@ import com.huanhren.deltaharmonica.input.displaySnapshot
 import com.huanhren.deltaharmonica.model.*
 import com.huanhren.deltaharmonica.playback.*
 import com.huanhren.deltaharmonica.ui.CalibrationPanelFrame
+import com.huanhren.deltaharmonica.ui.currentPlaybackControls
 import com.huanhren.deltaharmonica.ui.StudioAppearance
 import com.huanhren.deltaharmonica.ui.placeCalibrationPanel
 import com.huanhren.deltaharmonica.ui.withStudioLocale
@@ -172,9 +173,18 @@ class CalibrationOverlayService : Service() {
             if (panel == null && !loadingPanel) stopSelf()
             return START_NOT_STICKY
         }
-        if (!Settings.canDrawOverlays(this)) { PlaybackPreparation.progress.value=PlaybackPreparation.progress.value.copy(state="悬浮窗权限不可用，请在系统设置中开启",phase=PlaybackStatus.FAILED); stopSelf(); return START_NOT_STICKY }
+        if (!Settings.canDrawOverlays(this)) {
+            if (playbackSession == null) rejectPendingStart("悬浮窗权限不可用，请在系统设置中开启")
+            stopSelf()
+            return START_NOT_STICKY
+        }
         val requestedPlayer = starting || intent?.action == ACTION_SHOW_PLAYER
-        if (panel != null && (saving || testJob?.isActive == true || playbackSession != null)) return START_NOT_STICKY
+        if (saving || testJob?.isActive == true || playbackSession != null) {
+            if (starting && playbackSession == null && PlaybackPreparation.pending != null) {
+                rejectPendingStart(overlayText(R.string.game_cal_busy))
+            }
+            return START_NOT_STICKY
+        }
         if (dirty && requestedPlayer) {
             setCalibrationNotice(R.string.game_cal_save_before_player)
             if (starting) rejectPendingStart(calibrationNotice)
@@ -559,9 +569,13 @@ class CalibrationOverlayService : Service() {
         val prepared=PlaybackPreparation.pending
         if (prepared == null && PlaybackPreparation.progress.value.stopped) return
         if (prepared == null || !prepared.plan.isPlayableSelection(prepared.count)) {
-            PlaybackPreparation.progress.value=PlaybackProgress(state="脚本或播放范围无效，请重新检查",phase=PlaybackStatus.FAILED); return
+            rejectPendingStart("脚本或播放范围无效，请重新检查")
+            return
         }
-        if (!PlaybackPreparation.controlsConfirmed) { PlaybackPreparation.progress.value=PlaybackProgress(prepared.plan.events.size,state="请先确认控制点已校准",phase=PlaybackStatus.FAILED); return }
+        if (!PlaybackPreparation.controlsConfirmed) {
+            rejectPendingStart("请先确认控制点已校准")
+            return
+        }
         val owner = PlaybackPreparation.beginSession(prepared.songId) { armJob?.cancel() } ?: return
         playbackSession = owner
         controlsCalibrated=true
@@ -1111,23 +1125,36 @@ class CalibrationOverlayService : Service() {
                         startX = start.x
                         startY = start.y
                         dragging = false
-                        selectTarget(id)
                     }
                     MotionEvent.ACTION_MOVE, MotionEvent.ACTION_UP -> {
-                        if (liveDisplay != startDisplay || event.pointerCount != 1) return true
+                        if (liveDisplay != startDisplay || event.pointerCount != 1) {
+                            startDisplay = null
+                            return true
+                        }
                         val dx = event.rawX - downX
                         val dy = event.rawY - downY
-                        if (dx * dx + dy * dy >= touchSlop * touchSlop) dragging = true
+                        if (!dragging && dx * dx + dy * dy >= touchSlop * touchSlop) {
+                            dragging = true
+                            selectTarget(id)
+                        }
                         if (dragging) {
                             val target = OverlayGeometry.pointFromOrigin(ScreenPoint(startX + dx, startY + dy), liveDisplay.size, lp.width)
-                            moveTarget(id, target, liveDisplay.size)
+                            // Only move the window until UP. A cancelled gesture never edits the draft.
+                            markers[id]?.let { placeMarker(it, target, liveDisplay.size) }
+                            if (event.actionMasked == MotionEvent.ACTION_UP) moveTarget(id, target, liveDisplay.size)
                         }
                         if (event.actionMasked == MotionEvent.ACTION_UP) {
                             if (!dragging) v.performClick()
                             startDisplay = null
                         }
                     }
-                    MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_POINTER_DOWN -> startDisplay = null
+                    MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_POINTER_DOWN -> {
+                        if (dragging && startDisplay == liveDisplay) {
+                            val original = layout?.targets?.find { it.id == id }
+                            if (original != null) markers[id]?.let { placeMarker(it, original.position, liveDisplay.size) }
+                        }
+                        startDisplay = null
+                    }
                 }
                 return true
             }
@@ -1298,7 +1325,8 @@ class CalibrationOverlayService : Service() {
     @OptIn(DelicateCoroutinesApi::class)
     private fun testClick(durationMs: Long? = null, actionType: NoteActionType = NoteActionType.TAP,
         targetOverride: String? = null, onControlResult: ((TapResult) -> Unit)? = null) {
-        if (saving || playbackSession != null || testJob?.isActive == true) {
+        if (saving || playbackSession != null || testJob?.isActive == true || !currentPlaybackControls().canStart ||
+            app.model.overlayTesting || app.model.state.value.let { it.testing || it.saving || it.enablingAccessibility || it.checkingRoot }) {
             setCalibrationNotice(R.string.game_cal_busy)
             return
         }
@@ -1342,10 +1370,12 @@ class CalibrationOverlayService : Service() {
         val panelView = panel ?: return
         val originalShown = shown
         calibrationTesting = true
+        app.model.overlayTesting = true
         calibrationResult = ""
         setCalibrationNotice(R.string.game_cal_busy)
         testJob = scope.launch(Dispatchers.Main, start = CoroutineStart.ATOMIC) {
             var result: TapResult? = null
+            var staleCalibration = false
             var touch: RootGestureConnection? = null
             try {
                 ensureActive()
@@ -1366,8 +1396,14 @@ class CalibrationOverlayService : Service() {
                         activePanelDrag = null
                         if (panelAttached) { wm.removeViewImmediate(panelView); panelAttached = false }
                     },
-                    awaitWindows = { nextFrame(); nextFrame() },
-                    environmentValid = { displaySnapshot(this@CalibrationOverlayService) == before &&
+                    awaitWindows = {
+                        nextFrame()
+                        nextFrame()
+                        staleCalibration = app.layouts.load() != draft
+                        check(!staleCalibration) { overlayText(R.string.calibration_conflict) }
+                    },
+                    environmentValid = { !destroyed && !root.releaseUncertain && !app.model.state.value.testing &&
+                        currentPlaybackControls().canStart && displaySnapshot(this@CalibrationOverlayService) == before &&
                         (touch != null || backend.status().available) },
                     dispatch = { point ->
                         testState = OverlayTestState.DISPATCHING
@@ -1414,10 +1450,14 @@ class CalibrationOverlayService : Service() {
                 result = TapResult.Unavailable("恢复悬浮层失败：${e.localizedMessage}")
                 Log.w("DeltaCalibration", "Test gesture or overlay restoration failed", e)
             } finally {
-                touch?.let {
-                    result = root.resultAfterRelease(root.closeTouch(it), result ?: TapResult.Cancelled)
+                try {
+                    touch?.let {
+                        result = root.resultAfterRelease(root.closeTouch(it), result ?: TapResult.Cancelled)
+                    }
+                } finally {
+                    calibrationTesting = false
+                    app.model.overlayTesting = false
                 }
-                calibrationTesting = false
                 if (!destroyed && panelAttached) {
                     val live = displaySnapshot(this@CalibrationOverlayService)
                     if (live != snapshot) acceptCalibrationDisplay(live)
@@ -1436,6 +1476,7 @@ class CalibrationOverlayService : Service() {
                     })
                     calibrationNotice = when {
                         root.releaseUncertain -> overlayText(R.string.game_cal_root_release)
+                        staleCalibration -> overlayText(R.string.calibration_conflict)
                         manualControl -> overlayText(R.string.game_cal_manual_control)
                         else -> ""
                     }
@@ -1469,31 +1510,43 @@ class CalibrationOverlayService : Service() {
         if ((input == PlaybackInput.ACCESSIBILITY && !backend.status().available) || !Settings.canDrawOverlays(this)) {
             return reject("请检查输入后端和悬浮窗权限")
         }
-        if (!controlsCalibrated || runtimeState.semitoneStatus != SyncStatus.USER_CONFIRMED || runtimeState.semitoneEnabled == null) {
+        if (!controlsCalibrated || runtimeState.syncStatus != SyncStatus.USER_CONFIRMED || runtimeState.semitoneEnabled == null) {
             return reject("请确认控制点并同步游戏半音状态")
         }
         if (!before.supported || displaySnapshot(this) != before || !OverlayGeometry.compatible(draft, before.size)) {
             return reject("屏幕方向或尺寸不匹配，请重新校准")
         }
         val planningState = runtimeState
+        if (prepared.calibratedLayout != draft || planningState.pitchRegion != prepared.region ||
+            planningState.semitoneEnabled != prepared.semitone) {
+            return reject("校准或游戏状态已变化，请重新预检")
+        }
         val fresh = withContext(Dispatchers.Default) {
-            runCatching {
-                PlaybackPlanner.plan(prepared.script, draft, planningState.pitchRegion, planningState.semitoneEnabled,
+            try {
+                val plan = PlaybackPlanner.planForPerformance(prepared.script, draft, planningState.pitchRegion, planningState.semitoneEnabled,
                     prepared.start, prepared.count, prepared.speed, combined = prepared.plan.combined,
                     minimumTouchMs = prepared.plan.minimumTouchMs, combinedLeadMs = prepared.plan.combinedLeadMs,
                     gestureOverheadMs = prepared.plan.gestureOverheadMs,
                     rootTiming = prepared.plan.rootTiming, skipSemitone = prepared.plan.skipSemitone,
                     checkActive = { ensureActive() })
-            }.getOrNull()
+                if (plan.warnings.isEmpty() || (prepared.warningsConfirmed &&
+                        prepared.plan.warnings.toHashSet().containsAll(plan.warnings))) plan else null
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: IllegalArgumentException) {
+                null
+            }
         }
-        if (PlaybackPreparation.pending !== prepared || !hasFreshGameFocus() ||
+        if (app.layouts.load() != draft) return reject("校准已更新，请重新打开悬浮窗并预检")
+        if (root.releaseUncertain || !Settings.canDrawOverlays(this) || app.model.state.value.testing ||
+            (input == PlaybackInput.ACCESSIBILITY && !backend.status().available) ||
+            PlaybackPreparation.pending !== prepared || !hasFreshGameFocus() ||
             displaySnapshot(this) != before || runtimeState != planningState ||
             (input == PlaybackInput.ROOT && (gameWindow == null || focusObservation.window != gameWindow))) {
             return reject("屏幕或游戏状态已变化，请重新预检")
         }
         if (fresh == null || !fresh.isPlayableSelection(prepared.count) ||
-            fresh.skippedSemitoneNotes != prepared.plan.skippedSemitoneNotes ||
-            (fresh.warnings.isNotEmpty() && !prepared.warningsConfirmed) || fresh.warnings.any { it !in prepared.plan.warnings }) {
+            fresh.adjustedSemitoneNotes != prepared.plan.adjustedSemitoneNotes) {
             return reject("预检未通过，请检查目标、布局和警告")
         }
         val panelView = panel ?: return reject(overlayText(R.string.overlay_interrupted))
@@ -1508,7 +1561,7 @@ class CalibrationOverlayService : Service() {
         Log.i("DeltaPlayback", "session start count=${fresh.events.size} combined=${fresh.combined}")
         PlaybackPreparation.progress.value = PlaybackProgress(fresh.events.size, state = "正在隐藏悬浮层",
             phase = PlaybackStatus.CHECKING, durationMs = fresh.estimatedTotalMs)
-        PlaybackPreparation.actualTimings.clear()
+        PlaybackPreparation.clearTimings()
         PlaybackPreparation.pending = null
         testJob = scope.launch(Dispatchers.Main, start = CoroutineStart.ATOMIC) {
             var outcome: PlaybackResult? = null
@@ -1764,7 +1817,7 @@ class CalibrationOverlayService : Service() {
                     "parsed=${provenance?.parsedNoteCount} retained=${provenance?.retainedSourceNoteCount} " +
                     "clipped=${provenance?.overlapClippedNoteCount} unmapped=${provenance?.unmappedCount} " +
                     "converted=${prepared.script.events.size} selected=${prepared.count} planned=${fresh.events.size} " +
-                    "skipSemitone=${fresh.skipSemitone} skippedSemitone=${fresh.skippedSemitoneNotes} speed=${prepared.speed} " +
+                    "skipSemitone=${fresh.skipSemitone} adjustedSemitone=${fresh.adjustedSemitoneNotes} speed=${prepared.speed} " +
                     "preRollMs=${fresh.rootPreRollMs} timing=$timing")
                 outcome = runner.run(fresh,
                     hide = {
@@ -1946,7 +1999,7 @@ class CalibrationOverlayService : Service() {
                         val controls=ids.mapNotNull { id -> draft.targets.find { it.id == id }?.let { Coordinates.toScreen(it.position,before.size) } }
                         val note=draft.targets.find { it.id == item.event.noteKeyId }
                         var dispatched: Long?=null; var callback: Long?=null
-                        val result = if (note == null || controls.size != ids.size) TapResult.Unavailable("组合手势目标不存在") else try {
+                        val result = if (note == null || controls.size != ids.size || controls.size > 1) TapResult.Unavailable("组合手势目标无效") else try {
                             val gesture = CombinedGesture.create(Coordinates.toScreen(note.position,before.size),duration,controls,leadMs=fresh.combinedLeadMs)
                             val connection = touch
                             if (connection != null) playRoot(connection, gesture, item.sourceIndex, duration)
@@ -2011,7 +2064,7 @@ class CalibrationOverlayService : Service() {
                                         item.predictedStartMs - item.requestedStartMs - fresh.rootPreRollMs)
                                     if (traceTouches) Log.d("DeltaRootTrace", "session=$sessionId index=${item.sourceIndex} " +
                                         "requested=${item.requestedStartMs} planned=$planned down=$down up=$up duration=$duration " +
-                                        "pitch=${item.event.midiNote} sourcePitch=${item.event.midiNote - prepared.script.transpose} " +
+                                        "pitch=${item.event.midiNote} sourcePitch=${item.sourcePitch(prepared.script)} " +
                                         "key=${item.event.noteKeyId} region=${item.event.pitchRegion} semitone=${item.event.semitoneEnabled} result=OK")
                                 },
                             )
@@ -2113,7 +2166,10 @@ class CalibrationOverlayService : Service() {
         return null
     }
     private fun save() {
-        if (saving || calibrationTesting) return
+        if (saving || calibrationTesting || app.model.state.value.testing || !currentPlaybackControls().canStart) {
+            setCalibrationNotice(R.string.game_cal_busy)
+            return
+        }
         val current = snapshot ?: return
         val draft = layout ?: return
         if (!current.supported || !OverlayGeometry.compatible(draft, current.size) || displaySnapshot(this) != current) {
@@ -2126,16 +2182,18 @@ class CalibrationOverlayService : Service() {
             updatedAt = maxOf(System.currentTimeMillis(), draft.createdAt))
         scope.launch {
             try {
-                app.layouts.save(saved)
+                app.layouts.saveDraft(saved, attachedLayout)
                 layout = saved
                 attachedLayout = saved
                 dirty = false
+                PlaybackPreparation.controlsConfirmed = false
+                app.model.load()
                 setCalibrationNotice(R.string.game_cal_saved, saved.targets.size)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 Log.w("DeltaCalibration", "Could not save game layout", e)
-                setCalibrationNotice(R.string.game_cal_save_error)
+                setCalibrationNotice(if (e is IllegalStateException) R.string.calibration_conflict else R.string.game_cal_save_error)
             } finally {
                 saving = false
                 updateCalibrationPanel()

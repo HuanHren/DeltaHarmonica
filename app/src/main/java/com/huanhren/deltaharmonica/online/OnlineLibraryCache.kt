@@ -10,15 +10,18 @@ import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
 import java.util.UUID
+import kotlin.coroutines.CoroutineContext
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 
 internal class OnlineLibraryCache(private val root: File) {
     data class Record(val text: String, val expiresAt: Long) {
         fun isFresh(now: Long) = now < expiresAt
     }
 
-    private var generation = 0L
+    // Registration must never wait for a disk write. clear() still serializes with read/write.
+    @Volatile private var generation = 0L
 
-    @Synchronized
     fun generation(): Long = generation
 
     @Synchronized
@@ -47,8 +50,14 @@ internal class OnlineLibraryCache(private val root: File) {
         }
     }
 
+    suspend fun write(name: String, record: Record?, epoch: Long, limit: Int) {
+        writeLocked(name, record, epoch, limit, currentCoroutineContext())
+    }
+
     @Synchronized
-    fun write(name: String, record: Record?, epoch: Long, limit: Int) {
+    private fun writeLocked(name: String, record: Record?, epoch: Long, limit: Int, context: CoroutineContext) {
+        // A cancelled worker may finish encoding after its replacement has updated this same key.
+        context.ensureActive()
         if (generation != epoch) return
         val target = File(root, name)
         if (record == null) {
@@ -70,6 +79,7 @@ internal class OnlineLibraryCache(private val root: File) {
                 output.flush()
                 stream.fd.sync()
             }
+            context.ensureActive()
             Files.move(temp.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
             pruneDetails()
         } catch (_: IOException) {

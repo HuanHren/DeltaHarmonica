@@ -39,7 +39,6 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.LineBreak
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -51,6 +50,7 @@ import com.huanhren.deltaharmonica.playback.PlaybackPreparation
 import com.huanhren.deltaharmonica.ui.theme.*
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.drop
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
@@ -101,7 +101,7 @@ internal fun LibraryScreen(
     val sortHistory = if (sort == SongSort.RECENT) recent else emptyMap()
     fun isFavorite(item: SongLibraryItem) = model.isSongFavorite(item, onlineFavorites)
     val favoriteFilter = onlineFavorites.takeIf { favoritesOnly }
-    val ordered = remember(songs, sort, sortHistory, source, favoritesOnly, favoriteFilter, onlineFavorites) {
+    val ordered = remember(songs, sort, sortHistory, source, favoritesOnly, favoriteFilter) {
         val scoped = songs.filter { item ->
             (source == null || item.sourceType == source) && (!favoritesOnly || isFavorite(item))
         }
@@ -117,7 +117,10 @@ internal fun LibraryScreen(
     val byId = remember(songs) { songs.associateBy(SongLibraryItem::id) }
     val history = remember(byId, recent) { recent.entries.sortedByDescending { it.value }.mapNotNull { byId[it.key] }.take(8) }
     val orphanProblems = remember(problems, byId) { problems.filterKeys { it !in byId }.values.toList() }
-    val listState = rememberLazyListState()
+    // Search and browsing keep independent anchors through back navigation and recreation.
+    val browseList = rememberLazyListState()
+    val searchList = rememberLazyListState()
+    val listState = if (searching) searchList else browseList
     val colors = StudioTheme.colorScheme
     val windowHeight = with(LocalDeviceDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() }
     val compactLandscape = windowHeight < 480.dp
@@ -145,7 +148,9 @@ internal fun LibraryScreen(
         }
     }
     BackHandler(isCurrentEntry && searching) { dismissSearch() }
-    LaunchedEffect(query) { if (searching) listState.scrollToItem(0) }
+    LaunchedEffect(searchText) {
+        snapshotFlow { searchText.text.toString() }.drop(1).collect { searchList.requestScrollToItem(0) }
+    }
     val headerScroll = if (searching || header == null) Modifier else Modifier.nestedScroll(header.nestedScrollConnection)
     Column(
         Modifier.fillMaxSize().background(colors.background).then(headerScroll),
@@ -219,25 +224,15 @@ internal fun LibraryScreen(
             ),
         ) {
             item(key = "start") { Spacer(Modifier.height(1.dp)) }
-            if (!searching) item(key = "online") {
-                if (compactLandscape) {
-                    ArrowPreference(
-                        title = stringResource(R.string.online_library_title),
-                        onClick = onOnline,
-                        modifier = Modifier.heightIn(min = Spacing.touchTarget).testTag("library/online"),
-                        insideMargin = PaddingValues(vertical = Spacing.small),
-                    )
-                    LibraryDivider()
-                } else {
-                    StudioActionTile(
-                        icon = ProductIcon.Wave,
-                        title = stringResource(R.string.online_library_title),
-                        subtitle = stringResource(R.string.studio_online_entry_subtitle),
-                        accent = true,
-                        modifier = Modifier.padding(bottom = Spacing.small).testTag("library/online"),
-                        onClick = onOnline,
-                    )
-                }
+            if (!searching && (songs.isNotEmpty() || readError != null || loading)) item(key = "online") {
+                ArrowPreference(
+                    title = stringResource(R.string.online_library_title),
+                    startAction = { ProductGlyph(ProductIcon.Wave, colors.primary) },
+                    onClick = onOnline,
+                    modifier = Modifier.heightIn(min = Spacing.touchTarget).testTag("library/online"),
+                    insideMargin = PaddingValues(vertical = Spacing.small),
+                )
+                LibraryDivider()
             }
             if (loading || busy) item(key = "loading") {
                 Column(
@@ -275,50 +270,56 @@ internal fun LibraryScreen(
                     verticalArrangement = Arrangement.spacedBy(Spacing.small),
                 ) {
                     SectionTitle(stringResource(R.string.library_sort_recent))
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(Spacing.small)) {
-                        items(history, key = SongLibraryItem::id) { item ->
-                            val current = workspace.songId == item.id
-                            val interaction = remember { MutableInteractionSource() }
-                            val recentEnabled = (canEdit || current) && item.id !in problems
-                            val cardShape = RoundedCornerShape(14.dp)
-                            val cardFill = if (current) lerp(colors.surface, colors.primaryContainer, 0.45f) else colors.surface
-                            val cardBorder = if (current) colors.primary.copy(alpha = 0.42f) else colors.outline.copy(alpha = 0.22f)
-                            Row(
-                                Modifier.width(168.dp).heightIn(min = Spacing.touchTarget)
-                                    .hyperPress(interaction, enabled = recentEnabled, pressedScale = 0.96f)
-                                    .clip(cardShape)
-                                    .background(cardFill, cardShape)
-                                    .border(1.dp, cardBorder, cardShape)
-                                    .clickable(
-                                        interactionSource = interaction,
-                                        indication = LocalIndication.current,
-                                        enabled = recentEnabled,
-                                        role = Role.Button,
-                                    ) { select(item, "recent") }
-                                    .semantics { selected = current }
-                                    .padding(horizontal = Spacing.small, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(Spacing.small),
-                            ) {
-                                MusicArtwork(item.id, Modifier.size(38.dp), 10.dp)
-                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                                    Text(
-                                        item.displayTitle(),
-                                        style = StudioTypography.labelLarge.copy(
-                                            lineBreak = LineBreak.Paragraph,
-                                            fontWeight = if (current) FontWeight.Bold else FontWeight.SemiBold,
-                                        ),
-                                        color = if (current) colors.primary else colors.onSurface,
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                    if (!compactLandscape) {
+                    BoxWithConstraints(Modifier.fillMaxWidth()) {
+                        val available = maxWidth
+                        val columns = ((available + Spacing.small) / (148.dp * LocalDensity.current.fontScale + Spacing.small))
+                            .toInt().coerceIn(1, 4)
+                        val recentWidth = (available - Spacing.small * (columns - 1)) / columns
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(Spacing.small)) {
+                            items(history, key = SongLibraryItem::id) { item ->
+                                val current = workspace.songId == item.id
+                                val interaction = remember { MutableInteractionSource() }
+                                val recentEnabled = (canEdit || current) && item.id !in problems
+                                val cardShape = RoundedCornerShape(14.dp)
+                                val cardFill = if (current) lerp(colors.surface, colors.primaryContainer, 0.45f) else colors.surface
+                                val cardBorder = if (current) colors.primary.copy(alpha = 0.42f) else colors.outline.copy(alpha = 0.22f)
+                                Row(
+                                    Modifier.width(recentWidth).heightIn(min = Spacing.touchTarget)
+                                        .hyperPress(interaction, enabled = recentEnabled, pressedScale = 0.96f)
+                                        .clip(cardShape)
+                                        .background(cardFill, cardShape)
+                                        .border(1.dp, cardBorder, cardShape)
+                                        .clickable(
+                                            interactionSource = interaction,
+                                            indication = LocalIndication.current,
+                                            enabled = recentEnabled,
+                                            role = Role.Button,
+                                        ) { select(item, "recent") }
+                                        .semantics { selected = current }
+                                        .padding(horizontal = Spacing.small, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(Spacing.small),
+                                ) {
+                                    MusicArtwork(item.id, Modifier.size(38.dp), 10.dp)
+                                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
                                         Text(
-                                            musicDuration(item.durationMs),
-                                            style = StudioTypography.value,
-                                            color = colors.onSurfaceSecondary,
-                                            maxLines = 1,
+                                            item.displayTitle(),
+                                            style = StudioTypography.labelLarge.copy(
+                                                lineBreak = LineBreak.Paragraph,
+                                                fontWeight = if (current) FontWeight.Bold else FontWeight.SemiBold,
+                                            ),
+                                            color = if (current) colors.primary else colors.onSurface,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis,
                                         )
+                                        if (!compactLandscape) {
+                                            Text(
+                                                musicDuration(item.durationMs),
+                                                style = StudioTypography.value,
+                                                color = colors.onSurfaceSecondary,
+                                                maxLines = 1,
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -373,7 +374,7 @@ internal fun LibraryScreen(
                             }
                             item(key = "chip-fav") {
                                 StudioFilterChip(
-                                    label = "★ " + stringResource(R.string.studio_filter_favorites),
+                                    label = stringResource(R.string.studio_filter_favorites),
                                     selected = favoritesOnly,
                                     onClick = { favoritesOnly = !favoritesOnly },
                                 )
@@ -410,7 +411,7 @@ internal fun LibraryScreen(
                             MusicArtwork("DeltaHarmonica", Modifier.size(72.dp), 14.dp)
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.fine)) {
                                 SectionTitle(stringResource(R.string.library_empty))
-                                SupportingText(stringResource(R.string.library_empty_hint))
+                                SupportingText(stringResource(R.string.library_first_song))
                             }
                         }
                         FlowRow(
@@ -418,7 +419,7 @@ internal fun LibraryScreen(
                             verticalArrangement = Arrangement.spacedBy(Spacing.small),
                         ) {
                             PrimaryButton(stringResource(R.string.library_import_track), onImport)
-                            SecondaryAction(onOnline) { Text(stringResource(R.string.online_library_title)) }
+                            SecondaryAction(onOnline, Modifier.testTag("library/online")) { Text(stringResource(R.string.online_library_title)) }
                         }
                     }
                 }
@@ -678,25 +679,16 @@ private fun LibraryRow(
                 if (unavailable) {
                     SupportingText(stringResource(R.string.library_record_error), maxLines = 2, error = true)
                 } else {
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(Spacing.small),
-                    ) {
-                        StudioBadge(stringResource(sourceLabel(item.sourceType)), accent = current)
-                        if (favorited) {
-                            Text("★", color = colors.primary, style = StudioTypography.bodySmall)
-                        }
-                        Text(
-                            trackMetadata(item),
-                            Modifier.weight(1f),
-                            style = StudioTypography.value,
-                            color = colors.onSurfaceSecondary,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                            textAlign = TextAlign.End,
-                        )
-                    }
+                    val source = stringResource(sourceLabel(item.sourceType))
+                    val metadata = trackMetadata(item)
+                    val saved = if (favorited) stringResource(R.string.library_favorited) else null
+                    Text(
+                        listOfNotNull(saved, source, metadata).joinToString(" · "),
+                        style = StudioTypography.value,
+                        color = colors.onSurfaceSecondary,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
             }
         }

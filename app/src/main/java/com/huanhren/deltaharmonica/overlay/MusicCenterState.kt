@@ -86,10 +86,15 @@ class MusicCenterPreferences(context: Context) {
     fun toggleFavorite(entry: OnlineEntry) = toggleFavorite(entry, setOf(entry.id))
 
     fun toggleFavorite(entry: OnlineEntry, relatedIds: Set<String>) = synchronized(storage) {
-        val current = readFavorites()
+        // A missing list is empty. A malformed or newer list must survive intact.
+        val current = if (storage.contains(FAVORITES)) {
+            read<List<OnlineEntry>>(FAVORITES)?.associateBy(OnlineEntry::id)
+                ?: return@synchronized false
+        } else emptyMap()
         val next = if (relatedIds.any(current::containsKey)) current - relatedIds else current + (entry.id to entry)
         storage.edit { putString(FAVORITES, Json.encodeToString(next.values.toList())) }
         mutableFavorites.value = next
+        true
     }
 
     private fun readFavorites(): Map<String, OnlineEntry> =

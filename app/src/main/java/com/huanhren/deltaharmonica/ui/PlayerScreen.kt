@@ -8,7 +8,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.StringRes
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -194,9 +193,18 @@ fun PlayerScreen(
     val handoff = LocalPlayerSheetHandoff.current
     val pull = rememberPlayerSheetDrag(SheetGesture.Collapse) { offset ->
         if (isCurrentEntry()) {
-            handoff?.collapseOffsetPx = offset
-            onCollapse()
+            if (visual) visual = false
+            else {
+                handoff?.collapseOffsetPx = offset
+                onCollapse()
+            }
         }
+    }
+    // Closing the roll stays on this route, so no navigation transition takes over the drag.
+    LaunchedEffect(visual) { if (!visual) pull.settle() }
+    val previewState = workspace.preview.state.collectAsStateWithLifecycle()
+    val previewActive by remember(previewState) {
+        derivedStateOf(structuralEqualityPolicy()) { previewState.value.mode != PreviewMode.IDLE }
     }
     var pendingDetailsAction by remember { mutableStateOf<(() -> Unit)?>(null) }
     DisposableEffect(handoff) {
@@ -237,11 +245,20 @@ fun PlayerScreen(
                             color = Color.Transparent,
                             navigationIcon = {
                                 MusicIconButton(
-                                    ProductIcon.Back, stringResource(R.string.session_collapse), { if (visual) visual = false else onCollapse() },
-                                    Modifier.testTag("player/collapse"), glyphRotation = -90f,
+                                    ProductIcon.Back, stringResource(if (visual) R.string.preview_return_player else R.string.session_collapse),
+                                    { if (visual) visual = false else onCollapse() },
+                                    Modifier.testTag("player/collapse"), glyphRotation = if (visual) 0f else -90f,
                                 )
                             },
                             actions = {
+                                if (controls.canStop) MusicIconButton(
+                                    ProductIcon.Stop, stringResource(R.string.player_stop_performance),
+                                    { PlaybackPreparation.stopPlayback() }, Modifier.testTag("player/emergency-stop"),
+                                    foreground = colors.error, background = colors.error.copy(alpha = .10f),
+                                ) else if (previewActive) MusicIconButton(
+                                    ProductIcon.Stop, stringResource(R.string.preview_stop_audio), workspace.preview::stop,
+                                    Modifier.testTag("preview/toolbar-stop"),
+                                )
                                 if (script != null && !visual) MusicIconButton(
                                     ProductIcon.More, stringResource(R.string.player_more_details), { details = true },
                                     Modifier.testTag("player/details"),
@@ -295,8 +312,8 @@ fun PlayerScreen(
                         val coverSize = if (wide) {
                             (viewportHeight * if (largeText) .42f else .52f).coerceAtLeast(80.dp).coerceAtMost(columnWidth)
                         } else {
-                            ((viewportWidth - Spacing.page * 2) * .72f)
-                                .coerceAtMost((viewportHeight * if (largeText) .28f else .38f).coerceAtLeast(88.dp))
+                            ((viewportWidth - Spacing.page * 2) * .66f)
+                                .coerceAtMost((viewportHeight * if (largeText) .24f else .32f).coerceAtLeast(88.dp))
                                 .coerceIn(80.dp, 288.dp)
                         }
                         val plannedCount = workspace.range.count(script.events.size)
@@ -322,12 +339,10 @@ fun PlayerScreen(
                             } else {
                                 stringResource(R.string.player_sync_needed)
                             }
+                            val wrapStatus = wide || largeText || viewportWidth < 360.dp
                             Row(
                                 Modifier.fillMaxWidth()
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(colors.surface)
-                                    .border(1.dp, colors.outline.copy(alpha = 0.22f), RoundedCornerShape(12.dp))
-                                    .padding(horizontal = Spacing.item, vertical = 6.dp),
+                                    .heightIn(min = Spacing.touchTarget),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(Spacing.small),
                             ) {
@@ -336,7 +351,7 @@ fun PlayerScreen(
                                     accent = !backendUnavailable,
                                     error = backendUnavailable,
                                 )
-                                Text(
+                                if (wrapStatus) Spacer(Modifier.weight(1f)) else Text(
                                     syncText,
                                     Modifier.weight(1f),
                                     style = StudioTypography.bodySmall,
@@ -348,10 +363,13 @@ fun PlayerScreen(
                                     Text(stringResource(R.string.overlay_sync_action))
                                 }
                             }
+                            if (wrapStatus) Text(
+                                syncText, style = StudioTypography.bodySmall,
+                                color = if (synced) colors.onSurface else colors.onSurfaceSecondary,
+                            )
                         }
                         val transport: @Composable ColumnScope.() -> Unit = {
                             ProductCard {
-                                if (!wide) PreviewStrip(workspace.preview, editable) { visual = true }
                                 NowPlayingTimeline(plannedCount, plannedMs)
                                 PlayerTransport(progress.phase, ::performMainAction, controls.canStop, canPrepare)
                                 PlayerPlanControls(model, editable)
@@ -395,7 +413,7 @@ fun PlayerScreen(
                             ) {
                                 Column(
                                     Modifier.width(columnWidth),
-                                    verticalArrangement = Arrangement.spacedBy(Spacing.item),
+                                    verticalArrangement = Arrangement.spacedBy(if (largeText) Spacing.fine else Spacing.small),
                                     horizontalAlignment = Alignment.CenterHorizontally,
                                 ) {
                                     MusicArtwork(id, Modifier.size(coverSize), 16.dp, "player")
@@ -423,6 +441,7 @@ fun PlayerScreen(
                                     MusicArtwork(id, Modifier.size(coverSize), 16.dp, "player")
                                 }
                                 heading()
+                                PreviewStrip(workspace.preview, editable) { visual = true }
                                 syncSummaryStrip()
                                 transport()
                                 quickOptions()
@@ -572,8 +591,8 @@ fun PlayerScreen(
             Column(verticalArrangement = Arrangement.spacedBy(Spacing.small)) {
                 val eventCount = pluralStringResource(R.plurals.music_event_count, plan.events.size, plan.events.size)
                 SupportingText(stringResource(R.string.player_confirm_meta, eventCount, musicDuration(plan.estimatedTotalMs)))
-                if (plan.skippedSemitoneNotes > 0) {
-                    SupportingText(stringResource(R.string.player_skip_semitone_count, plan.skippedSemitoneNotes))
+                if (plan.adjustedSemitoneNotes > 0) {
+                    SupportingText(stringResource(R.string.player_skip_semitone_count, plan.adjustedSemitoneNotes))
                 }
                 if (plan.warnings.isNotEmpty()) LazyColumn(Modifier.heightIn(max = 120.dp)) {
                     items(plan.warnings) { SupportingText(musicDiagnostic(it), error = true) }
@@ -879,6 +898,10 @@ private fun PlayerTransport(
             minWidth = maxOf(104.dp, Spacing.touchTarget),
             minHeight = target,
             insideMargin = margin,
+            colors = ButtonDefaults.buttonColors(
+                color = StudioTheme.colorScheme.error.copy(alpha = .10f),
+                contentColor = StudioTheme.colorScheme.error,
+            ),
         ) {
             PlayerButtonLabel(ProductIcon.Stop, R.string.overlay_stop)
         }
@@ -1058,8 +1081,7 @@ internal fun PlaybackRange.rangeLabel() = when (this) {
 private fun PlaybackDiagnostics(model: AppViewModel, progress: PlaybackProgress, editable: Boolean) {
     val workspace = model.midiWorkspace
     val report = workspace.report ?: return
-    val timings by PlaybackPreparation.timingsFlow.collectAsStateWithLifecycle()
-    var page by rememberSaveable(workspace.songId, workspace.dryRun?.events?.size) { mutableIntStateOf(0) }
+    val timings by PlaybackPreparation.timingsFlow.collectAsStateWithLifecycle(initialValue = emptyMap())
     ProductCard {
         SectionTitle(stringResource(R.string.player_settings))
         Row(
@@ -1102,23 +1124,34 @@ private fun PlaybackDiagnostics(model: AppViewModel, progress: PlaybackProgress,
         SupportingText(stringResource(R.string.player_script_metadata, report.script.schemaVersion, count, unmapped))
         val compatibility = report.compatibility
         SupportingText(stringResource(compatibility.status.label()), error = compatibility.errors.isNotEmpty())
-        compatibility.errors.forEach { SupportingText(musicDiagnostic(it), error = true) }
         if (compatibility.unmappedCount > 0) {
             SupportingText(stringResource(R.string.score_unmapped, compatibility.unmappedCount), error = true)
         }
-        (report.warnings + workspace.dryRun?.warnings.orEmpty()).distinct().take(100).forEach {
-            SupportingText(musicDiagnostic(it), error = true)
+        val fatal = workspace.dryRun?.fatalErrors.orEmpty()
+        val errors = compatibility.errors
+        if (errors.isNotEmpty() || fatal.isNotEmpty()) {
+            SectionTitle(stringResource(R.string.player_diagnostic_errors, errors.size + fatal.size))
+        }
+        DiagnosticRows(workspace.songId, errors.size + fatal.size) { i ->
+            val message = if (i < errors.size) errors[i] else fatal[i - errors.size]
+            SupportingText(musicDiagnostic(message), error = true)
+        }
+        val plannedWarnings = workspace.dryRun?.warnings.orEmpty()
+        val warnings by produceState(report.warnings, report.warnings, plannedWarnings) {
+            value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                (report.warnings.asSequence() + plannedWarnings.asSequence()).distinct().toList()
+            }
+        }
+        if (warnings.isNotEmpty()) {
+            SectionTitle(stringResource(R.string.player_diagnostic_warnings, warnings.size))
+        }
+        DiagnosticRows(workspace.songId, warnings.size) { i ->
+            SupportingText(musicDiagnostic(warnings[i]))
         }
         workspace.dryRun?.let { plan ->
-            plan.fatalErrors.forEach { SupportingText(musicDiagnostic(it), error = true) }
             SupportingText(stringResource(R.string.player_switch_counts, plan.regionSwitches, plan.semitoneSwitches, plan.extendedNotes))
-            val lastPage = ((plan.events.size - 1) / 50).coerceAtLeast(0)
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                TextAction(onClick = { page-- }, enabled = page > 0) { Text(stringResource(R.string.player_prev_page)) }
-                Text(stringResource(R.string.player_page_count, page + 1, lastPage + 1))
-                TextAction(onClick = { page++ }, enabled = page < lastPage) { Text(stringResource(R.string.player_next_page)) }
-            }
-            plan.events.drop(page * 50).take(50).forEach { event ->
+            DiagnosticRows(workspace.songId, plan.events.size) { i ->
+                val event = plan.events[i]
                 SupportingText(
                     stringResource(
                         R.string.player_event_line,
@@ -1154,4 +1187,32 @@ private fun MillisecondControl(title: String, value: Long, limits: LongRange, en
         { onChange((value - 10).coerceIn(limits)) },
         { onChange((value + 10).coerceIn(limits)) },
     )
+}
+
+internal class DiagnosticPage(size: Int, requested: Int) {
+    private val pageSize = 50
+    val last = (size - 1).coerceAtLeast(0) / pageSize
+    val index = requested.coerceIn(0, last)
+    private val start = index * pageSize
+    val indices = start until start + minOf(pageSize, size - start)
+}
+
+@Composable
+private fun DiagnosticRows(song: String?, count: Int, row: @Composable (Int) -> Unit) {
+    var requested by rememberSaveable(song, count) { mutableIntStateOf(0) }
+    val page = DiagnosticPage(count, requested)
+    if (page.last > 0) {
+        FlowRow(verticalArrangement = Arrangement.Center, horizontalArrangement = Arrangement.SpaceBetween,
+            modifier = Modifier.fillMaxWidth()) {
+            TextAction({ requested = page.index - 1 }, enabled = page.index > 0) {
+                Text(stringResource(R.string.player_prev_page))
+            }
+            Text(stringResource(R.string.player_page_count, page.index + 1, page.last + 1),
+                Modifier.align(Alignment.CenterVertically), style = StudioTypography.value)
+            TextAction({ requested = page.index + 1 }, enabled = page.index < page.last) {
+                Text(stringResource(R.string.player_next_page))
+            }
+        }
+    }
+    for (index in page.indices) row(index)
 }

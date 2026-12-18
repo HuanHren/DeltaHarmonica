@@ -1,0 +1,10 @@
+<resources>
+    <string name="favorite_read_error">Cannot read favorites. Your data is unchanged. Check storage and try again.</string>
+    <string name="grant_input_explanation">Root will change system accessibility settings to enable or reconnect this app’s service. It can identify the foreground window and dispatch touch gestures. You can disable it in system Accessibility settings at any time.</string>
+    <string name="calibration_conflict">Calibration changed elsewhere. Close and reopen the editor. Saved data is unchanged.</string>
+    <string name="setup_calibrate">Calibrate your keys before performing</string>
+    <string name="setup_input">Check game input permissions</string>
+    <string name="setup_overlay">Allow the player over the game</string>
+    <string name="setup_preview">Local preview is available</string>
+    <string name="setup_ready">Ready to perform</string>
+</resources>

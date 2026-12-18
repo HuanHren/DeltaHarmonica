@@ -96,13 +96,27 @@ class SongLibraryRepository(private val root: File, private val operations: Impo
             origin.sourceTranspose in -48..48 &&
             origin.userTranspose in -24..24) { "在线曲谱来源无效" }
     }
-    private fun scan(): List<SongLibraryItem> = root.listFiles().orEmpty().filter { it.isDirectory && !it.name.startsWith(".") }
-        .mapNotNull { runCatching { metadata(it) }.getOrNull() }.sortedWith(compareByDescending<SongLibraryItem> { it.createdAt }.thenBy { it.id })
+    private fun scan(invalidRecords: MutableMap<String, String>? = null): List<SongLibraryItem> =
+        root.listFiles().orEmpty().asSequence()
+            .filter { it.isDirectory && !it.name.startsWith(".") }
+            .mapNotNull { dir ->
+                try {
+                    metadata(dir)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    if (invalidRecords != null && runCatching { UUID.fromString(dir.name).toString() == dir.name }.getOrDefault(false)) {
+                        invalidRecords[dir.name] = "曲库记录无法读取，已保留原文件"
+                    }
+                    null
+                }
+            }
+            .sortedWith(compareByDescending<SongLibraryItem> { it.createdAt }.thenBy { it.id })
+            .toList()
+
     private fun publish() {
-        val items = scan()
-        val invalidRecords = root.listFiles().orEmpty().filter { it.isDirectory && !it.name.startsWith(".") }
-            .filter { runCatching { UUID.fromString(it.name).toString() == it.name }.getOrDefault(false) }
-            .mapNotNull { dir -> runCatching { metadata(dir) }.exceptionOrNull()?.let { dir.name to "曲库记录无法读取，已保留原文件" } }.toMap()
+        val invalidRecords = mutableMapOf<String, String>()
+        val items = scan(invalidRecords)
         mutableProblems.value = recoveryIssues + invalidRecords + items.mapNotNull { item ->
             val issue = try {
                 readVerifiedScript(item)
@@ -363,18 +377,26 @@ class SongLibraryRepository(private val root: File, private val operations: Impo
     suspend fun rename(id: String, name: String): SongLibraryItem = withContext(Dispatchers.IO) { synchronized(lock) {
         require(name.isNotBlank()) { "曲目名称不能为空" }
         val dir = songDir(id); val item = metadata(dir).copy(displayName = name.trim(), updatedAt = System.currentTimeMillis())
-        replaceMetadata(dir, item)
-        publish(); item
+        replaceListedMetadata(dir, item)
+        item
     } }
     internal suspend fun toggleLocalFavorite(id: String) = withContext(Dispatchers.IO) {
         synchronized(lock) {
             val directory = songDir(id)
             val item = metadata(directory)
             require(item.online == null) { "在线曲目使用在线收藏" }
-            val updated = item.copy(favorite = !item.favorite)
-            replaceMetadata(directory, updated)
-            mutableItems.value = mutableItems.value.map { if (it.id == id) updated else it }
+            replaceListedMetadata(directory, item.copy(favorite = !item.favorite))
         }
+    }
+
+    // A rename or favorite change preserves creation order and all artifact checks.
+    // Keep known problems until a full refresh. A cold repository still needs its first scan.
+    private fun replaceListedMetadata(dir: File, item: SongLibraryItem) {
+        replaceMetadata(dir, item)
+        val listed = mutableItems.value
+        val index = listed.indexOfFirst { it.id == item.id }
+        if (index < 0) publish()
+        else mutableItems.value = listed.toMutableList().apply { this[index] = item }
     }
 
     private fun replaceMetadata(dir: File, item: SongLibraryItem) {

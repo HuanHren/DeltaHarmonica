@@ -8,7 +8,7 @@
 
 开发时核对了[KK 口风琴](https://www.kkrb.net/melodica_minigame.html)与项目根目录、桌面两份 HTML，三者内容一致，SHA-256 为 `0a230b54ade920d7e9527fe04df00e70d6b72786efc9720f86a24e87d2afdb4a`。音频函数位于参考文件第 492、497–500、670–704 行。仅在开发对照中运行网页音频函数，输入为自编测试音符。
 
-MidiParser 与 MidiTempoClock 提供音符和时间。ScriptConverter 沿用既有单音化、移调与等价八度，PlaybackPlanner 处理音区、半音和跳过半音。PreviewScore 取 `plan.events[].event` 中的 midiNote、startTimeMs、durationMs。PlaybackRunner 中的 predictedStartMs 和 predictedEndMs 含游戏输入约束，继续只供原有输入调度使用。
+MidiParser 与 MidiTempoClock 提供音符和时间。ScriptConverter 沿用既有单音化、移调与等价八度，PlaybackPlanner 处理音区、半音和跳过半音。启用「跳过半音」时，先寻找同音高的普通指法。没有同音高指法时，按当前乐器升半音的规则，将该音降低一个半音，保留原谱起止时刻与休止。卷帘的原音来自源索引对应的脚本，显示与合成使用调整后的音高。PreviewScore 取 `plan.events[].event` 中的 midiNote、startTimeMs、durationMs。PlaybackRunner 中的 predictedStartMs 和 predictedEndMs 含游戏输入约束，继续只供原有输入调度使用。
 
 ScriptCodec 要求事件依次排列且不重叠。因此从 MIDI 导入的和弦仍按原策略选音。原生引擎支持 32 个独立声部、同音重触和和弦。现有播放器会混合前音的自然尾音和后音的起音。超过上限时回收最早的声部。不会从原始 MIDI 私自加回已被转换器省略的音。
 

@@ -168,8 +168,8 @@ internal fun SettingsScreen(
                         )
                     }
                 } else {
-                    Row(Modifier.fillMaxWidth().heightIn(min = Spacing.touchTarget).clip(RoundedCornerShape(16.dp))
-                        .background(colors.surfaceVariant).testTag("studio/settings/search")
+                    Row(Modifier.fillMaxWidth().heightIn(min = Spacing.touchTarget).clip(RoundedCornerShape(ShapeTokens.controlRadius))
+                        .background(colors.surface).testTag("studio/settings/search")
                         .clickable(role = Role.Button) {
                             searching = true
                             requestSearchFocus = true
@@ -223,35 +223,37 @@ private fun SettingsReadinessBanner(
     overlayGranted: Boolean,
     onOpen: (SettingsPage, SettingsEntry?) -> Unit,
 ) {
-    val layoutOk = state.loadError == null && !state.loading && state.saved != null
-    val backendOk = state.selectedBackendStatus?.available == true
-    val overlayOk = !rootUiAllowed || overlayGranted
-    ProductCard {
-        SectionTitle(stringResource(R.string.settings_overview_title))
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(Spacing.small),
-            verticalArrangement = Arrangement.spacedBy(Spacing.small),
-        ) {
-            StudioFilterChip(
-                label = stringResource(R.string.settings_calibration) + " · " +
-                    stringResource(if (layoutOk) R.string.studio_readiness_ready else R.string.studio_readiness_attention),
-                selected = layoutOk,
-                onClick = { onOpen(SettingsPage.CALIBRATION, null) },
-            )
-            StudioFilterChip(
-                label = selectedBackendLabel(state, rootUiAllowed),
-                selected = backendOk,
-                onClick = { onOpen(SettingsPage.SYSTEM, null) },
-            )
-            if (rootUiAllowed) {
-                StudioFilterChip(
-                    label = stringResource(R.string.settings_overlay) + " · " +
-                        stringResource(if (overlayOk) R.string.settings_permission_granted else R.string.settings_permission_required),
-                    selected = overlayOk,
-                    onClick = { onOpen(SettingsPage.OVERLAY, null) },
-                )
-            }
-        }
+    val target = when {
+        state.loadError != null || state.loading || state.saved == null -> SettingsEntry.CALIBRATION
+        !rootUiAllowed -> null
+        state.selectedBackendStatus?.available != true -> SettingsEntry.INPUT_STATUS
+        !overlayGranted -> SettingsEntry.OVERLAY_PERMISSION
+        else -> null
+    }
+    val summary = when (target) {
+        SettingsEntry.CALIBRATION -> if (state.loading || state.loadError != null) settingsCalibrationStatus(state)
+            else stringResource(R.string.setup_calibrate)
+        SettingsEntry.INPUT_STATUS -> stringResource(R.string.setup_input)
+        SettingsEntry.OVERLAY_PERMISSION -> stringResource(R.string.setup_overlay)
+        else -> stringResource(if (rootUiAllowed) R.string.setup_ready else R.string.setup_preview)
+    }
+    PreferenceGroup {
+        ArrowPreference(
+            title = stringResource(R.string.settings_overview_title),
+            summary = summary,
+            startAction = {
+                val icon = when (target) {
+                    SettingsEntry.CALIBRATION -> ProductIcon.Calibration
+                    SettingsEntry.INPUT_STATUS -> ProductIcon.Shield
+                    SettingsEntry.OVERLAY_PERMISSION -> ProductIcon.Overlay
+                    else -> ProductIcon.Wave
+                }
+                ProductGlyph(icon, StudioTheme.colorScheme.primary)
+            },
+            modifier = Modifier.heightIn(min = Spacing.touchTarget).testTag("studio/settings/readiness"),
+            insideMargin = PaddingValues(horizontal = Spacing.card, vertical = Spacing.item),
+            onClick = { onOpen(target?.page ?: SettingsPage.PLAYBACK, target) },
+        )
     }
 }
 

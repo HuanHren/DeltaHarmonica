@@ -258,6 +258,23 @@ class PlaybackRunnerTest {
         assertEquals(listOf("REGION_NATURAL","SEMITONE_TOGGLE","NOTE_2"),calls.take(3))
         assertEquals(8,result.completed); assertEquals(1,restores)
     }
+    @Test fun skipSemitoneDispatchesEachRepeatedKeyWithoutToggling() = runBlocking {
+        val song = script.copy(events = listOf(
+            ScriptEvent(0, 40, 62, "NOTE_2", Region.NATURAL, false),
+            ScriptEvent(100, 40, 63, "NOTE_2", Region.NATURAL, true),
+            ScriptEvent(200, 40, 63, "NOTE_2", Region.NATURAL, true),
+        ))
+        val plan = PlaybackPlanner.planForPerformance(song, layout, Region.NATURAL, false, 0, 3, 1.0,
+            skipSemitone = true)
+        val dispatched = mutableListOf<String>()
+        val result = PlaybackRunner().run(plan, {}, {}, { true },
+            { id, _ -> dispatched.add(id); TapResult.Completed }, {}, dryRunCompleted = true, warningsConfirmed = true)
+        assertEquals(listOf("NOTE_2", "NOTE_2", "NOTE_2"), dispatched)
+        assertEquals(3, result.completed)
+        assertEquals(0, result.remaining)
+        assertNull(result.failure)
+    }
+
     @Test fun auditionExecutesEightAndWholeSongExecutesAllEvents() = runBlocking {
         val song=script.copy(events=(0 until 149).map { ScriptEvent(it*2L,1,60,"NOTE_1",Region.NATURAL,false) })
         for (length in listOf(8,149)) {

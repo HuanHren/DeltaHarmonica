@@ -15,6 +15,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.huanhren.deltaharmonica.R
 import com.huanhren.deltaharmonica.playback.*
 import com.huanhren.deltaharmonica.ui.theme.StudioTheme
@@ -23,20 +24,24 @@ import kotlin.math.*
 @Composable
 internal fun PianoRoll(s: PreviewState, score: PreviewScore, player: PreviewPlayer, zoom: Float, onZoom: (Float) -> Unit) {
     val colors = StudioTheme.colorScheme
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
     val ink = colors.onSurface
     var draggingWindow by remember(score) { mutableStateOf<RollWindow?>(null) }
+    var dragTime by remember(score) { mutableLongStateOf(0L) }
+    val position = if (draggingWindow != null) dragTime else s.position
     val window = draggingWindow ?: RollWindow(score.duration, s.position, zoom)
     val liveWindow by rememberUpdatedState(window)
     val liveZoom by rememberUpdatedState(zoom)
     val label = stringResource(R.string.preview_roll)
+    val progress = spokenTimeline(position, score.duration)
     val paint = remember { Paint(Paint.ANTI_ALIAS_FLAG) }
     val labels = remember(score) { List(score.rows) { pitch(score.high - it) } }
     val height = (score.rows * 16 + 24).coerceIn(204, 350)
     Canvas(Modifier.fillMaxWidth().height(height.dp).testTag("preview/roll")
         .semantics {
             contentDescription = label
-            progressBarRangeInfo = ProgressBarRangeInfo(s.position.toFloat(), 0f..score.duration.toFloat())
-            setProgress { player.seek(it.roundToLong()); true }
+            stateDescription = progress
+            previewSeek(player, score, position)
         }
         .pointerInput(score) {
             awaitEachGesture {
@@ -44,37 +49,59 @@ internal fun PianoRoll(s: PreviewState, score: PreviewScore, player: PreviewPlay
                 val origin = liveWindow
                 val gutter = 42.dp.toPx()
                 val width = (size.width - gutter).coerceAtLeast(1f)
-                var x = down.position.x
-                var multi = false
-                var dragging = false
-                val resume = player.state.value.mode == PreviewMode.PLAYING
-                do {
-                    val event = awaitPointerEvent()
-                    if (event.changes.any { it.isConsumed }) break
-                    val change = event.changes.first()
-                    if (event.changes.size >= 2) {
-                        multi = true
-                        onZoom((liveZoom * event.calculateZoom()).coerceIn(.25f, 8f))
-                        event.changes.forEach { it.consume() }
-                    } else if (!multi) {
-                        x = change.position.x
-                        if (!dragging && abs(x - down.position.x) > viewConfiguration.touchSlop) {
-                            dragging = true
-                            draggingWindow = origin
-                            player.pause()
+                var pinchZoom = liveZoom
+                var pinching = false
+                var paused: PreviewState? = null
+                var resume = false
+                try {
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        if (event.changes.any { it.isConsumed } || player.state.value.score !== score) break
+                        if (event.changes.size > 1) {
+                            if (!pinching && resume && player.state.value === paused &&
+                                lifecycle.currentState == androidx.lifecycle.Lifecycle.State.RESUMED) {
+                                player.toggle()
+                            }
+                            pinching = true
+                            draggingWindow = null
+                            pinchZoom = (pinchZoom * event.calculateZoom()).coerceIn(.25f, 8f)
+                            onZoom(pinchZoom)
+                            event.changes.forEach { it.consume() }
+                            if (event.changes.none { it.pressed }) break
+                            continue
                         }
-                        if (dragging || !change.pressed) {
-                            change.consume()
-                            player.seek(origin.time((x - gutter) / width))
+                        val change = event.changes.singleOrNull() ?: break
+                        if (pinching || change.id != down.id) break
+                        if (paused == null) {
+                            val travel = change.position - down.position
+                            when (dragAxis(travel.x, travel.y, viewConfiguration.touchSlop)) {
+                                DragAxis.Vertical -> break // leave vertical scrolling to the parent
+                                DragAxis.Horizontal -> {
+                                    resume = player.state.value.mode == PreviewMode.PLAYING
+                                    player.pause()
+                                    paused = player.state.value
+                                    draggingWindow = origin
+                                }
+                                null -> if (change.pressed) continue
+                            }
                         }
+                        // A stop, selection change or song change always supersedes this gesture.
+                        if (paused != null && player.state.value !== paused) break
+                        change.consume()
+                        dragTime = origin.time((change.position.x - gutter) / width)
+                        if (change.pressed) continue
+                        player.seek(dragTime)
+                        if (resume && player.state.value.let {
+                                it.mode == PreviewMode.PAUSED && it.position in it.start until it.end
+                            }) player.toggle()
+                        break
                     }
-                } while (event.changes.any { it.pressed })
-                draggingWindow = null
-                if (resume && dragging && player.state.value.let {
-                    it.mode == PreviewMode.PAUSED && it.position in it.start until it.end
-                }) player.toggle()
+                } finally {
+                    draggingWindow = null
+                }
             }
         }) {
+        if (size.width <= 42.dp.toPx() || size.height == 0f) return@Canvas
         val axis = 42.dp.toPx()
         val header = 23.dp.toPx()
         val row = (size.height - header) / score.rows
@@ -82,10 +109,10 @@ internal fun PianoRoll(s: PreviewState, score: PreviewScore, player: PreviewPlay
         fun x(ms: Long) = axis + width * window.fraction(ms)
         val accent = if (colors.surface.luminance() < .3f) orange else Color(0xFFE46B07)
         val line = ink.copy(.08f)
-        paint.textSize = 10.dp.toPx()
+        paint.textSize = 11.sp.toPx().coerceAtMost(13.dp.toPx())
         paint.color = colors.onSurfaceSecondary.toArgb()
         paint.textAlign = Paint.Align.RIGHT
-        val stride = ceil(12.dp.toPx() / row).toInt().coerceAtLeast(1)
+        val stride = ceil((paint.textSize + 2.dp.toPx()) / row).toInt().coerceAtLeast(1)
         for (i in labels.indices) {
             val top = header + row * i
             val key = score.high - i
@@ -123,11 +150,11 @@ internal fun PianoRoll(s: PreviewState, score: PreviewScore, player: PreviewPlay
                 val n = score.notes[index++]
                 if (n.startTimeMs > window.left + window.span) break
                 val end = n.startTimeMs + n.durationMs
-                val current = s.position in n.startTimeMs until end
+                val current = position in n.startTimeMs until end
                 val fill = when {
                     current && s.mode == PreviewMode.PLAYING -> accent
                     current -> ink.copy(.8f)
-                    end <= s.position -> ink.copy(.22f)
+                    end <= position -> ink.copy(.22f)
                     else -> accent.copy(.62f)
                 }
                 val left = max(axis - 12.dp.toPx(), x(n.startTimeMs))
@@ -145,7 +172,7 @@ internal fun PianoRoll(s: PreviewState, score: PreviewScore, player: PreviewPlay
             drawRect(colors.background.copy(.67f), Offset(axis, 0f), Size(a - axis, size.height))
             drawRect(colors.background.copy(.67f), Offset(b, 0f), Size(size.width - b, size.height))
         }
-        val pointer = x(s.position).coerceAtMost(size.width - 1.dp.toPx())
+        val pointer = x(position).coerceAtMost(size.width - 1.dp.toPx())
         drawLine(ink, Offset(pointer, 6.dp.toPx()), Offset(pointer, size.height), 1.6.dp.toPx())
         drawCircle(ink, 4.dp.toPx(), Offset(pointer, 6.dp.toPx()))
     }

@@ -1,0 +1,8 @@
+<resources>
+    <string name="home_latest_added">最近加入</string>
+    <string name="library_first_song">导入曲目或从在线曲库下载，即可在本机试听。</string>
+    <string name="library_favorited">已收藏</string>
+    <string name="home_preview_hint">先选曲试听。进入游戏演奏前再校准。</string>
+    <string name="home_download_hint">搜索曲谱并下载到本机</string>
+    <string name="home_import_hint">MIDI、RMID、ZIP、DFHS1 或 JSON</string>
+</resources>

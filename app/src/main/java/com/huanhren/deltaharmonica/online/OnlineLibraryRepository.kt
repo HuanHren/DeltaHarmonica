@@ -29,24 +29,25 @@ class OnlineLibraryRepository internal constructor(
     private val cache = OnlineLibraryCache(cacheDirectory)
     private val client = OnlineLibraryClient(config, now)
     private val requests = CoroutineScope(Dispatchers.IO + SupervisorJob())
-    private val catalogFlights = Flights<Unit, OnlineCatalog>(requests)
+    private val catalogFlights = Flights<Long, OnlineCatalog>(requests)
     private val community = CommunityLibrary(cache, now, communityTransport ?: CommunityTransport { url, limit, force, progress ->
         val detail = url.endsWith(".mid") || url.endsWith(".txt")
         val hasMirror = url.endsWith("songlib.json") || url.endsWith(".txt") || url == TdhpLibrary.TREE
         client.readUrl(url, if (detail) "score/community" else "catalog", limit,
             if (detail) config.detailTtlMs else 3_600_000L, force, progress, attempts = if (hasMirror) 1 else 2)
     })
-    private val communityFlights = Flights<OnlineSource, CommunityLibrary.Result>(requests)
-    private val detailFlights = Flights<String, OnlineScore>(requests)
+    private val communityFlights = Flights<Pair<Long, OnlineSource>, CommunityLibrary.Result>(requests)
+    private val detailFlights = Flights<Pair<Long, String>, OnlineScore>(requests)
 
-    suspend fun catalog(force: Boolean = false): OnlineCatalog = withContext(Dispatchers.IO) {
+    suspend fun catalog(force: Boolean = false): OnlineCatalog {
         val epoch = cache.generation()
-        catalogFlights.await(Unit) { fetchCatalog(force, epoch) }
+        return catalogFlights.await(epoch, force) { fetchCatalog(force, epoch) }
     }
 
     suspend fun catalog(source: OnlineSource, force: Boolean = false): OnlineCatalog {
         if (source == OnlineSource.ORIGINAL) return catalog(force)
-        val result = communityFlights.await(source) { community.catalog(source, force) }
+        val epoch = cache.generation()
+        val result = communityFlights.await(epoch to source, force) { community.catalog(source, force, epoch) }
         return result.snapshot.catalog(result.reason)
     }
 
@@ -67,16 +68,18 @@ class OnlineLibraryRepository internal constructor(
         force: Boolean,
         onProgress: ((Long, Long?) -> Unit)?,
         selected: OnlineEntry?,
-    ): OnlineScore = withContext(Dispatchers.IO) {
+    ): OnlineScore {
         val source = OnlineSource.fromId(id)
         if (source == null) {
             throw OnlineLibraryException(OnlineLibraryException.Kind.INVALID_ID, "曲谱编号无效")
         }
         val epoch = cache.generation()
-        detailFlights.await(id) {
+        // Register before dispatching. The shared worker owns all disk and network I/O.
+        return detailFlights.await(epoch to id, force) {
             if (source == OnlineSource.ORIGINAL) fetchDetail(id, force, onProgress, epoch)
-            else community.detail(id, source, selected, force, onProgress) {
-                communityFlights.await(source) { community.catalog(source, force && source.category == null) }
+            else community.detail(id, source, selected, force, onProgress, epoch) {
+                val refreshCatalog = force && source.category == null
+                communityFlights.await(epoch to source, refreshCatalog) { community.catalog(source, refreshCatalog, epoch) }
             }
         }
     }
@@ -189,20 +192,39 @@ class OnlineLibraryRepository internal constructor(
     private class Flights<K, V>(private val scope: CoroutineScope) {
         private class Flight<T>(val job: Deferred<T>, var waiters: Int = 0)
 
-        private val active = mutableMapOf<K, Flight<V>>()
+        private val ordinary = mutableMapOf<K, Flight<V>>()
+        private val refreshes = mutableMapOf<K, Flight<V>>()
 
-        suspend fun await(key: K, load: suspend () -> V): V {
-            val flight = synchronized(active) {
-                active.getOrPut(key) { Flight(scope.async(start = CoroutineStart.LAZY) { load() }) }
-                    .also { it.waiters++ }
+        suspend fun await(key: K, force: Boolean, load: suspend () -> V): V {
+            currentCoroutineContext().ensureActive()
+            val flight = synchronized(this) {
+                // A refresh can serve ordinary readers, but a cache hit cannot satisfy a refresh.
+                // Serialize the writes so an older response cannot replace the refreshed entry.
+                val active = if (force) refreshes else ordinary
+                val shared = refreshes[key] ?: active.getOrPut(key) {
+                    val prior = if (force) ordinary[key]?.job else null
+                    Flight(scope.async(start = CoroutineStart.LAZY) {
+                        prior?.join()
+                        ensureActive()
+                        load()
+                    })
+                }
+                shared.waiters++
+                shared
             }
             try {
                 return flight.job.await()
             } finally {
-                synchronized(active) {
+                synchronized(this) {
                     flight.waiters--
                     if (flight.waiters == 0) {
-                        active.remove(key)
+                        if (refreshes[key] === flight) {
+                            refreshes.remove(key)
+                            // An older reader may still be resuming after its worker finished.
+                            if (ordinary[key]?.job?.isCompleted == true) ordinary.remove(key)
+                        } else if (ordinary[key] === flight) {
+                            ordinary.remove(key)
+                        }
                         flight.job.cancel()
                     }
                 }

@@ -146,12 +146,6 @@ private typealias PrepareOnlineSong = suspend (
 
 internal data class OnlineDownloadStatus(val revision: Long, val options: OnlineConversionOptions)
 
-private data class OnlineSearchRequest(
-    val entries: List<OnlineEntry>, val query: String, val tag: String?, val sort: OnlineSort,
-)
-
-private data class OnlineSearchResult(val request: OnlineSearchRequest, val entries: List<OnlineEntry>)
-
 @Composable
 internal fun OnlineLibraryScreen(
     model: AppViewModel,
@@ -225,7 +219,7 @@ internal fun OnlineLibraryContent(
     defaultOptions: OnlineConversionOptions = OnlineConversionOptions(MonophonyPolicy.HIGHEST_NOTE, 0),
     inspect: InspectOnlineScore? = null,
     favorites: Map<String, OnlineEntry> = emptyMap(),
-    onToggleFavorite: ((OnlineEntry) -> Unit)? = null,
+    onToggleFavorite: ((OnlineEntry) -> Boolean)? = null,
     isCurrentEntry: Boolean = true,
     source: OnlineSource = OnlineSource.ORIGINAL,
     onSource: ((OnlineSource) -> Unit)? = null,
@@ -249,20 +243,34 @@ internal fun OnlineLibraryContent(
     val favoriteRows = remember(favorites) { favorites.values.toList().asReversed() }
     val entries = if (favoritesOnly) favoriteRows else catalog?.entries.orEmpty()
     val needle = searchText.text.toString().trim()
-    val request = remember(entries, needle, tag, sort) { OnlineSearchRequest(entries, needle, tag, sort) }
-    val matches by produceState<OnlineSearchResult?>(null, request) {
-        val rows = withContext(Dispatchers.Default) {
-            searchOnlineEntries(request.entries, request.query, request.tag, request.sort)
-        }
-        value = OnlineSearchResult(request, rows)
+    val visibleSort = when {
+        source != OnlineSource.ORIGINAL && !favoritesOnly && sort == OnlineSort.DIFFICULTY -> OnlineSort.NEWEST
+        else -> sort
     }
-    val results = matches?.takeIf { it.request === request }?.entries
-    val tags by produceState(emptyList<String>(), entries) {
-        value = withContext(Dispatchers.Default) {
-            entries.asSequence().flatMap { it.tags }.distinct().sorted().toList()
+    // Scope state to each request, including quick returns to the same query.
+    // Use a cheap key so Compose needn't rehash thousands of entries per keystroke.
+    val catalogKey = remember(entries) { Any() }
+    val results by key(catalogKey, needle, tag, visibleSort) {
+        produceState<List<OnlineEntry>?>(null) {
+            value = withContext(Dispatchers.Default) {
+                searchOnlineEntries(entries, needle, tag, visibleSort)
+            }
         }
     }
-    LaunchedEffect(tags, tag) { if (tag != null && tag !in tags) tag = null }
+    val tags by key(catalogKey, favoritesOnly, catalog != null) {
+        produceState<List<String>?>(null) {
+            if (favoritesOnly || catalog != null) {
+                value = withContext(Dispatchers.Default) {
+                    entries.asSequence().flatMap { it.tags }.distinct().sorted().toList()
+                }
+            }
+        }
+    }
+    // Delay invalidation until the restored catalog and its tags are both available.
+    LaunchedEffect(tags, tag) {
+        val known = tags ?: return@LaunchedEffect
+        if (tag != null && tag !in known) tag = null
+    }
 
     fun resetPage() {
         limit = PAGE_SIZE
@@ -316,13 +324,15 @@ internal fun OnlineLibraryContent(
                 favoritesOnly = favoritesOnly,
                 onFavorites = onToggleFavorite?.let {
                     { enabled ->
-                        favoritesOnly = enabled
-                        tag = null
-                        resetPage()
+                        if (favoritesOnly != enabled) {
+                            favoritesOnly = enabled
+                            tag = null
+                            resetPage()
+                        }
                     }
                 },
-                results = results, tags = tags,
-                downloadedIds = downloaded.keys, searchText = searchText, tag = tag, sort = sort, limit = limit, listState = listState,
+                results = results, tags = tags.orEmpty(),
+                downloadedIds = downloaded.keys, searchText = searchText, tag = tag, sort = visibleSort, limit = limit, listState = listState,
                 onTag = { tag = it; resetPage() },
                 onSort = { sort = it; resetPage() },
                 onMore = { limit += PAGE_SIZE },
@@ -395,7 +405,10 @@ private fun OnlineCatalogScreen(
                 { menuOpen = true }, Modifier.testTag("online/options"))
         },
     ) { page, padding ->
-        LazyColumn(page.testTag("online/catalog-list"), state = listState, contentPadding = padding) {
+        // A header-only loading pass would clamp the restored song index to the top.
+        val loadingList = remember { LazyListState() }
+        val waiting = results == null || (!favoritesOnly && catalog == null)
+        LazyColumn(page.testTag("online/catalog-list"), state = if (waiting) loadingList else listState, contentPadding = padding) {
             if (onSource != null && !favoritesOnly) item(key = "source") {
                 val names = OnlineSource.entries.map { stringResource(it.label) }
                 OverlayDropdownPreference(
@@ -453,16 +466,16 @@ private fun OnlineCatalogScreen(
                         Modifier.padding(top = Spacing.small),
                         horizontalArrangement = Arrangement.spacedBy(Spacing.small),
                     ) {
-                        item(key = "tag-all") {
+                        item(key = "all-tags") {
                             StudioFilterChip(allTags, tag == null, { onTag(null) })
                         }
                         items(tags.take(10), key = { "tag-$it" }) { candidate ->
                             StudioFilterChip(candidate, tag == candidate, {
                                 onTag(if (tag == candidate) null else candidate)
-                            })
+                            }, modifier = Modifier.testTag("online/tag/$candidate"))
                         }
                     }
-                    OverlayDropdownPreference(
+                    if (tags.size > 10) OverlayDropdownPreference(
                         items = listOf(allTags) + tags,
                         selectedIndex = tag?.let { tags.indexOf(it) + 1 } ?: 0,
                         title = stringResource(R.string.online_tags),
@@ -668,14 +681,19 @@ private fun OnlineCatalogRow(entry: OnlineEntry, downloaded: Boolean, onClick: (
                 }
             }
             if (entry.composer.isNotBlank()) SupportingText(entry.composer, maxLines = 1)
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(Spacing.small),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                if (entry.durationMs > 0) StudioBadge(musicDuration(entry.durationMs))
-                if (entry.bpm > 0) StudioBadge(stringResource(R.string.online_bpm_value, onlineBpm(entry.bpm)))
-                if (entry.difficulty > 0) StudioBadge(onlineDifficulty(entry.difficulty))
-                entry.tags.take(2).forEach { tagName -> StudioBadge(tagName) }
+            val metadata = listOfNotNull(
+                if (entry.durationMs > 0) musicDuration(entry.durationMs) else null,
+                if (entry.bpm > 0) stringResource(R.string.online_bpm_value, onlineBpm(entry.bpm)) else null,
+                if (entry.difficulty > 0) onlineDifficulty(entry.difficulty) else null,
+            ) + entry.tags.take(2)
+            if (metadata.isNotEmpty()) {
+                Text(
+                    metadata.joinToString("  ·  "),
+                    style = StudioTheme.typography.value,
+                    color = StudioTheme.colorScheme.onSurfaceSecondary,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
         }
     }
@@ -697,10 +715,11 @@ private fun OnlineDetailScreen(
     onPlay: () -> Unit,
     inspect: InspectOnlineScore?,
     favorite: Boolean,
-    onToggleFavorite: ((OnlineEntry) -> Unit)?,
+    onToggleFavorite: ((OnlineEntry) -> Boolean)?,
 ) {
     val scope = rememberCoroutineScope()
     val downloaded = local != null
+    var favoriteError by remember { mutableStateOf(false) }
     val baseline = local?.options ?: defaultOptions
     var customPolicy by rememberSaveable { mutableStateOf<MonophonyPolicy?>(null) }
     var customTranspose by rememberSaveable { mutableStateOf<Int?>(null) }
@@ -883,8 +902,15 @@ private fun OnlineDetailScreen(
                             modifier = Modifier.heightIn(min = Spacing.touchTarget).testTag("online/favorite"),
                             insideMargin = PaddingValues(vertical = Spacing.small),
                             role = Role.Button,
-                            onClick = { onToggleFavorite(current) },
+                            onClick = { favoriteError = !onToggleFavorite(current) },
                         )
+                        if (favoriteError) {
+                            SupportingText(
+                                stringResource(R.string.favorite_read_error),
+                                Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                                error = true,
+                            )
+                        }
                     }
                 }
             }

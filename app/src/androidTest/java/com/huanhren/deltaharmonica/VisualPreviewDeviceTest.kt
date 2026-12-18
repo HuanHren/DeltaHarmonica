@@ -2,6 +2,7 @@ package com.huanhren.deltaharmonica
 
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
@@ -23,7 +24,7 @@ import org.junit.runner.RunWith
 class VisualPreviewDeviceTest {
     @get:Rule val compose = createEmptyComposeRule()
 
-    @Test fun skipSwitchRebuildsPreviewAndCanRestoreAnEmptyScore() {
+    @Test fun skipSwitchRetunesEveryNoteAndRestoresTheOriginalPitch() {
         requireIsolatedTestHost()
         startIsolatedMainActivity()
         val instrumentation = InstrumentationRegistry.getInstrumentation()
@@ -54,18 +55,25 @@ class VisualPreviewDeviceTest {
             compose.waitForTag("nav/player").performClick()
             compose.waitForTag("preview/open").performScrollTo().performClick()
             compose.waitForTag("preview/roll")
-            assertEquals(listOf(60, 62), state.value.score!!.notes.map { it.midiNote })
+            assertEquals(listOf(60, 60, 62), state.value.score!!.notes.map { it.midiNote })
+            assertEquals(listOf(0L, 500L, 1000L), state.value.score!!.notes.map { it.startTimeMs })
+            assertTrue(state.value.score!!.notes.none { it.semitoneEnabled })
             assertEquals(1000L, state.value.score!!.notes.last().startTimeMs)
-            assertEquals(1, state.value.score!!.plan.skippedSemitoneNotes)
+            assertEquals(1, state.value.score!!.plan.adjustedSemitoneNotes)
             toggleSkip()
-            compose.waitUntil(5000) { state.value.score?.notes?.size == 3 }
+            compose.waitUntil(5000) { state.value.score?.notes?.map { it.midiNote } == listOf(60, 61, 62) }
             assertFalse(w.skipSemitone)
             assertFalse(PlayerPreferences(app).skipSemitone)
             assertEquals(priorFold, w.equivalentOctave)
             load(61)
             compose.waitUntil(5000) { state.value.score?.notes?.size == 1 }
             toggleSkip()
-            compose.waitUntil(5000) { w.skipSemitone && state.value.score == null }
+            compose.waitUntil(5000) { w.skipSemitone && state.value.score?.notes?.singleOrNull()?.midiNote == 60 }
+            assertEquals(400L, state.value.score!!.duration)
+            assertEquals(61, state.value.score!!.script.events.single().midiNote)
+            compose.waitForTag("preview/roll").performScrollTo().assertIsDisplayed()
+            compose.onNodeWithText("C♯4 → C4", substring = true).performScrollTo().assertIsDisplayed()
+            captureStudioFrame(compose, "preview-semitone-retuned")
             compose.waitForTag("preview/octave").performScrollTo().assertIsDisplayed()
             toggleSkip()
             compose.waitUntil(5000) { state.value.score?.notes?.singleOrNull()?.midiNote == 61 }
@@ -112,6 +120,17 @@ class VisualPreviewDeviceTest {
             compose.waitForTag("preview/overview").performTouchInput { click(center) }
             val s = w.preview.state
             assertTrue(s.value.position in 15000..15500)
+            val priorPosition = s.value.position
+            compose.onNodeWithTag("preview/roll").performTouchInput {
+                down(center)
+                moveBy(Offset(width * .25f, 0f))
+                cancel()
+            }
+            assertEquals(priorPosition, s.value.position)
+            compose.onNodeWithTag("preview/overview").performSemanticsAction(SemanticsActions.SetProgress) {
+                assertTrue(it(15200f))
+            }
+            assertEquals(15200L, s.value.position)
             compose.onNodeWithTag("preview/roll").performTouchInput { swipeRight() }
             assertTrue(s.value.position > 16000)
             compose.onNodeWithTag("preview/end").performScrollTo().performClick()
@@ -122,6 +141,27 @@ class VisualPreviewDeviceTest {
             compose.onNodeWithTag("preview/roll").performSemanticsAction(SemanticsActions.SetProgress) { assertTrue(it(2480f)) }
             compose.onNodeWithTag("preview/overview").performScrollTo()
             captureStudioFrame(compose, "visual-preview-idle")
+            // Use an in-memory waiting session. No runner, overlay or privileged backend is started.
+            val initial = PlaybackPreparation.progress.value
+            var cancelled = 0
+            lateinit var waiting: PlaybackPreparation.Session
+            instrumentation.runOnMainSync {
+                waiting = checkNotNull(PlaybackPreparation.beginSession { cancelled++ })
+                PlaybackPreparation.progress.value = PlaybackProgress(phase = PlaybackStatus.WAITING_FOR_GAME)
+            }
+            try {
+                compose.waitForTag("player/emergency-stop", displayed = true)
+                compose.onNodeWithTag("preview/stop").assertDoesNotExist()
+                captureStudioFrame(compose, "player-live-stop")
+                compose.onNodeWithTag("player/emergency-stop").performClick()
+                compose.runOnIdle {
+                    assertEquals(1, cancelled)
+                    assertEquals(PlaybackStatus.STOPPING, PlaybackPreparation.progress.value.phase)
+                    assertEquals(2480L, s.value.position)
+                }
+            } finally {
+                instrumentation.runOnMainSync { PlaybackPreparation.finishSession(waiting, initial) }
+            }
             compose.onNodeWithTag("player/collapse").performClick()
             compose.waitForTag("preview/open")
             assertEquals(PreviewMode.IDLE, s.value.mode)

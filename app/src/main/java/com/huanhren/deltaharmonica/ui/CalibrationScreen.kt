@@ -83,7 +83,7 @@ fun CalibrationScreen(
                     stringResource(R.string.calibration_save),
                     { geometry?.let { onSave(it.display.size) } },
                     Modifier.testTag("calibration/save"),
-                    enabled = compatible && !state.saving && state.loadError == null,
+                    enabled = compatible && !state.saving && !state.loading && !state.draftConflict && state.loadError == null,
                 )
                 if (compatible) SecondaryAction(onClick = { resetOpen = true }, enabled = !state.saving) {
                     Text(stringResource(R.string.calibration_default))
@@ -92,7 +92,7 @@ fun CalibrationScreen(
             SupportingText(
                 calibrationStatus(state),
                 Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                error = state.loadError != null || state.message.startsWith("保存失败"),
+                error = state.draftConflict || state.loadError != null || state.message.startsWith("保存失败"),
             )
             if (markers.isNotEmpty()) {
                 FlowRow(
@@ -185,6 +185,7 @@ private fun CalibrationNudgeRow(
 
 @Composable
 private fun calibrationStatus(state: AppUiState): String {
+    if (state.draftConflict) return stringResource(R.string.calibration_conflict)
     state.loadError?.let { return stringResource(R.string.calibration_load_error, musicDiagnostic(it.substringAfter('：'))) }
     val label = when {
         state.saving -> R.string.calibration_saving

@@ -3,11 +3,10 @@ package com.huanhren.deltaharmonica.ui
 import androidx.compose.animation.core.animate
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.awaitVerticalTouchSlopOrCancellation
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.input.pointer.util.addPointerInputChange
 import androidx.compose.ui.platform.LocalDensity
@@ -108,30 +107,53 @@ internal fun rememberPlayerSheetDrag(gesture: SheetGesture, onCommit: (Float) ->
     return drag
 }
 
+internal enum class DragAxis { Horizontal, Vertical }
+
+internal fun dragAxis(dx: Float, dy: Float, touchSlop: Float): DragAxis? = when {
+    dx * dx + dy * dy <= touchSlop * touchSlop -> null
+    abs(dx) > abs(dy) -> DragAxis.Horizontal
+    else -> DragAxis.Vertical
+}
+
 internal fun Modifier.verticalSheetDrag(drag: PlayerSheetDrag): Modifier = pointerInput(drag) {
     val velocity = VelocityTracker()
     awaitEachGesture {
         val down = awaitFirstDown(requireUnconsumed = false)
         velocity.resetTracking()
         velocity.addPointerInputChange(down)
-        var initialOverSlop = 0f
-        val start = awaitVerticalTouchSlopOrCancellation(down.id) { change, overSlop ->
-            initialOverSlop = overSlop
-            change.consume()
-        } ?: return@awaitEachGesture
-        velocity.addPointerInputChange(start)
-        var lastMoveUptime = start.uptimeMillis
-        drag.start()
-        drag.move(initialOverSlop)
+        val slop = viewConfiguration.touchSlop
+        var started = false
+        var lastMoveUptime = down.uptimeMillis
         while (true) {
-            val event = awaitPointerEvent()
-            val change = event.changes.firstOrNull { it.id == start.id }
-            if (change == null || change.isConsumed || event.changes.any { it.id != start.id && it.pressed }) {
-                drag.settle()
+            // Intercept before child click handlers see the up. Never transfer a drag to a second finger.
+            val event = awaitPointerEvent(PointerEventPass.Initial)
+            val change = event.changes.singleOrNull()
+            if (change == null || change.id != down.id || change.isConsumed) {
+                event.changes.forEach { it.consume() }
+                if (started) drag.settle()
                 break
             }
             velocity.addPointerInputChange(change)
-            val delta = change.positionChange().y
+            if (!started) {
+                val travel = change.position - down.position
+                when (dragAxis(travel.x, travel.y, slop)) {
+                    null -> if (change.pressed) continue else break
+                    DragAxis.Horizontal -> {
+                        change.consume()
+                        break
+                    }
+                    DragAxis.Vertical -> {
+                        change.consume()
+                        if (!change.pressed) break
+                        drag.start()
+                        drag.move(travel.y * (1f - slop / travel.getDistance()))
+                        lastMoveUptime = change.uptimeMillis
+                        started = true
+                        continue
+                    }
+                }
+            }
+            val delta = change.position.y - change.previousPosition.y
             change.consume()
             if (!change.pressed) {
                 val held = change.uptimeMillis - lastMoveUptime > 64L

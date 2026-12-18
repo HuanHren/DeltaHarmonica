@@ -117,6 +117,8 @@ class ProductUiDeviceTest {
             }
             compose.onNodeWithTag("nav/home").assertIsDisplayed()
             compose.onNodeWithTag("studio/menu").assertDoesNotExist()
+            compose.waitUntil(5000) { !model.libraryLoading.value }
+            captureStudioFrame(compose, "home-first-use")
             compose.onNodeWithTag("nav/library").performClick()
             val emptyLibrary = app.getString(R.string.library_empty)
             compose.waitUntil(5_000) { compose.onAllNodesWithText(emptyLibrary).fetchSemanticsNodes().isNotEmpty() }
@@ -234,6 +236,22 @@ class ProductUiDeviceTest {
         }
         val mini = compose.onNodeWithTag("mini/open")
         val restingY = mini.fetchSemanticsNode().boundsInRoot.top
+        mini.performTouchInput {
+            down(center)
+            moveBy(Offset(width * .40f, -height * .25f))
+            up()
+        }
+        compose.waitForIdle()
+        compose.onNodeWithTag("player/collapse").assertDoesNotExist()
+        mini.performTouchInput {
+            down(0, center)
+            down(1, center + Offset(20f, 0f))
+            up(0)
+            moveBy(1, Offset(0f, -height * 1.5f))
+            up(1)
+        }
+        compose.waitForIdle()
+        compose.onNodeWithTag("player/collapse").assertDoesNotExist()
         mini.performTouchInput {
             down(center)
             moveBy(Offset(0f, -height.toFloat()), delayMillis = 60)

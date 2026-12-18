@@ -57,7 +57,6 @@
     <string name="studio_library_wait">正在读取曲库…</string>
     <string name="studio_play">开始演奏</string>
     <string name="studio_pick_play">选曲演奏</string>
-    <string name="import_music">导入 MIDI / JSON</string>
     <string name="open_library">打开曲库</string>
     <string name="open_overlay">游戏悬浮窗</string>
     <string name="studio_setup">演奏环境</string>

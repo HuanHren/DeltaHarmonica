@@ -21,6 +21,37 @@ class VisualPreviewTest {
         return requireNotNull(PreviewScore.prepare(script, layout, false))
     }
 
+    @Test fun semitoneFreePreviewPlaysEveryAttackAndPreservesRealRests() {
+        val source = score().script.copy(events = listOf(
+            ScriptEvent(0, 180, 61, "NOTE_1", Region.NATURAL, true),
+            ScriptEvent(240, 160, 61, "NOTE_1", Region.NATURAL, true),
+            ScriptEvent(400, 200, 85, "NOTE_8", Region.HIGH, true),
+        ))
+        val preview = requireNotNull(PreviewScore.prepare(source, layout, true))
+        assertEquals(listOf(60, 60, 84), preview.notes.map { it.midiNote })
+        assertEquals(source.events.map { it.startTimeMs to it.durationMs },
+            preview.notes.map { it.startTimeMs to it.durationMs })
+        assertEquals(61, preview.plannedAt(0)?.sourcePitch(source))
+        assertEquals(60, preview.at(0)?.midiNote)
+        for (start in listOf(0L, 240L, 400L)) {
+            val data = ShortArray(4096)
+            val renderer = ReedPcm(preview, start, preview.duration, PlaybackSpeed.NORMAL)
+            assertEquals(data.size, renderer.render(data, 0))
+            val fft = PcmSpectrum()
+            fft.written(data, data.size, 0)
+            val expected = frequency(if (start == 400L) 84 else 60)
+            assertTrue(abs(fft.analyze(data.size.toLong()).peakHz - expected) < 8)
+        }
+        assertNull(preview.at(180))
+        assertEquals(60, preview.at(240)?.midiNote)
+        assertEquals(84, preview.at(599)?.midiNote)
+        assertEquals(600L, preview.duration)
+        assertTrue(preview.notes.none { it.semitoneEnabled })
+        val restored = requireNotNull(PreviewScore.prepare(source, layout, false))
+        assertEquals(listOf(61, 61, 85), restored.notes.map { it.midiNote })
+        assertEquals(source.events, restored.notes)
+    }
+
     @Test fun rollBoundsGridChangesAndAutoScroll() {
         val song = score(20)
         assertEquals(0, song.firstVisible(999))

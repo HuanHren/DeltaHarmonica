@@ -37,6 +37,7 @@ internal enum class SettingsEntry(
 ) {
     DEFAULT_RANGE(SettingsPage.PLAYBACK, R.string.studio_default_range, "studio/range", R.string.settings_range_aliases),
     DEFAULT_SPEED(SettingsPage.PLAYBACK, R.string.default_speed, "studio/speed", R.string.settings_speed_aliases),
+    OCTAVE(SettingsPage.PLAYBACK, R.string.preview_octave, "studio/settings/octave"),
     SKIP_SEMITONE(SettingsPage.PLAYBACK, R.string.player_skip_semitone, "studio/settings/semitone", R.string.settings_semitone_aliases),
     BACKEND(SettingsPage.PLAYBACK, R.string.backend, "studio/settings/backend", R.string.settings_backend_aliases),
     VOLUME_STOP(SettingsPage.PLAYBACK, R.string.volume_stop, "studio/settings/volume-stop"),

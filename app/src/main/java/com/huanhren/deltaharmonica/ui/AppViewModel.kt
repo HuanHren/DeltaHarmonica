@@ -63,6 +63,8 @@ data class AppUiState(
     val saved: InstrumentLayout? = null,
     val selectedId: String? = null,
     val saving: Boolean = false,
+    val draftChanged: Boolean = false,
+    val draftConflict: Boolean = false,
     val message: String = "",
     val backends: List<Pair<String, BackendStatus>> = emptyList(),
     val selectedBackend: String = "Root",
@@ -240,8 +242,8 @@ class AppViewModel(
         if (origin == null) {
             toggleLocalFavorite(item.id, onFinished)
         } else if (prefs != null) {
-            prefs.toggleFavorite(item.toOnlineFavoriteEntry(origin), origin.remoteIds)
-            onFinished(null)
+            val changed = prefs.toggleFavorite(item.toOnlineFavoriteEntry(origin), origin.remoteIds)
+            onFinished(if (changed) null else "无法读取收藏，已保留原数据")
         } else {
             onFinished("无法保存收藏状态")
         }
@@ -269,8 +271,12 @@ class AppViewModel(
         }
     }
 
+    private var checkedLayout: InstrumentLayout? = null
+    private var checkedRuntime: InstrumentRuntimeState? = null
+
     suspend fun startPreflight(layout: InstrumentLayout?, overlayAllowed: Boolean): Boolean {
-        if (!currentPlaybackControls().canStart || imports.state.value.active || mutableLibraryBusy.value) return false
+        if (!currentPlaybackControls().canStart || imports.state.value.active || mutableLibraryBusy.value ||
+            state.value.testing || overlayTesting || state.value.saving || state.value.enablingAccessibility) return false
         val workspace = midiWorkspace
         val script = workspace.report?.script ?: return false
         workspace.preview.stop()
@@ -301,7 +307,7 @@ class AppViewModel(
             val combinedLeadMs = workspace.combinedLeadMs
             val planStarted = System.nanoTime()
             val plan = withContext(Dispatchers.Default) {
-                PlaybackPlanner.plan(script, calibratedLayout, runtime.pitchRegion, runtime.semitoneEnabled,
+                PlaybackPlanner.planForPerformance(script, calibratedLayout, runtime.pitchRegion, runtime.semitoneEnabled,
                     0, count, speed, combined = combined, minimumTouchMs = minimumTouchMs, combinedLeadMs = combinedLeadMs,
                     rootTiming = rootTiming, skipSemitone = skipSemitone,
                     checkActive = { ensureActive() })
@@ -316,6 +322,8 @@ class AppViewModel(
             require(plan.isPlayableSelection(count)) {
                 plan.fatalErrors.firstOrNull() ?: "选定范围没有完整的可播放事件"
             }
+            checkedLayout = calibratedLayout
+            checkedRuntime = runtime
             PlaybackPreparation.progress.value = PlaybackProgress(count, state = "等待确认演奏", phase = PlaybackStatus.CONFIRMING)
             true
         } catch (e: CancellationException) {
@@ -335,11 +343,16 @@ class AppViewModel(
         val script = workspace.report?.script ?: return
         val plan = workspace.dryRun ?: return
         val runtime = PlaybackPreparation.runtimeState.value
+        if (runtime != checkedRuntime || checkedLayout == null || state.value.testing || overlayTesting) {
+            PlaybackPreparation.pending = null
+            PlaybackPreparation.progress.value = progress.copy(state = "游戏状态已变化，请重新预检", phase = PlaybackStatus.FAILED)
+            return
+        }
         val region = runtime.pitchRegion ?: return
         val semitone = runtime.semitoneEnabled ?: return
-        val sourceCount = plan.events.size + plan.skippedSemitoneNotes
+        val sourceCount = plan.events.size
         PlaybackPreparation.pending = PreparedPlayback(script, plan, region, semitone, 0, sourceCount, workspace.speed, true,
-            songId = workspace.songId)
+            songId = workspace.songId, calibratedLayout = checkedLayout)
         PlaybackPreparation.controlsConfirmed = true
         PlaybackPreparation.progress.value = PlaybackProgress.waitingForGame(plan)
         try { onArmed() } catch (e: Exception) {
@@ -407,6 +420,8 @@ class AppViewModel(
     private val mutableState = MutableStateFlow(AppUiState(selectedBackend = preferredBackend))
     val state = mutableState.asStateFlow()
     private var testJob: Job? = null
+    // All input ownership changes run on Main. An overlay test includes its release/restore phase.
+    internal var overlayTesting = false
 
     override fun onCleared() { midiWorkspace.preview.release() }
 
@@ -456,7 +471,8 @@ class AppViewModel(
     fun selectBackend(name: String) {
         val backend = allBackends.firstOrNull { it.name == name } ?: return
         if ((name != "Root" && name != "Accessibility") || name == "Root" && !rootUiAllowed ||
-            backend.status().availability == BackendAvailability.NOT_IMPLEMENTED || state.value.testing
+            backend.status().availability == BackendAvailability.NOT_IMPLEMENTED || state.value.testing || overlayTesting ||
+            !currentPlaybackControls().canStart
         ) return
         preferredBackend = name
         preferences?.setInputBackend(name)
@@ -478,7 +494,7 @@ class AppViewModel(
     }
 
     private fun launchRootCheck(check: suspend () -> BackendStatus) {
-        if (!rootUiAllowed || state.value.checkingRoot) return
+        if (!rootUiAllowed || state.value.checkingRoot || overlayTesting || state.value.testing) return
         mutableState.update { it.copy(checkingRoot = true) }
         viewModelScope.launch {
             try {
@@ -491,7 +507,8 @@ class AppViewModel(
     }
 
     fun enableAccessibilityWithRoot() {
-        if (!rootUiAllowed || state.value.enablingAccessibility || !rootBackend.status().available) return
+        if (!rootUiAllowed || state.value.enablingAccessibility || state.value.testing || overlayTesting || state.value.checkingRoot ||
+            !currentPlaybackControls().canStart || !rootBackend.status().available) return
         mutableState.update { it.copy(enablingAccessibility = true, accessibilityGrantMessage = "正在启用无障碍服务…") }
         viewModelScope.launch {
             try {
@@ -525,15 +542,22 @@ class AppViewModel(
         }
     }
 
+    private var layoutRead: Job? = null
+
     fun load() {
-        viewModelScope.launch {
+        if (layoutRead?.isActive == true || state.value.saving) return
+        layoutRead = viewModelScope.launch {
             mutableState.update { it.copy(loading = true, loadError = null) }
             try {
                 val saved = repository.load()
                 val draft = saved ?: DefaultLayouts.create()
                 mutableState.update {
-                    if (it.draft != null && it.dirty && it.saved == saved) it.copy(loading = false)
-                    else it.copy(loading = false, saved = saved, draft = draft, selectedId = draft.targets.first().id)
+                    when {
+                        it.draftChanged -> it.copy(loading = false, saved = saved,
+                            draftConflict = it.draftConflict || it.saved != saved)
+                        it.draft != null && it.saved == saved -> it.copy(loading = false)
+                        else -> it.copy(loading = false, saved = saved, draft = draft, selectedId = draft.targets.first().id)
+                    }
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -546,7 +570,7 @@ class AppViewModel(
     fun beginCalibration() {
         if (state.value.saving) return
         val draft = state.value.saved ?: DefaultLayouts.create()
-        mutableState.update { it.copy(draft = draft, selectedId = draft.targets.first().id, message = "") }
+        mutableState.update { it.copy(draft = draft, selectedId = draft.targets.first().id, message = "", draftChanged = false, draftConflict = false) }
     }
 
     fun select(id: String) { mutableState.update { it.copy(selectedId = id) } }
@@ -556,7 +580,7 @@ class AppViewModel(
         mutableState.update { current ->
             current.copy(draft = current.draft?.let { layout ->
                 layout.copy(targets = layout.targets.map { if (it.id == id) it.copy(position = position) else it })
-            }, selectedId = id, message = "未保存")
+            }, selectedId = id, message = "未保存", draftChanged = true)
         }
     }
 
@@ -571,21 +595,23 @@ class AppViewModel(
         mutableState.update { current ->
             current.copy(draft = current.draft?.let {
                 it.copy(targets = DefaultLayouts.arrange(it.targets), orientation = orientation ?: it.orientation, referenceDisplay = if (orientation != null && orientation != it.orientation) null else it.referenceDisplay)
-            }, message = "已恢复默认草稿 · 尚未保存")
+            }, message = "已恢复默认草稿 · 尚未保存", draftChanged = true)
         }
     }
 
     fun save(screenSize: ScreenSize) {
         val current = state.value
-        if (current.loading || current.loadError != null || current.saving) return
+        if (current.loading || current.loadError != null || current.draftConflict || current.saving ||
+            current.testing || overlayTesting || !currentPlaybackControls().canStart) return
         val draft = current.draft ?: return
         if (screenSize.orientation != draft.orientation) return
         val saved = draft.copy(updatedAt = maxOf(System.currentTimeMillis(), draft.createdAt), referenceDisplay = ReferenceDisplay(screenSize.width, screenSize.height))
         mutableState.update { it.copy(saving = true, message = "正在保存…") }
         viewModelScope.launch {
             try {
-                repository.save(saved)
-                mutableState.update { it.copy(saved = saved, draft = saved, saving = false, message = "已保存") }
+                repository.saveDraft(saved, current.saved)
+                PlaybackPreparation.controlsConfirmed = false
+                mutableState.update { it.copy(saved = saved, draft = saved, saving = false, message = "已保存", draftChanged = false, draftConflict = false) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -595,7 +621,7 @@ class AppViewModel(
     }
 
     fun test(targetId: String, before: DisplaySnapshot, currentDisplay: () -> DisplaySnapshot) {
-        if (state.value.testing) return
+        if (state.value.testing || overlayTesting || state.value.saving || state.value.enablingAccessibility || !currentPlaybackControls().canStart) return
         val layout = state.value.saved ?: return
         val target = layout.targets.find { it.id == targetId } ?: return
         if (rootBackend.releaseUncertain) {
@@ -625,6 +651,11 @@ class AppViewModel(
                     mutableState.update { it.copy(testMessage = "$seconds 秒后测试 ${target.label}；返回可取消") }
                     delay(1_000)
                 }
+                if (repository.load() != layout || rootBackend.releaseUncertain || overlayTesting ||
+                    !currentPlaybackControls().canStart || state.value.selectedBackend != requested.name) {
+                    mutableState.update { it.copy(testMessage = "校准或输入状态已变化，测试已取消") }
+                    return@launch
+                }
                 if (currentDisplay() != before) {
                     mutableState.update { it.copy(testMessage = "屏幕配置变化，测试已取消") }
                     return@launch
@@ -643,6 +674,10 @@ class AppViewModel(
                 }) }
                 // Leave the receiving canvas unobstructed through the UP event.
                 delay(350)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                mutableState.update { it.copy(testMessage = "测试失败：${e.localizedMessage}") }
             } finally {
                 mutableState.update { it.copy(testing = false) }
             }
@@ -658,7 +693,7 @@ class AppViewModel(
     fun cancelTest() {
         if (state.value.testing) {
             testJob?.cancel()
-            mutableState.update { it.copy(testing = false, testMessage = "测试已取消") }
+            mutableState.update { it.copy(testMessage = "测试已取消") }
         }
         testJob = null
     }

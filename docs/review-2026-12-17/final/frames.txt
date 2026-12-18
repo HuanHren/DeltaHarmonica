@@ -1,0 +1,18 @@
+Applications Graphics Acceleration Info:
+Uptime: 206266969 Realtime: 336613881
+
+** Graphics info for pid 15912 [com.huanhren.deltaharmonica.instrumented] **
+
+Stats since: 206260633285377ns
+Total frames rendered: 384
+Janky frames: 2 (0.52%)
+Janky frames (legacy): 4 (1.04%)
+50th percentile: 5ms
+90th percentile: 5ms
+95th percentile: 7ms
+99th percentile: 26ms
+Number Missed Vsync: 2
+Number High input latency: 194
+Number Slow UI thread: 0
+Number Slow bitmap uploads: 0
+Number Slow issue draw commands: 2

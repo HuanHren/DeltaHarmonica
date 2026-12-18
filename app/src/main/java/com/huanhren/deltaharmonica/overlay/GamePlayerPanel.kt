@@ -8,6 +8,7 @@ import android.widget.ImageView
 import android.provider.Settings
 import android.text.TextUtils
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.widget.FrameLayout
 import android.widget.LinearLayout
@@ -83,6 +84,7 @@ internal class GamePlayerPanel(
     private var start: View? = null
     private var stop: View? = null
     private var lastBusy = false
+    private var warningPage = 0
     private var ownedConfirmation = false
     private var preflightJob: Job? = null
     private var musicCenter: GameMusicCenter? = null
@@ -435,6 +437,15 @@ internal class GamePlayerPanel(
             progressBackgroundTintList = ColorStateList.valueOf(style.track)
             thumbTintList = ColorStateList.valueOf(style.accent)
             if (Build.VERSION.SDK_INT >= 30) stateDescription = value.text
+            // ScrollView can intercept a horizontal drag. SeekBar also calls onStop on CANCEL.
+            var cancelled = false
+            setOnTouchListener { _, event ->
+                when (event.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> cancelled = false
+                    MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_POINTER_DOWN -> cancelled = true
+                }
+                false
+            }
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 // Committing the shared speed rebuilds the panel, so wait for the end of a drag.
                 private var dragging = false
@@ -448,6 +459,12 @@ internal class GamePlayerPanel(
                 }
                 override fun onStopTrackingTouch(bar: SeekBar) {
                     dragging = false
+                    if (cancelled || !allowed()) {
+                        bar.progress = PlaybackSpeed.step(workspace.speed) - PlaybackSpeed.MIN
+                        value.text = PlaybackSpeed.label(workspace.speed)
+                        if (Build.VERSION.SDK_INT >= 30) bar.stateDescription = value.text
+                        return
+                    }
                     val next = PlaybackSpeed.value(bar.progress + PlaybackSpeed.MIN)
                     if (next != workspace.speed && allowed()) model.changePlan { speed = next }
                 }
@@ -504,7 +521,7 @@ internal class GamePlayerPanel(
             maxLines = 2
             setTextColor(ColorStateList(arrayOf(states[0], states[2]), intArrayOf(style.secondaryForeground, style.foreground)))
             trackTintList = ColorStateList(states, intArrayOf(style.track, style.accent, style.track))
-            thumbTintList = ColorStateList(states, intArrayOf(style.secondaryForeground, style.accentForeground, style.foreground))
+            thumbTintList = ColorStateList(states, intArrayOf(style.secondaryForeground, style.accent, style.foreground))
             minimumHeight = style.touchSize
             switchMinWidth = style.dp(44)
             switchPadding = style.dp(8)
@@ -636,6 +653,7 @@ internal class GamePlayerPanel(
         preflightJob = scope.launch {
             if (model.startPreflight(layout(), Settings.canDrawOverlays(context))) {
                 calibrated = PlaybackPreparation.controlsConfirmed
+                warningPage = 0
                 ownedConfirmation = true
                 open(Page.CONFIRM)
             }
@@ -647,10 +665,23 @@ internal class GamePlayerPanel(
         body.addView(style.text(context.resources.getQuantityString(
             R.plurals.overlay_estimate, plan.events.size, plan.events.size, songDuration(plan.estimatedTotalMs),
         )))
-        if (plan.skippedSemitoneNotes > 0) {
-            body.addView(style.text(label(R.string.player_skip_semitone_count, plan.skippedSemitoneNotes)))
+        if (plan.adjustedSemitoneNotes > 0) {
+            body.addView(style.text(label(R.string.player_skip_semitone_count, plan.adjustedSemitoneNotes)))
         }
-        plan.warnings.forEach { body.addView(style.text(it)) }
+        val pageSize = 12
+        val last = (plan.warnings.size - 1) / pageSize
+        warningPage = warningPage.coerceIn(0, last)
+        if (last > 0) {
+            body.addView(style.text(label(R.string.player_page_count, warningPage + 1, last + 1)))
+            addRow(body) {
+                control(label(R.string.player_prev_page), enabled = warningPage > 0) { warningPage--; render() }
+                control(label(R.string.player_next_page), enabled = warningPage < last) { warningPage++; render() }
+            }
+        }
+        val first = warningPage * pageSize
+        plan.warnings.subList(first, minOf(first + pageSize, plan.warnings.size)).forEach {
+            body.addView(style.text(it))
+        }
         addRow(body) {
             control(label(if (calibrated) R.string.overlay_calibrated else R.string.overlay_confirm_calibration), calibrated) {
                 calibrated = !calibrated

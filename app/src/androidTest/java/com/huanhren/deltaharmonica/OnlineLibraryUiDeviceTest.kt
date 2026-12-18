@@ -100,6 +100,18 @@ class OnlineLibraryUiDeviceTest {
                 appPreferences.toggleFavorite(downloaded, setOf(downloaded.id, fixture.id))
                 assertFalse(fixture.id in overlayPreferences.favorites)
                 assertFalse(downloaded.id in overlayPreferences.favorites)
+
+                val storage = context.applicationContext.getSharedPreferences("overlay_music", android.content.Context.MODE_PRIVATE)
+                val previous = storage.getString("favorites", null)
+                val damaged = "[{"
+                try {
+                    storage.edit().putString("favorites", damaged).apply()
+                    assertFalse(appPreferences.toggleFavorite(fixture))
+                    assertFalse(overlayPreferences.toggleFavorite(downloaded, setOf(downloaded.id, fixture.id)))
+                    assertEquals(damaged, storage.getString("favorites", null))
+                } finally {
+                    storage.edit().putString("favorites", previous).apply()
+                }
             } finally {
                 if (fixture.id in overlayPreferences.favorites) overlayPreferences.toggleFavorite(fixture)
             }
@@ -107,6 +119,8 @@ class OnlineLibraryUiDeviceTest {
     }
 
     @Test fun searchSelectDownloadRetryAndPlay() {
+        // A legal remote tag must never share the synthetic "all tags" LazyRow key.
+        val tagged = catalog.copy(entries = listOf(score.copy(tags = listOf("all")), alternate))
         val downloads = mutableStateOf(emptyMap<String, OnlineDownloadStatus>())
         val downloadRelease = CompletableDeferred<Unit>()
         var attempts = 0
@@ -117,7 +131,7 @@ class OnlineLibraryUiDeviceTest {
             OnlineLibraryContent(
                 downloaded = downloads.value,
                 canPrepare = true,
-                loadCatalog = { catalog },
+                loadCatalog = { tagged },
                 loadDetail = { _, _, _ ->
                     loadCalls++
                     OnlineScore(score, "fixture", false)
@@ -143,6 +157,15 @@ class OnlineLibraryUiDeviceTest {
         }
 
         awaitTag("online/song/score-test")
+        awaitTag("online/tag/all")
+        compose.onNodeWithTag("online/tag/all").assertIsDisplayed().performClick()
+        compose.waitUntil(5_000) {
+            compose.onAllNodes(hasTestTag("online/song/score-alt")).fetchSemanticsNodes().isEmpty()
+        }
+        awaitTag("online/song/score-test")
+        compose.onNodeWithTag("online/tag/all").performClick()
+        awaitTag("online/song/score-alt")
+        captureStudioFrame(compose, "online-catalog")
         compose.onNodeWithTag("online/search").performTextInput("  竹林 MELODY  ")
         compose.waitUntil(timeoutMillis = 5_000) {
             compose.onAllNodes(hasTestTag("online/song/score-alt")).fetchSemanticsNodes().isEmpty()

@@ -1,15 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="studio_hub_subtitle">查找、导入并在游戏中精准演奏口琴曲谱</string>
-    <string name="studio_discover_online_desc">浏览公开曲库、试看兼容性并离线保存</string>
-    <string name="studio_import_file_desc">支持 MIDI、RMID、ZIP、DFHS1 与 JSON 脚本</string>
     <string name="studio_overlay_desc">打开游戏悬浮控制条与游戏内音乐中心</string>
     <string name="studio_readiness_ready">就绪</string>
     <string name="studio_readiness_attention">待配置</string>
     <string name="studio_filter_all">全部</string>
     <string name="studio_filter_favorites">收藏</string>
     <string name="studio_local_tab">本地曲库</string>
-    <string name="studio_online_entry_subtitle">搜索公开曲谱、查看音域适配并下载到本机</string>
     <string name="import_supported_formats">支持格式：MIDI (.mid) · RMID (.rmi) · 单曲 ZIP · DFHS1 (.dfhs) · JSON 脚本</string>
     <string name="import_reset_transpose">归零</string>
     <string name="player_sync_ready">已同步：%1$s · %2$s</string>

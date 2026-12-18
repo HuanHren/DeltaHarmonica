@@ -176,29 +176,33 @@ class PlaybackPlanTest {
             val original = PlaybackPlanner.plan(song, layout, Region.NATURAL, false, 0, 4, 2.0, rootTiming = timing)
 
             assertTrue(filtered.fatalErrors.toString(), filtered.fatalErrors.isEmpty())
-            assertEquals(listOf(1, 3), filtered.events.map { it.sourceIndex })
-            assertEquals(listOf(150L, 450L), filtered.events.map { it.requestedStartMs })
-            assertEquals(listOf(53, 62), filtered.events.map { it.event.midiNote })
-            assertEquals("NOTE_4", filtered.events.first().event.noteKeyId)
+            assertEquals(listOf(0, 1, 2, 3), filtered.events.map { it.sourceIndex })
+            assertEquals(listOf(0L, 150L, 300L, 450L), filtered.events.map { it.requestedStartMs })
+            assertEquals(listOf(62, 53, 62, 62), filtered.events.map { it.event.midiNote })
+            assertEquals(listOf("NOTE_2", "NOTE_4", "NOTE_2", "NOTE_2"), filtered.events.map { it.event.noteKeyId })
+            assertEquals(song.events.map { it.durationMs }, filtered.events.map { it.event.durationMs })
+            assertEquals(listOf(63, 53, 63, 62), original.events.map { it.event.midiNote })
             assertTrue(filtered.events.none { it.semitoneSwitch || it.event.semitoneEnabled })
             assertEquals(0, filtered.semitoneSwitches)
-            assertEquals(2, filtered.skippedSemitoneNotes)
+            assertEquals(2, filtered.adjustedSemitoneNotes)
             assertEquals(4, original.events.size)
             assertTrue(original.semitoneSwitches > 0)
         }
     }
 
-    @Test fun skipSemitoneRequiresAClosedGameToggleAndHandlesAnEmptySelection() {
+    @Test fun skipSemitoneRequiresAClosedGameToggleAndKeepsAnAllChromaticSelection() {
         val song = script().copy(events = listOf(
             ScriptEvent(0, 60, 63, "NOTE_2", Region.NATURAL, true),
             ScriptEvent(300, 60, 62, "NOTE_2", Region.NATURAL, false),
         ))
-        val empty = PlaybackPlanner.plan(song, layout, Region.NATURAL, false, 0, 1, 1.0, skipSemitone = true)
+        val single = PlaybackPlanner.plan(song, layout, Region.NATURAL, false, 0, 1, 1.0, skipSemitone = true)
         val toggleOn = PlaybackPlanner.plan(song, layout, Region.NATURAL, true, 1, 1, 1.0, skipSemitone = true)
 
-        assertTrue(empty.events.isEmpty())
-        assertEquals(1, empty.skippedSemitoneNotes)
-        assertTrue(empty.fatalErrors.any { it.contains("没有可演奏的音符") })
+        assertTrue(single.isPlayableSelection(1))
+        assertEquals(1, single.adjustedSemitoneNotes)
+        assertEquals(62, single.events.single().event.midiNote)
+        assertFalse(single.events.single().event.semitoneEnabled)
+        assertFalse(toggleOn.isPlayableSelection(1))
         assertTrue(toggleOn.fatalErrors.any { it.contains("关闭半音") })
         assertEquals(0, toggleOn.semitoneSwitches)
     }
@@ -212,10 +216,12 @@ class PlaybackPlanTest {
         val filtered = PlaybackPlanner.plan(song, layout, Region.NATURAL, false, 0, 3, 1.0,
             rootTiming = RootPlaybackTiming(), skipSemitone = true)
 
-        assertEquals(2, filtered.events.size)
-        assertEquals(1, filtered.skippedSemitoneNotes)
+        assertEquals(3, filtered.events.size)
+        assertEquals(1, filtered.adjustedSemitoneNotes)
         assertTrue(filtered.isPlayableSelection(song.events.size))
-        assertFalse(filtered.isPlayableSelection(filtered.events.size))
+        assertFalse(filtered.isPlayableSelection(song.events.size - 1))
+        assertFalse(filtered.copy(events = filtered.events.dropLast(1)).isPlayableSelection(song.events.size))
+        assertFalse(filtered.copy(adjustedSemitoneNotes = 4).isPlayableSelection(song.events.size))
         assertFalse(filtered.copy(skipSemitone = false).isPlayableSelection(song.events.size))
         assertFalse(filtered.copy(fatalErrors = listOf("Invalid plan")).isPlayableSelection(song.events.size))
     }

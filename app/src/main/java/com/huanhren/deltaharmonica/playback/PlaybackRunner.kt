@@ -5,7 +5,9 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.TimeoutCancellationException
@@ -96,6 +98,9 @@ class PlaybackRunner internal constructor(private val nowMs: () -> Long) {
                     ) -> ContinuousPlaybackResult)? = null): PlaybackResult {
         require(dryRunCompleted && (plan.warnings.isEmpty() || warningsConfirmed)) { "必须先完成 Dry-run 并确认警告" }
         require(plan.fatalErrors.isEmpty()) { "计划包含不可播放的错误" }
+        if (plan.hasConcurrentControls) {
+            return PlaybackResult(0, plan.events.size, false, "音区与半音不能同时按下，请重新预检", 0L, 0L)
+        }
         check(mutex.tryLock()) { "已有播放会话正在执行" }
         startedAt = null
         pauseStartedAt = null
@@ -131,11 +136,31 @@ class PlaybackRunner internal constructor(private val nowMs: () -> Long) {
                 delay(minOf(remaining,50))
             }
         }
-        suspend fun perform(target: String, duration: Long, onDispatching: () -> Unit = {}): Boolean {
+        suspend fun readyForInput(): Boolean {
+            currentCoroutineContext().ensureActive()
             if (stopRequested) return false
             if (!valid()) { failure="显示环境或无障碍服务已变化"; return false }
-            onDispatching()
+            return !stopRequested
+        }
+        fun onTime(targetMs: Long): Boolean {
+            val late = (elapsedMs() - targetMs).coerceAtLeast(0L)
+            maxLate = maxOf(maxLate, late)
+            if (late <= 2_000L) return true
+            failure = "事件延迟超过 2000 ms，已停止后续事件"
+            return false
+        }
+        // Session, event and phase observers may synchronously stop or invalidate the session.
+        suspend fun beginGesture(targetMs: Long): Boolean {
             onPhase(PlaybackPhase.WAITING_FOR_GESTURE)
+            if (readyForInput() && onTime(targetMs)) return true
+            onPhase(PlaybackPhase.GESTURE_FINISHED)
+            return false
+        }
+        suspend fun perform(target: String, duration: Long, noteAtMs: Long, onDispatching: () -> Unit = {}): Boolean {
+            // Stale notes must not change the game's region or toggle semitone either.
+            if (!readyForInput() || !onTime(noteAtMs)) return false
+            onDispatching()
+            if (!beginGesture(noteAtMs)) return false
             val result=dispatch(target,duration)
             onPhase(PlaybackPhase.GESTURE_FINISHED)
             if (result == TapResult.Cancelled && stopRequested) return false
@@ -154,7 +179,7 @@ class PlaybackRunner internal constructor(private val nowMs: () -> Long) {
                 if (dispatchContinuous == null) startedAt = start
                 onSessionStarted(start)
                 onPhase(PlaybackPhase.RUNNING)
-                if (dispatchContinuous != null) {
+                if (dispatchContinuous != null && readyForInput()) {
                     val continuous = dispatchContinuous(
                         { index, _, _ ->
                             check(index == completed && index in plan.events.indices) { "Root 逐音进度顺序错误" }
@@ -198,18 +223,13 @@ class PlaybackRunner internal constructor(private val nowMs: () -> Long) {
                         }
                         failure = "Root 连续触控未完成：${continuous.result}"
                     }
-                } else for (item in plan.events) {
+                } else if (dispatchContinuous == null) for (item in plan.events) {
                     if (plan.combined) {
                         val lead=if(item.regionSwitch || item.semitoneSwitch) plan.combinedLeadMs else 0L
-                        if (!waitUntil((item.predictedStartMs-lead).coerceAtLeast(0))) break
-                        val now=elapsedMs()
-                        val late=(now+lead-item.predictedStartMs).coerceAtLeast(0)
-                        maxLate=maxOf(maxLate,late)
-                        if (late > 2000) { failure="事件延迟超过 2000 ms，已停止后续事件"; break }
-                        if (stopRequested) break
-                        if (!valid()) { failure="显示环境或无障碍服务已变化"; break }
+                        val targetMs = (item.predictedStartMs - lead).coerceAtLeast(0)
+                        if (!waitUntil(targetMs) || !readyForInput() || !onTime(targetMs)) break
                         onEvent(completed,item.event.noteKeyId,false)
-                        onPhase(PlaybackPhase.WAITING_FOR_GESTURE)
+                        if (!beginGesture(targetMs)) break
                         val result = requireNotNull(dispatchCombined) { "组合手势不可用" }(item,item.predictedEndMs-item.predictedStartMs)
                         onPhase(PlaybackPhase.GESTURE_FINISHED)
                         if (result == TapResult.Cancelled && stopRequested) break
@@ -223,20 +243,17 @@ class PlaybackRunner internal constructor(private val nowMs: () -> Long) {
                     val setup = (if(item.regionSwitch) plan.controlGestureMs+plan.settlingMs+plan.gestureOverheadMs else 0L) + (if(item.semitoneSwitch) plan.controlGestureMs+plan.settlingMs+plan.gestureOverheadMs else 0L)
                     if (!waitUntil((item.predictedStartMs-setup).coerceAtLeast(0))) break
                     if (item.regionSwitch) {
-                        if (!perform("REGION_${item.event.pitchRegion.name}",plan.controlGestureMs)) break
+                        if (!perform("REGION_${item.event.pitchRegion.name}",plan.controlGestureMs,item.predictedStartMs)) break
                         regionSwitches++
                         if (!waitUntil(elapsedMs()+plan.settlingMs)) break
                     }
                     if (item.semitoneSwitch) {
-                        if (!perform("SEMITONE_TOGGLE",plan.controlGestureMs)) break
+                        if (!perform("SEMITONE_TOGGLE",plan.controlGestureMs,item.predictedStartMs)) break
                         semitoneSwitches++
                         if (!waitUntil(elapsedMs()+plan.settlingMs)) break
                     }
                     if (!waitUntil(item.predictedStartMs)) break
-                    val late=(elapsedMs()-item.predictedStartMs).coerceAtLeast(0)
-                    maxLate=maxOf(maxLate,late)
-                    if (late > 2000) { failure="事件延迟超过 2000 ms，已停止后续事件"; break }
-                    if (!perform(item.event.noteKeyId,item.predictedEndMs-item.predictedStartMs) {
+                    if (!perform(item.event.noteKeyId,item.predictedEndMs-item.predictedStartMs,item.predictedStartMs) {
                         onEvent(completed,item.event.noteKeyId,false)
                     }) break
                     completed++

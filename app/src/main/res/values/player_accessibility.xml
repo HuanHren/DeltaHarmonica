@@ -1,0 +1,7 @@
+<resources>
+    <string name="preview_stop_audio">停止试听</string>
+    <string name="preview_return_player">返回演奏页</string>
+    <string name="player_stop_performance">停止演奏</string>
+    <string name="player_diagnostic_errors">错误 · %1$d</string>
+    <string name="player_diagnostic_warnings">提示 · %1$d</string>
+</resources>

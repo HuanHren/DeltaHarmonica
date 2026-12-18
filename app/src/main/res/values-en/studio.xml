@@ -57,7 +57,6 @@
     <string name="studio_library_wait">Loading library…</string>
     <string name="studio_play">Play</string>
     <string name="studio_pick_play">Choose a piece</string>
-    <string name="import_music">Import MIDI / JSON</string>
     <string name="open_library">Open library</string>
     <string name="open_overlay">In-game overlay</string>
     <string name="studio_setup">Performance setup</string>

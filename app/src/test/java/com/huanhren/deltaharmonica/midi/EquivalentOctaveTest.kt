@@ -76,7 +76,12 @@ class EquivalentOctaveTest {
             assertTrue(plan.fatalErrors.toString(), plan.isPlayableSelection(4))
             assertEquals(plan.events.map { it.sourceIndex }, preview.plan.events.map { it.sourceIndex })
             assertEquals(plan.events.map { it.event.midiNote }, preview.notes.map { it.midiNote })
-            assertEquals(if (skip) 2 else 4, preview.notes.size)
+            assertEquals(4, preview.notes.size)
+            assertEquals(if (skip) listOf(48, 48, 62, 84) else listOf(48, 49, 63, 84),
+                preview.notes.map { it.midiNote })
+            assertEquals(3, preview.folded)
+            assertEquals(listOf(24, 25, 63, 108), plan.events.map { it.sourcePitch(script) })
+            assertEquals(listOf(48, 49, 63, 84), script.events.map { it.midiNote })
         }
     }
 
