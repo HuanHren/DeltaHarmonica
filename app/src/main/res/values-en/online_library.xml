@@ -69,6 +69,7 @@
     <string name="online_source_game">MIDI CN · Game music</string>
     <string name="online_source_folk">MIDI CN · British and American folk</string>
     <string name="online_source_classical">MIDI CN · Classical</string>
+    <string name="online_source_precision">Precision MIDI · Delta Force</string>
     <string name="online_source_original">Dr-hydra · Original</string>
     <string name="online_switch_hint">You can switch libraries above.</string>
     <string name="online_midi_adaptation">Tracks are combined. Out-of-range notes are shifted by octaves into the playable range.</string>

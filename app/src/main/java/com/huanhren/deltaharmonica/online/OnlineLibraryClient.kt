@@ -80,6 +80,7 @@ internal class OnlineLibraryClient(
         force: Boolean,
         onProgress: ((Long, Long?) -> Unit)? = null,
         attempts: Int = MAX_ATTEMPTS,
+        headers: Map<String, String> = emptyMap(),
     ): Response {
         require(attempts in 1..MAX_ATTEMPTS)
         val uri = URI(address)
@@ -89,7 +90,7 @@ internal class OnlineLibraryClient(
                 return requests.withPermit {
                     withTimeoutOrNull(
                         (config.connectTimeoutMs.toLong() + config.readTimeoutMs) * 2,
-                    ) { request(uri, key, maxBytes, appTtlMs, force, onProgress) }
+                    ) { request(uri, key, maxBytes, appTtlMs, force, onProgress, headers) }
                         ?: throw OnlineLibraryException(OnlineLibraryException.Kind.TIMEOUT, "曲库连接超时，请重试")
                 }
             } catch (error: HttpFailure) {
@@ -127,6 +128,7 @@ internal class OnlineLibraryClient(
         appTtlMs: Long,
         force: Boolean,
         onProgress: ((Long, Long?) -> Unit)?,
+        headers: Map<String, String>,
     ): Response = withContext(Dispatchers.IO) {
         suspendCancellableCoroutine { continuation ->
             val connection = uri.toURL().openConnection() as HttpURLConnection
@@ -145,6 +147,7 @@ internal class OnlineLibraryClient(
                 connection.useCaches = false
                 connection.setRequestProperty("Accept-Encoding", "identity")
                 connection.setRequestProperty("Accept", "application/json, application/javascript, audio/midi, */*")
+                headers.forEach(connection::setRequestProperty)
                 if (force) connection.setRequestProperty("Cache-Control", "no-cache")
 
                 val status = connection.responseCode

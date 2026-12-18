@@ -23,6 +23,12 @@ TDHP 于 2026 年 12 月 15 日读取，其余目录于 12 月 14 日读取。�
 
 2026 年 12 月 15 日以提交 `f0e48a91b964172277547c3b1ffa1490f0cc2751` 的 534 份文本谱验证了 DFHS1 编解码和默认布局映射。零移调下共 198,135 个音符，均有键位映射。这里只验证了数据转换，未逐首实机演奏。
 
+### 独立的曲目检索脚本
+
+在仓库根目录运行 `py scripts/fetch_harmonica.py`，结果保存在 `exports/harmonica/catalog.csv` 和 `catalog.json`。添加 `--save-scores` 会另存 TDHP 文本曲谱压缩包和 yansuan 的 JSON 曲库。这两个文件供本地分析，应用内演奏 TDHP 请直接选在线曲库。可用 `--output` 指定不同目录保留历史结果。
+
+鼠鼠工具默认只读首屏。需要继续浏览时，安装 Python Playwright 和 Chrome 后使用 `--browser`。在独立窗口完成登录，回到终端按回车。脚本滚动曲目列表，保存曲名、作者、难度、时长、热度和详情链接，不保存登录凭据。用 `--shushu-file exports/harmonica/shushu-browser.json` 可重用浏览结果。单独的 `shushu.csv` 按应用显示的 TDHP 曲名精确匹配，保留同名投稿，编曲和长度可能不同。网页的赞助、积分与站内使用限制仍然适用。
+
 ### 光遇琴谱
 
 读取 [songlib.json](https://cdn.jsdelivr.net/gh/yhf1111232/sky-piano-songs@main/songlib.json) 的版本 2 数据。主地址不可用时重试 GitHub Raw。ID 取去除首尾空白的标题的 SHA-256 前 24 位十六进制字符并加前缀。A1 至 C1 对应 MIDI 48 到 72 的自然音，连续键名表示和弦，`_` 表示休止，冒号后的数字为毫秒，未标时值使用 500 毫秒。目录内已有谱面，打开详情时按需转换。

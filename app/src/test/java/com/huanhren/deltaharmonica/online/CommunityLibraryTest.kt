@@ -2,6 +2,8 @@ package com.huanhren.deltaharmonica.online
 
 import com.huanhren.deltaharmonica.midi.ScoreConversionCache.sha256
 import java.io.File
+import java.net.URI
+import java.net.URLEncoder
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Rule
@@ -28,7 +30,7 @@ class CommunityLibraryTest {
             {"path":"src/other.txt","type":"blob"}]}"""
         val text = "@format=DHScore/1\n@title=A B\n@bpm=120\n@gap=25\n\n1, 0_ #4_. 1'-"
         val repo = OnlineLibraryRepository(folder.newFolder(), OnlineLibraryConfig(), { time },
-            CommunityTransport { url, _, _, _ ->
+            CommunityTransport { url, _, _, _, _ ->
                 requests += url
                 val value = when {
                     url.endsWith("/git/trees/main?recursive=1") -> tree
@@ -59,7 +61,7 @@ class CommunityLibraryTest {
         var path = "/src/DeltaHarmonica/scores/../A.txt"
         var response = text + " 4"
         val repo = OnlineLibraryRepository(folder.newFolder(), OnlineLibraryConfig(), { time },
-            CommunityTransport { url, _, _, _ ->
+            CommunityTransport { url, _, _, _, _ ->
                 val body = when {
                     url.startsWith("https://api.github.com/") ->
                         throw OnlineLibraryException(OnlineLibraryException.Kind.NETWORK, "test timeout")
@@ -89,7 +91,7 @@ class CommunityLibraryTest {
     private val buckets = paths.associateBy { sha256(it.toByteArray()).take(2) }
 
     private fun repository(dir: File) = OnlineLibraryRepository(dir, OnlineLibraryConfig(), { time },
-        CommunityTransport { url, limit, _, progress ->
+        CommunityTransport { url, limit, _, progress, _ ->
             requests += url
             if (offline || url.startsWith("https://cdn.jsdelivr.net/")) {
                 throw OnlineLibraryException(OnlineLibraryException.Kind.NETWORK, "offline")
@@ -203,6 +205,51 @@ class CommunityLibraryTest {
         for (value in listOf("_:200", "A0", "D3", "A1:0", "C2", "A1:-4", "B3:9999999")) {
             assertThrows(IllegalArgumentException::class.java) { CommunityScore.skyNotes(value) }
         }
+    }
+
+    @Test fun precisionLoadsSearchedScoreWithPerSongTokenAndUtf8FileName() = runBlocking {
+        val remoteName = "A B-作者-三角洲行动.mid"
+        val href = URI(null, null, "/song/$remoteName", null).toASCIIString()
+        val pageUrl = URI("https", "precisionmidi.cloud", "/song/$remoteName", null).toASCIIString()
+        val downloadUrl = "https://precisionmidi.cloud/deltamusic/get?name=" +
+            URLEncoder.encode(remoteName, "UTF-8") + "&v=1.0.5"
+        val catalog = """
+            <a class="row" href="$href"><span class="no">1</span><span class="t">A &amp; B</span><span class="m"><span class="u">上传者</span><span>54 秒</span><span class="badge b2">普通</span></span></a>
+        """.trimIndent()
+        val calls = mutableListOf<Pair<String, Map<String, String>>>()
+        val repo = OnlineLibraryRepository(folder.newFolder(), OnlineLibraryConfig(), { time },
+            CommunityTransport { url, limit, _, progress, headers ->
+                calls += url to headers
+                val bytes = when (url) {
+                    "https://precisionmidi.cloud/game/deltaforce" -> catalog.toByteArray()
+                    pageUrl -> "<script>var PUB=\"dm7f3a91c4e8b26d5a03f7c1e94b8d62\";</script>".toByteArray()
+                    downloadUrl -> {
+                        progress?.invoke(midi.size.toLong(), midi.size.toLong())
+                        midi
+                    }
+                    else -> error("Unexpected URL $url")
+                }
+                check(bytes.size <= limit)
+                OnlineLibraryClient.Response(bytes, 500L)
+            })
+
+        val entry = repo.catalog(OnlineSource.PRECISION).search("A & B").single()
+        assertEquals("上传者", entry.uploader)
+        assertEquals(54_000L, entry.durationMs)
+        assertEquals(2, entry.difficulty)
+        assertTrue(entry.id.matches(Regex("pm\\.[a-f0-9]{24}")))
+        assertEquals(OnlineSource.PRECISION, OnlineSource.fromId(entry.id))
+        assertEquals(entry, repo.catalog(OnlineSource.PRECISION).search("上传者").single())
+
+        var read = 0L
+        val score = repo.detail(entry) { count, _ -> read = count }
+        assertEquals(midi.size.toLong(), read)
+        assertEquals(60, decode(score).single().pitch)
+        assertEquals(500L, decode(score).single().durationMs)
+        assertEquals("dm7f3a91c4e8b26d5a03f7c1e94b8d62", calls.last().second["X-DM-Token"])
+        assertEquals(downloadUrl, calls.last().first)
+        assertEquals(score, repo.detail(entry))
+        assertEquals(3, calls.size)
     }
 
     private fun decode(score: OnlineScore) = DfhsDecoder.decode(DfhsDecoder.decodeBase64(score.payload)).notes

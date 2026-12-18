@@ -1038,7 +1038,7 @@ private fun OnlineDetails(entry: OnlineEntry) {
         when (OnlineSource.fromId(entry.id)) {
             OnlineSource.SKY -> SupportingText(stringResource(R.string.online_sky_adaptation))
             OnlineSource.TDHP -> SupportingText(stringResource(R.string.online_tdhp_adaptation))
-            OnlineSource.GAME, OnlineSource.FOLK, OnlineSource.CLASSICAL ->
+            OnlineSource.GAME, OnlineSource.FOLK, OnlineSource.CLASSICAL, OnlineSource.PRECISION ->
                 SupportingText(stringResource(R.string.online_midi_adaptation))
             else -> Unit
         }

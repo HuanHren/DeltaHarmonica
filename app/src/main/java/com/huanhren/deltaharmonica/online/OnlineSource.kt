@@ -14,6 +14,7 @@ enum class OnlineSource(
     GAME("midicn-game", R.string.online_source_game, "mg.", "game"),
     FOLK("midicn-british", R.string.online_source_folk, "mf.", "folk-british"),
     CLASSICAL("midicn-classical", R.string.online_source_classical, "mc.", "classical-open"),
+    PRECISION("precision-midi-deltaforce", R.string.online_source_precision, "pm."),
     ORIGINAL("dr-hydra-dfh-public", R.string.online_source_original, "");
 
     companion object {
@@ -24,7 +25,7 @@ enum class OnlineSource(
         fun fromId(id: String): OnlineSource? {
             if (OnlineLibraryProtocol.validId(id)) return ORIGINAL
             val source = entries.firstOrNull { it != ORIGINAL && id.startsWith(it.prefix) } ?: return null
-            val pattern = if (source == SKY || source == TDHP) titleHash else midiId
+            val pattern = if (source == SKY || source == TDHP || source == PRECISION) titleHash else midiId
             return source.takeIf { pattern.matches(id.removePrefix(source.prefix)) }
         }
     }

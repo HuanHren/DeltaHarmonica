@@ -141,7 +141,7 @@ class OnlineLibraryRepositoryTest {
     fun refusedOriginalDoesNotRetryOrPreventSwitchingLibraries() = runBlocking {
         val calls = AtomicInteger()
         route("index") { calls.incrementAndGet(); reply("", 418) }
-        val repo = OnlineLibraryRepository(cache, config, { now }) { _, _, _, _ ->
+        val repo = OnlineLibraryRepository(cache, config, { now }) { _, _, _, _, _ ->
             val sky = """{"version":2,"songs":[{"name":"试奏","tokens":"A1:250"}]}"""
             OnlineLibraryClient.Response(sky.toByteArray(), 1000L)
         }

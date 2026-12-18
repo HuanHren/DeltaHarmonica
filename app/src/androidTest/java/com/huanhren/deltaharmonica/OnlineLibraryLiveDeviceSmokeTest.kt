@@ -51,7 +51,7 @@ class OnlineLibraryLiveDeviceSmokeTest {
         assertEquals(entry.noteCount, downloaded.online?.noteCount)
         assertTrue(downloaded.eventCount > 0)
         assertEquals(OnlineSource.SKY.key, downloaded.online?.source)
-        for (source in listOf(OnlineSource.TDHP, OnlineSource.GAME, OnlineSource.FOLK, OnlineSource.CLASSICAL)) {
+        for (source in listOf(OnlineSource.TDHP, OnlineSource.GAME, OnlineSource.FOLK, OnlineSource.CLASSICAL, OnlineSource.PRECISION)) {
             val songs = app.onlineLibrary.catalog(source, force = true)
             assertFalse(source.name, songs.stale)
             val sample = songs.entries.first()
@@ -68,7 +68,7 @@ class OnlineLibraryLiveDeviceSmokeTest {
 
         val unavailable = OnlineLibraryRepository(app.newTestDirectory("online_unavailable"),
             OnlineLibraryConfig(baseUrl = "https://127.0.0.1:1/harmonica", connectTimeoutMs = 100,
-                readTimeoutMs = 100, retryDelayMs = 0), System::currentTimeMillis) { _, _, _, _ ->
+                readTimeoutMs = 100, retryDelayMs = 0), System::currentTimeMillis) { _, _, _, _, _ ->
             error("Reopening a saved track must not use the network")
         }
         val script = withContext(Dispatchers.Main) {

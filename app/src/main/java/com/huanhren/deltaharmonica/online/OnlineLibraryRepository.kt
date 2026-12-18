@@ -30,11 +30,12 @@ class OnlineLibraryRepository internal constructor(
     private val client = OnlineLibraryClient(config, now)
     private val requests = CoroutineScope(Dispatchers.IO + SupervisorJob())
     private val catalogFlights = Flights<Long, OnlineCatalog>(requests)
-    private val community = CommunityLibrary(cache, now, communityTransport ?: CommunityTransport { url, limit, force, progress ->
-        val detail = url.endsWith(".mid") || url.endsWith(".txt")
+    private val community = CommunityLibrary(cache, now, communityTransport ?: CommunityTransport { url, limit, force, progress, headers ->
+        val detail = url.endsWith(".mid") || url.endsWith(".txt") || url.contains("/deltamusic/get?")
         val hasMirror = url.endsWith("songlib.json") || url.endsWith(".txt") || url == TdhpLibrary.TREE
         client.readUrl(url, if (detail) "score/community" else "catalog", limit,
-            if (detail) config.detailTtlMs else 3_600_000L, force, progress, attempts = if (hasMirror) 1 else 2)
+            if (detail) config.detailTtlMs else 3_600_000L, force, progress,
+            attempts = if (hasMirror) 1 else 2, headers = headers)
     })
     private val communityFlights = Flights<Pair<Long, OnlineSource>, CommunityLibrary.Result>(requests)
     private val detailFlights = Flights<Pair<Long, String>, OnlineScore>(requests)

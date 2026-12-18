@@ -69,6 +69,7 @@
     <string name="online_source_game">MIDI CN · 游戏音乐</string>
     <string name="online_source_folk">MIDI CN · 英美民谣</string>
     <string name="online_source_classical">MIDI CN · 古典音乐</string>
+    <string name="online_source_precision">Precision MIDI · 三角洲行动</string>
     <string name="online_source_original">Dr-hydra · 原曲库</string>
     <string name="online_switch_hint">可在上方切换其他曲库。</string>
     <string name="online_midi_adaptation">合并各音轨，超出琴键音域的音符按八度移回可演奏范围。</string>

@@ -216,6 +216,8 @@ class OnlineLibraryUiDeviceTest {
         }
         compose.onNodeWithTag("online/song/score-alt").assertDoesNotExist()
         compose.onNodeWithTag("online/song/score-test").performClick()
+        awaitTag("online/details")
+        compose.runOnIdle { assertEquals("Opening details must not fetch score data", 0, loadCalls) }
         detailAction("online/conversion-options").performClick()
         awaitTag("online/apply-conversion")
         compose.onNodeWithText("+").performClick()
@@ -266,7 +268,7 @@ class OnlineLibraryUiDeviceTest {
         awaitTag("online/catalog-list")
     }
 
-    @Test fun returningToCatalogCancelsInFlightDetail() {
+    @Test fun returningToCatalogCancelsAnExplicitDownload() {
         val requestCancelled = CompletableDeferred<Unit>()
         setContent {
             OnlineLibraryContent(
@@ -289,6 +291,9 @@ class OnlineLibraryUiDeviceTest {
 
         awaitTag("online/song/score-test")
         compose.onNodeWithTag("online/song/score-test").performClick()
+        awaitTag("online/details")
+        compose.onNodeWithTag("online/transfer").assertDoesNotExist()
+        detailAction("online/download").performClick()
         awaitTag("online/transfer")
         compose.onNodeWithTag("online/back").performClick()
         compose.waitUntil(timeoutMillis = 5_000) { requestCancelled.isCompleted }

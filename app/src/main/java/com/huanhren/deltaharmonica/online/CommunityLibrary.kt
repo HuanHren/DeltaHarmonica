@@ -1,6 +1,8 @@
 package com.huanhren.deltaharmonica.online
 
 import com.huanhren.deltaharmonica.midi.ScoreConversionCache.sha256
+import java.net.URI
+import java.net.URLEncoder
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -17,8 +19,21 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.long
 
 internal fun interface CommunityTransport {
-    suspend fun get(url: String, limit: Int, force: Boolean, progress: ((Long, Long?) -> Unit)?): OnlineLibraryClient.Response
+    suspend fun get(
+        url: String,
+        limit: Int,
+        force: Boolean,
+        progress: ((Long, Long?) -> Unit)?,
+        headers: Map<String, String>,
+    ): OnlineLibraryClient.Response
 }
+
+internal suspend fun CommunityTransport.get(
+    url: String,
+    limit: Int,
+    force: Boolean,
+    progress: ((Long, Long?) -> Unit)?,
+): OnlineLibraryClient.Response = get(url, limit, force, progress, emptyMap())
 
 internal class CommunityLibrary(
     private val cache: OnlineLibraryCache,
@@ -55,6 +70,7 @@ internal class CommunityLibrary(
         try {
             val fresh = when (source) {
                 OnlineSource.SKY -> skyCatalog(force)
+                OnlineSource.PRECISION -> precisionCatalog(force)
                 OnlineSource.TDHP -> withFallback { mirror ->
                     val url = if (mirror) TdhpLibrary.MIRROR else TdhpLibrary.TREE
                     val response = transport.get(url, 2_000_000, force, null)
@@ -100,23 +116,34 @@ internal class CommunityLibrary(
                         .copy(stale = reason != null, staleReason = reason)
                 }
             }
-            val fresh = if (source == OnlineSource.TDHP) {
-                val (snapshot, reason) = load()
-                val entry = snapshot.entry(id)
-                val response = withFallback { raw ->
-                    val url = validated { TdhpLibrary.scoreUrl(snapshot.commit, entry.title, cdn = !raw) }
-                    val file = transport.get(url, 256_000, force, progress)
-                    if (snapshot.commit == null) validated {
-                        TdhpLibrary.verify(file.bytes, snapshot.hashes.getValue(id))
+            val fresh = when (source) {
+                OnlineSource.TDHP -> {
+                    val (snapshot, reason) = load()
+                    val entry = snapshot.entry(id)
+                    val response = withFallback { raw ->
+                        val url = validated { TdhpLibrary.scoreUrl(snapshot.commit, entry.title, cdn = !raw) }
+                        val file = transport.get(url, 256_000, force, progress)
+                        if (snapshot.commit == null) validated {
+                            TdhpLibrary.verify(file.bytes, snapshot.hashes.getValue(id))
+                        }
+                        file
                     }
-                    file
+                    val score = validated { TdhpLibrary.score(entry, response.text) }
+                    if (reason != null) return score.copy(stale = true, staleReason = reason)
+                    Loaded(score, response.ttlMs)
                 }
-                val score = validated { TdhpLibrary.score(entry, response.text) }
-                if (reason != null) return score.copy(stale = true, staleReason = reason)
-                Loaded(score, response.ttlMs)
-            } else {
-                val entry = selected ?: load().snapshot.entry(id)
-                validated { midiDetail(source, entry, force, progress) }
+                OnlineSource.PRECISION -> {
+                    val (snapshot, reason) = load()
+                    val entry = snapshot.entry(id)
+                    val remoteName = validated { requireNotNull(snapshot.tokens[id]) }
+                    val score = precisionDetail(entry, remoteName, force, progress)
+                    if (reason != null) return score.value.copy(stale = true, staleReason = reason)
+                    score
+                }
+                else -> {
+                    val entry = selected ?: load().snapshot.entry(id)
+                    validated { midiDetail(source, entry, force, progress) }
+                }
             }
             currentCoroutineContext().ensureActive()
             cache.write(name, fresh.ttl?.let {
@@ -149,7 +176,7 @@ internal class CommunityLibrary(
                 return validated {
                     val json = Json.parseToJsonElement(response.text).jsonObject
                     require(json.number("version") == 2)
-                    val tokens = mutableMapOf<String, String>()
+                    val tokens = HashMap<String, String>()
                     val songs = json.getValue("songs").jsonArray
                     require(songs.size in 1..5000)
                     val entries = songs.map { song ->
@@ -171,6 +198,80 @@ internal class CommunityLibrary(
             }
         }
         throw checkNotNull(failure)
+    }
+
+    private suspend fun precisionCatalog(force: Boolean): Loaded<Snapshot> = validated {
+        val response = transport.get(PRECISION_CATALOG, 2_000_000, force, null)
+        val entries = mutableListOf<OnlineEntry>()
+        val tokens = HashMap<String, String>()
+        for (match in PRECISION_ROW.findAll(response.text)) {
+            val href = decodeHtml(match.groupValues[1])
+            val uri = runCatching { URI(href) }.getOrNull()
+            requireNotNull(uri)
+            require(uri.scheme == null && uri.host == null && uri.query == null && uri.fragment == null)
+            require(uri.rawPath.startsWith("/song/"))
+            val remoteName = uri.path.substringAfterLast('/')
+            require(remoteName.length in 5..320 && remoteName.endsWith(".mid", ignoreCase = true))
+            require(remoteName.none { it == '/' || it == '\\' || it.isISOControl() })
+
+            val body = match.groupValues[2]
+            val title = PRECISION_TITLE.find(body)?.let { htmlText(it.groupValues[1]) }.orEmpty()
+            val uploader = PRECISION_UPLOADER.find(body)?.let { htmlText(it.groupValues[1]) }.orEmpty()
+            val seconds = requireNotNull(PRECISION_DURATION.find(body)?.groupValues?.get(1)?.toLongOrNull())
+            val difficulty = PRECISION_DIFFICULTY.find(body)?.let { htmlText(it.groupValues[1]) }.orEmpty()
+            require(title.isNotEmpty() && seconds in 0..86_400)
+
+            val id = OnlineSource.PRECISION.prefix + sha256(remoteName.toByteArray()).take(24)
+            require(OnlineSource.fromId(id) == OnlineSource.PRECISION && tokens.put(id, remoteName) == null)
+            val difficultyValue = when (difficulty) {
+                "入门" -> 1
+                "普通" -> 2
+                "较难" -> 3
+                "困难" -> 4
+                else -> 0
+            }
+            val tags = listOf("三角洲行动", difficulty).filter(String::isNotBlank)
+            entries += OnlineEntry(
+                id, title.take(160), "", uploader.take(160), tags, difficultyValue, 0.0,
+                seconds * 1000, 0, 0,
+            )
+        }
+        require(entries.size in 1..5000)
+        Loaded(Snapshot(entries, tokens), response.ttlMs)
+    }
+
+    private suspend fun precisionDetail(
+        entry: OnlineEntry,
+        remoteName: String,
+        force: Boolean,
+        progress: ((Long, Long?) -> Unit)?,
+    ): Loaded<OnlineScore> = validated {
+        val pageUrl = URI("https", "precisionmidi.cloud", "/song/$remoteName", null).toASCIIString()
+        val page = transport.get(pageUrl, 512_000, force, null)
+        val token = PRECISION_TOKEN.find(page.text)?.groupValues?.get(1)
+        requireNotNull(token)
+        val encodedName = URLEncoder.encode(remoteName, "UTF-8")
+        val file = transport.get(
+            "$PRECISION_BASE/deltamusic/get?name=$encodedName&v=1.0.5",
+            2_000_000,
+            force,
+            progress,
+            mapOf("X-DM-Token" to token),
+        )
+        Loaded(CommunityScore.midi(entry, file.bytes), ttl(listOf(page.ttlMs, file.ttlMs)))
+    }
+
+    private fun htmlText(value: String) = decodeHtml(HTML_TAGS.replace(value, "")).trim()
+
+    private fun decodeHtml(value: String) = HTML_ENTITY.replace(value) { match ->
+        when (match.groupValues[1]) {
+            "amp" -> "&"
+            "lt" -> "<"
+            "gt" -> ">"
+            "quot" -> "\""
+            "#39" -> "'"
+            else -> match.value
+        }
     }
 
     private suspend fun midiCatalog(source: OnlineSource, force: Boolean): Loaded<Snapshot> = validated {
@@ -253,12 +354,25 @@ internal class CommunityLibrary(
     }
 
     private companion object {
+        const val PRECISION_BASE = "https://precisionmidi.cloud"
+        const val PRECISION_CATALOG = "$PRECISION_BASE/game/deltaforce"
         const val MAX_CATALOG = 16 * 1024 * 1024
         const val MAX_DETAIL = 320 * 1024
         const val LIB = "https://lib.midicn.com"
         val ORIGINS = setOf(LIB, "https://midi.midicn.com", "https://zip.midicn.com")
         val INDEX_PATH = Regex("midi/[a-zA-Z0-9_-][a-zA-Z0-9._-]{0,63}/[0-9a-f]{2}[.]json")
         val HASH = Regex("[a-f0-9]{64}")
+        val PRECISION_ROW = Regex(
+            "<a\\s+class=\"row\"\\s+href=\"([^\"]+)\"[^>]*>(.*?)</a>",
+            RegexOption.DOT_MATCHES_ALL,
+        )
+        val PRECISION_TITLE = Regex("<span class=\"t\">(.*?)</span>", RegexOption.DOT_MATCHES_ALL)
+        val PRECISION_UPLOADER = Regex("<span class=\"u\">(.*?)</span>", RegexOption.DOT_MATCHES_ALL)
+        val PRECISION_DURATION = Regex("<span>([0-9]{1,5}) 秒</span>")
+        val PRECISION_DIFFICULTY = Regex("<span class=\"badge[^\"]*\">(.*?)</span>", RegexOption.DOT_MATCHES_ALL)
+        val PRECISION_TOKEN = Regex("\\bvar\\s+PUB\\s*=\\s*\"([A-Za-z0-9_-]{16,128})\"")
+        val HTML_TAGS = Regex("<[^>]*>")
+        val HTML_ENTITY = Regex("&(amp|lt|gt|quot|#39);")
         val SKY_URLS = listOf(
             "https://cdn.jsdelivr.net/gh/yhf1111232/sky-piano-songs@main/songlib.json",
             "https://raw.githubusercontent.com/yhf1111232/sky-piano-songs/main/songlib.json",
