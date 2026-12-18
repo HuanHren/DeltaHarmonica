@@ -2,14 +2,20 @@
 
 ## 1. 文档信息
 
-- 功能分支：`feature/precision-midi-online`
+- 原功能分支：`feature/precision-midi-online`（已迁移至 `main` 并删除）
 - 实现日期：2026-12-18
 - 上游目录：`https://precisionmidi.cloud/game/deltaforce`
 - 新增来源名称：`Precision MIDI · 三角洲行动`
 - 英文来源名称：`Precision MIDI · Delta Force`
 - 来源 key：`precision-midi-deltaforce`
 - 曲目 ID 前缀：`pm.`
-- 当前状态：代码、资源、JVM 测试和 Debug APK 构建已完成，尚未创建 Git 提交
+- 当前状态：代码、资源、JVM 测试和 Debug APK 构建已完成，功能代码已提交至 `main`
+
+### 合规使用说明
+
+本文中的“请求参数”是指上游单曲页原样下发的 `PUB` 值及其对应的 `X-DM-Token` 请求头，仅用于关联用户主动选择的一首曲目。它不表示生成凭据、提升权限或改变上游限制。应用只呈现上游当前允许访问的响应；上游的登录状态、内容访问权限、积分规则、频率限制及拒绝响应均由服务端决定并继续有效。
+
+使用时应遵守上游服务协议和曲谱权利人的使用条件。站方协议及官网手动导入流程另见 [Precision MIDI 曲库入口](PRECISION_MIDI.md)。本文仅记录客户端的数据处理流程，不额外声明用户或应用拥有上游未授予的访问权限。
 
 本次改动的目标是复用应用已有的「在线曲库」和「音乐中心」，让用户可以在 App 内完成：
 
@@ -28,7 +34,7 @@
 | 文件 | 改动内容 |
 | --- | --- |
 | `app/src/main/java/com/huanhren/deltaharmonica/online/OnlineSource.kt` | 注册新来源、来源 key、显示名称资源、ID 前缀和 ID 校验规则 |
-| `app/src/main/java/com/huanhren/deltaharmonica/online/CommunityLibrary.kt` | 实现目录读取、HTML 条目解析、单曲令牌提取、MIDI 下载与转换 |
+| `app/src/main/java/com/huanhren/deltaharmonica/online/CommunityLibrary.kt` | 实现目录读取、HTML 条目解析、单曲请求参数提取、MIDI 下载与转换 |
 | `app/src/main/java/com/huanhren/deltaharmonica/online/OnlineLibraryClient.kt` | 允许请求按需提供 HTTP 请求头 |
 | `app/src/main/java/com/huanhren/deltaharmonica/online/OnlineLibraryRepository.kt` | 将请求头传递给 HTTP 客户端，并把新下载入口识别为详情请求 |
 | `app/src/main/java/com/huanhren/deltaharmonica/ui/OnlineLibraryScreen.kt` | 新来源详情页复用标准 MIDI 转换说明 |
@@ -143,7 +149,7 @@ sequenceDiagram
     Repo->>Community: detail(...)
     Community->>PM: GET /song/{远端文件名}
     PM-->>Community: 单曲 HTML
-    Community->>Community: 提取 PUB 令牌
+    Community->>Community: 提取 PUB 请求参数
     Community->>PM: GET /deltamusic/get + X-DM-Token
     PM-->>Community: MIDI 字节
     Community->>Midi: 校验并转换
@@ -247,10 +253,10 @@ URI(
 从单曲页 JavaScript 中提取：
 
 ```javascript
-var PUB="每首曲目的下载令牌";
+var PUB="每首曲目的下载请求参数";
 ```
 
-令牌允许字母、数字、下划线和连字符，长度限制为 16 到 128。页面没有令牌或页面结构不符合预期时，返回协议错误，不继续请求文件。
+请求参数允许字母、数字、下划线和连字符，长度限制为 16 到 128。页面没有请求参数或页面结构不符合预期时，返回协议错误，不继续请求文件。
 
 ### 6.2 第二步：下载选中的 MIDI
 
@@ -258,7 +264,7 @@ var PUB="每首曲目的下载令牌";
 
 ```http
 GET https://precisionmidi.cloud/deltamusic/get?name={URL编码文件名}&v=1.0.5
-X-DM-Token: {单曲页 PUB 令牌}
+X-DM-Token: {单曲页 PUB 请求参数}
 ```
 
 请求约束：
@@ -416,7 +422,7 @@ precisionLoadsSearchedScoreWithPerSongTokenAndUtf8FileName
 6. `OnlineSource.fromId()` 来源恢复。
 7. 中文单曲页 URL 构造。
 8. 查询参数 UTF-8 编码。
-9. 单曲 `PUB` 令牌提取。
+9. 单曲 `PUB` 请求参数提取。
 10. `X-DM-Token` 请求头传递。
 11. MIDI 下载进度回调。
 12. MIDI 音高 60 和 500ms 时值转换。
@@ -526,7 +532,7 @@ app/build/outputs/apk/debug/app-debug.apk
 
 若目录突然返回协议错误，首先检查上游是否修改了这些结构，再更新对应正则和测试样本。
 
-### 13.2 地址与令牌变化
+### 13.2 地址与请求参数变化
 
 当前常量集中在 `CommunityLibrary`：
 
@@ -536,7 +542,7 @@ PRECISION_CATALOG
 PRECISION_TOKEN
 ```
 
-若上游修改域名、目录地址、下载路径或令牌字段，应同步修改实现和 `CommunityLibraryTest` 中的预期 URL。
+若上游修改域名、目录地址、下载路径或请求参数字段，应同步修改实现和 `CommunityLibraryTest` 中的预期 URL。
 
 ### 13.3 缓存排查
 
@@ -560,10 +566,10 @@ PRECISION_TOKEN
 当前分支：
 
 ```text
-feature/precision-midi-online
+main
 ```
 
-本次功能改动保持未提交状态。开始工作前已经存在的以下文件不属于本次实现：
+功能代码和本文件已经提交至 `main`。本次仅调整文档中的合规表述与分支状态，不修改任何功能代码。原功能开发期间，开始工作前已经存在的以下文件不属于该次实现：
 
 - `docs/ONLINE_LIBRARY.md` 的既有修改。
 - `melodica_minigame.html`。
