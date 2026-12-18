@@ -13,6 +13,11 @@ import com.huanhren.deltaharmonica.ui.DownloadPreferences
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertIsNotEnabled
+import com.huanhren.deltaharmonica.ui.PlayerTransport
+import com.huanhren.deltaharmonica.ui.CatalogFeedTabs
+import com.huanhren.deltaharmonica.playback.PlaybackStatus
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -72,6 +77,32 @@ class OnlineLibraryUiDeviceTest {
     }
 
     @After fun closeHost() = closeIsolatedActivities()
+
+    @Test fun previewFeedAndTransportReflectOnlyHostState() {
+        val feed = mutableStateOf(HydraFeed.LATEST)
+        val phase = mutableStateOf(PlaybackStatus.PLAYING)
+        var requested: HydraFeed? = null
+        var stops = 0
+        setContent {
+            androidx.compose.foundation.layout.Column {
+                CatalogFeedTabs(feed.value) { requested = it }
+                PlayerTransport(phase.value, {}, phase.value == PlaybackStatus.PLAYING, false) { stops++ }
+            }
+        }
+        awaitTag("online/feed/LATEST")
+        compose.onNodeWithTag("online/feed/DAY").performClick()
+        compose.onNodeWithTag("online/feed/LATEST").assertIsSelected()
+        compose.onNodeWithTag("player/stop").performClick()
+        compose.runOnIdle {
+            assertEquals(HydraFeed.DAY, requested)
+            assertEquals(1, stops)
+            feed.value = HydraFeed.DAY
+            phase.value = PlaybackStatus.STOPPING
+        }
+        compose.onNodeWithTag("online/feed/DAY").assertIsSelected()
+        compose.onNodeWithTag("player/stop").assertIsNotEnabled()
+        compose.onNodeWithTag("player/start").assertIsNotEnabled()
+    }
 
     @Test fun opensOnlineLibraryFromLocalLibraryAndReturns() {
         awaitTag("nav/library")

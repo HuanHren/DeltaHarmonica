@@ -120,8 +120,8 @@ internal fun <T> TransportChoices(
 }
 
 @Composable
-internal fun rememberControlsProgress(): State<PlaybackProgress> {
-    val progress = PlaybackPreparation.progress.collectAsStateWithLifecycle()
+internal fun rememberControlsProgress(playback: com.huanhren.deltaharmonica.playback.PlaybackSessionManager = PlaybackPreparation): State<PlaybackProgress> {
+    val progress = playback.progress.collectAsStateWithLifecycle()
     return remember(progress) { derivedStateOf(structuralEqualityPolicy()) { progress.value.forControls() } }
 }
 

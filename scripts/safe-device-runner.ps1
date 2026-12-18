@@ -199,7 +199,7 @@ try {
         $classes = @('IsolatedStorageDeviceTest','DocumentTransferDeviceTest','ImportLifecycleDeviceTest','MidiImportDeviceTest','WorkspaceProtectionDeviceTest','StageOneDeviceTest#rtlCanvasKeepsPhysicalScreenCoordinates','StageOneDeviceTest#dragSaveRecreateAndReload','ProductUiDeviceTest','StudioUiDeviceTest','OnlineLibraryUiDeviceTest',
             'VisualPreviewDeviceTest#skipSwitchRetunesEveryNoteAndRestoresTheOriginalPitch',
             'VisualPreviewDeviceTest#playerOpensRollSeeksAndRestoresFullRange')
-        $expectedCount = 40
+        $expectedCount = 41
         $rootTestCount = 8
         $liveArguments = @()
         if ($LiveOnlineLibrary) {

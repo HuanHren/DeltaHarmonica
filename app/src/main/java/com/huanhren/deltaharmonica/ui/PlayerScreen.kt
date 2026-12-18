@@ -5,11 +5,9 @@ import android.content.Intent
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.annotation.StringRes
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.focusable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -34,18 +32,9 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.hideFromAccessibility
-import androidx.compose.ui.semantics.progressBarRangeInfo
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.state.ToggleableState
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.LineBreak
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -67,9 +56,6 @@ import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.*
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
-import top.yukonga.miuix.kmp.theme.LocalContentColor
-import top.yukonga.miuix.kmp.theme.MiuixTheme
-import kotlin.math.roundToInt
 
 @Composable
 fun PlayerScreen(
@@ -89,14 +75,14 @@ fun PlayerScreen(
     isCurrentEntry: () -> Boolean = { true },
 ) {
     val workspace = model.midiWorkspace
-    val progress by rememberControlsProgress()
-    val runtime by PlaybackPreparation.runtimeState.collectAsStateWithLifecycle()
+    val progress by rememberControlsProgress(model.playback)
+    val runtime by model.playback.runtimeState.collectAsStateWithLifecycle()
     val importState by model.imports.state.collectAsStateWithLifecycle()
     val libraryBusy by model.libraryBusy.collectAsStateWithLifecycle()
     val controls = playbackControls(
         progress,
-        PlaybackPreparation.activeRunner != null,
-        PlaybackPreparation.cancelPendingStart != null,
+        model.playback.activeRunner != null,
+        model.playback.cancelPendingStart != null,
     )
     val editable = controls.canStart && !importState.active && !libraryBusy
     val backendUnavailable = model.rootUiAllowed && state.playbackInputUnavailable()
@@ -153,9 +139,9 @@ fun PlayerScreen(
             return
         }
         scope.launch {
-            if (!currentPlaybackControls().canStart) return@launch
+            if (!currentPlaybackControls(model.playback).canStart) return@launch
             if (model.startPreflight(layout, true)) {
-                calibrated = PlaybackPreparation.controlsConfirmed
+                calibrated = model.playback.controlsConfirmed
                 confirmOpen = true
             } else advanced = true
         }
@@ -169,7 +155,7 @@ fun PlayerScreen(
     fun performMainAction() {
         if (!isCurrentEntry()) return
         when (progress.phase) {
-            PlaybackStatus.PLAYING, PlaybackStatus.PAUSED -> PlaybackPreparation.togglePause()
+            PlaybackStatus.PLAYING, PlaybackStatus.PAUSED -> model.playback.togglePause()
             else -> {
                 if (!canPrepare) return
                 if (layout == null) onCalibrate()
@@ -253,7 +239,7 @@ fun PlayerScreen(
                             actions = {
                                 if (controls.canStop) MusicIconButton(
                                     ProductIcon.Stop, stringResource(R.string.player_stop_performance),
-                                    { PlaybackPreparation.stopPlayback() }, Modifier.testTag("player/emergency-stop"),
+                                    { model.playback.stopPlayback() }, Modifier.testTag("player/emergency-stop"),
                                     foreground = colors.error, background = colors.error.copy(alpha = .10f),
                                 ) else if (previewActive) MusicIconButton(
                                     ProductIcon.Stop, stringResource(R.string.preview_stop_audio), workspace.preview::stop,
@@ -370,8 +356,10 @@ fun PlayerScreen(
                         }
                         val transport: @Composable ColumnScope.() -> Unit = {
                             ProductCard {
-                                NowPlayingTimeline(plannedCount, plannedMs)
-                                PlayerTransport(progress.phase, ::performMainAction, controls.canStop, canPrepare)
+                                NowPlayingTimeline(model.playback, plannedCount, plannedMs)
+                                PlayerTransport(progress.phase, ::performMainAction, controls.canStop, canPrepare) {
+                                    model.playback.stopPlayback()
+                                }
                                 PlayerPlanControls(model, editable)
                                 if (backendUnavailable && controls.canStart) {
                                     TextAction(onClick = onInputSettings) { Text(stringResource(R.string.settings_system)) }
@@ -542,8 +530,8 @@ fun PlayerScreen(
         },
         stringResource(R.string.action_confirm),
         {
-            if (currentPlaybackControls().canStart && region != null && semitone != null) {
-                PlaybackPreparation.runtimeState.value = PlaybackPreparation.runtimeState.value
+            if (currentPlaybackControls(model.playback).canStart && region != null && semitone != null) {
+                model.playback.runtimeState.value = model.playback.runtimeState.value
                     .confirmRegion(requireNotNull(region)).confirmSemitone(requireNotNull(semitone))
                 pendingSyncPreflightTarget = if (startAfterSync) (workspace.songId to script) else null
                 syncOpen = false
@@ -829,130 +817,6 @@ private fun EmptyPlayerDeck(
 }
 
 @Composable
-private fun PlayerHeading(
-    title: String,
-    format: String,
-    noteBadge: String,
-    @StringRes status: Int,
-    failed: Boolean,
-) {
-    val colors = StudioTheme.colorScheme
-    Column(verticalArrangement = Arrangement.spacedBy(Spacing.fine)) {
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(Spacing.small),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            if (format.isNotBlank()) StudioBadge(format, accent = true)
-            StudioBadge(noteBadge)
-        }
-        Text(
-            title,
-            style = StudioTypography.headlineLarge.copy(lineBreak = LineBreak.Paragraph),
-            color = colors.onSurface,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-        )
-        Text(
-            stringResource(status),
-            style = StudioTypography.bodyMedium,
-            color = if (failed) colors.error else colors.onSurfaceSecondary,
-        )
-    }
-}
-
-@Composable
-private fun PlayerTransport(
-    phase: PlaybackStatus,
-    onMain: () -> Unit,
-    canStop: Boolean,
-    canStart: Boolean,
-) {
-    val showPause = phase == PlaybackStatus.PLAYING || phase == PlaybackStatus.PAUSING
-    val action = when (phase) {
-        PlaybackStatus.PLAYING, PlaybackStatus.PAUSING -> R.string.session_pause
-        PlaybackStatus.PAUSED -> R.string.session_resume
-        PlaybackStatus.COMPLETED -> R.string.player_restart
-        else -> R.string.studio_play
-    }
-    val target = maxOf(52.dp, Spacing.touchTarget)
-    val margin = PaddingValues(horizontal = Spacing.card, vertical = Spacing.small)
-    FlowRow(
-        Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(Spacing.small, Alignment.CenterHorizontally),
-        verticalArrangement = Arrangement.spacedBy(Spacing.small),
-    ) {
-        Button(
-            onClick = onMain,
-            modifier = Modifier.weight(1.3f, fill = true).testTag("player/start"),
-            enabled = phase == PlaybackStatus.PLAYING || phase == PlaybackStatus.PAUSED || canStart,
-            minWidth = maxOf(120.dp, Spacing.touchTarget),
-            minHeight = target,
-            insideMargin = margin,
-            colors = ButtonDefaults.buttonColorsPrimary(),
-        ) {
-            PlayerButtonLabel(if (showPause) ProductIcon.Pause else ProductIcon.Play, action)
-        }
-        Button(
-            onClick = { PlaybackPreparation.stopPlayback() },
-            modifier = Modifier.weight(1f, fill = true).testTag("player/stop"),
-            enabled = canStop,
-            minWidth = maxOf(104.dp, Spacing.touchTarget),
-            minHeight = target,
-            insideMargin = margin,
-            colors = ButtonDefaults.buttonColors(
-                color = StudioTheme.colorScheme.error.copy(alpha = .10f),
-                contentColor = StudioTheme.colorScheme.error,
-            ),
-        ) {
-            PlayerButtonLabel(ProductIcon.Stop, R.string.overlay_stop)
-        }
-    }
-}
-
-@Composable
-internal fun PlayerButtonLabel(icon: ProductIcon, @StringRes label: Int) {
-    ProductGlyph(icon, LocalContentColor.current, Modifier.size(18.dp))
-    Spacer(Modifier.width(Spacing.small))
-    Text(stringResource(label), style = MiuixTheme.textStyles.button)
-}
-
-@Composable
-internal fun PlaybackSpeedSlider(
-    title: String,
-    speed: Double,
-    enabled: Boolean,
-    modifier: Modifier = Modifier,
-    onChange: (Double) -> Unit,
-) {
-    val valueLabel = PlaybackSpeed.label(speed)
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(Spacing.fine)) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.weight(1f)) { SectionTitle(title) }
-            Text(valueLabel, color = MiuixTheme.colorScheme.primary, style = StudioTypography.titleMedium)
-        }
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Slider(
-                value = speed.toFloat(),
-                onValueChange = { value ->
-                    val next = PlaybackSpeed.value((value * PlaybackSpeed.NORMAL).roundToInt())
-                    if (next != speed) onChange(next)
-                },
-                enabled = enabled,
-                modifier = Modifier.weight(1f).heightIn(min = Spacing.touchTarget).semantics {
-                    contentDescription = title
-                    stateDescription = valueLabel
-                },
-                valueRange = PlaybackSpeed.value(PlaybackSpeed.MIN).toFloat()..PlaybackSpeed.value(PlaybackSpeed.MAX).toFloat(),
-                steps = PlaybackSpeed.MAX - PlaybackSpeed.MIN - 1,
-            )
-            TextAction(onClick = { onChange(1.0) }, enabled = enabled && speed != 1.0) {
-                Text(stringResource(R.string.reset_speed))
-            }
-        }
-    }
-}
-
-@Composable
 private fun PlayerPlanControls(model: AppViewModel, editable: Boolean) {
     val workspace = model.midiWorkspace
     val rangeLabels = PlaybackRange.entries.map { stringResource(it.rangeLabel()) }
@@ -993,221 +857,13 @@ private fun PlayerPlanControls(model: AppViewModel, editable: Boolean) {
 }
 
 @Composable
-private fun NowPlayingTimeline(planned: Int, plannedMs: Long) {
-    val progress by PlaybackPreparation.progress.collectAsStateWithLifecycle()
-    PlayerProgress(progress, planned, plannedMs = plannedMs, showStatus = false)
-}
-
-@Composable
-internal fun PlayerProgress(
-    progress: PlaybackProgress,
-    planned: Int,
-    noteLabel: String? = progress.current,
-    plannedMs: Long = 0L,
-    @StringRes readyHint: Int? = null,
-    showStatus: Boolean = true,
-) {
-    val colors = StudioTheme.colorScheme
-    val failed = progress.phase == PlaybackStatus.FAILED
-    val duration = progress.timelineDuration(plannedMs)
-    val elapsed = progress.timelineElapsed(duration)
-    val fraction = sessionFraction(progress)
-    val spokenTime = spokenTimeline(elapsed, duration)
-    val key = noteLabel?.takeIf { it.startsWith("NOTE_") }?.substringAfter('_')?.toIntOrNull()
-    val currentNote = if (key != null) stringResource(R.string.music_numbered_key, key) else noteLabel.orEmpty()
-    Column(verticalArrangement = Arrangement.spacedBy(Spacing.fine)) {
-        if (showStatus) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    stringResource(sessionStatus(progress, readyHint)),
-                    Modifier.weight(1f),
-                    style = StudioTypography.labelLarge,
-                    color = if (failed) colors.error else colors.onSurfaceSecondary,
-                )
-                SupportingText(currentNote, Modifier.testTag("player/current-note"), maxLines = 1)
-            }
-        }
-        Column(
-            Modifier.fillMaxWidth().heightIn(min = Spacing.touchTarget).testTag("player/progress")
-                .semantics {
-                    progressBarRangeInfo = ProgressBarRangeInfo(fraction, 0f..1f)
-                    stateDescription = spokenTime
-                }
-                .focusable(),
-            verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically),
-        ) {
-            SessionProgressLine(fraction, Modifier.clearAndSetSemantics {}, thickness = 5.dp)
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(Spacing.small),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                val timeStyle = StudioTypography.value.copy(fontWeight = FontWeight.Medium)
-                Text(musicDuration(elapsed), Modifier.semantics { hideFromAccessibility() }, style = timeStyle, color = colors.onSurface)
-                if (showStatus) Spacer(Modifier.weight(1f)) else Text(
-                    currentNote,
-                    Modifier.weight(1f).testTag("player/current-note"),
-                    color = if (currentNote.isNotEmpty()) colors.primary else colors.onSurfaceSecondary,
-                    style = StudioTypography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    textAlign = TextAlign.Center,
-                )
-                Text(
-                    musicDuration(duration),
-                    Modifier.semantics { hideFromAccessibility() },
-                    style = timeStyle,
-                    color = colors.onSurface,
-                    textAlign = TextAlign.End,
-                )
-            }
-        }
-        if (progress.phase == PlaybackStatus.WAITING_FOR_GAME) SupportingText(stringResource(R.string.player_phase_waiting_detail))
-        if (PlaybackPreparation.activeInput == PlaybackInput.ACCESSIBILITY &&
-            (progress.phase == PlaybackStatus.PAUSING || progress.phase == PlaybackStatus.STOPPING)
-        ) {
-            SupportingText(stringResource(R.string.player_wait_for_touch_release))
-        }
-        if (failed) progress.error?.let { SupportingText(messageText(it), error = true, maxLines = 3) }
-    }
+private fun NowPlayingTimeline(playback: PlaybackSessionManager, planned: Int, plannedMs: Long) {
+    val progress by playback.progress.collectAsStateWithLifecycle()
+    PlayerProgress(progress, planned, plannedMs = plannedMs, showStatus = false, activeInput = playback.activeInput)
 }
 
 internal fun PlaybackRange.rangeLabel() = when (this) {
     PlaybackRange.FIRST_8 -> R.string.player_range_8
     PlaybackRange.FIRST_16 -> R.string.player_range_16
     PlaybackRange.ALL -> R.string.player_range_all
-}
-
-@Composable
-private fun PlaybackDiagnostics(model: AppViewModel, progress: PlaybackProgress, editable: Boolean) {
-    val workspace = model.midiWorkspace
-    val report = workspace.report ?: return
-    val timings by PlaybackPreparation.timingsFlow.collectAsStateWithLifecycle(initialValue = emptyMap())
-    ProductCard {
-        SectionTitle(stringResource(R.string.player_settings))
-        Row(
-            Modifier.fillMaxWidth()
-                .heightIn(min = Spacing.touchTarget)
-                .clip(RoundedCornerShape(10.dp))
-                .toggleable(
-                    value = !workspace.combinedMode,
-                    enabled = editable,
-                    role = Role.Checkbox,
-                    onValueChange = { separate -> model.changePlan { combinedMode = !separate } },
-                )
-                .padding(vertical = Spacing.fine),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(Spacing.small),
-        ) {
-            Checkbox(
-                ToggleableState(!workspace.combinedMode),
-                null,
-                enabled = editable,
-            )
-            SupportingText(stringResource(R.string.player_separate))
-        }
-        if (workspace.combinedMode) {
-            MillisecondControl(stringResource(R.string.player_control_lead), workspace.combinedLeadMs, 0L..70L, editable) {
-                model.changePlan { combinedLeadMs = it }
-            }
-        }
-        MillisecondControl(stringResource(R.string.player_min_touch), workspace.minimumTouchMs, 1L..500L, editable) {
-            model.changePlan { minimumTouchMs = it }
-        }
-    }
-    ProductCard {
-        SectionTitle(stringResource(R.string.player_script_timing))
-        SupportingText(progress.error?.let { messageText(it) } ?: progress.state, error = progress.phase == PlaybackStatus.FAILED)
-        val provenance = report.script.provenance
-        val unknown = stringResource(R.string.music_unknown)
-        val count = provenance?.sourceNoteCount?.let { musicNumber(it) } ?: unknown
-        val unmapped = provenance?.unmappedCount?.let { musicNumber(it) } ?: unknown
-        SupportingText(stringResource(R.string.player_script_metadata, report.script.schemaVersion, count, unmapped))
-        val compatibility = report.compatibility
-        SupportingText(stringResource(compatibility.status.label()), error = compatibility.errors.isNotEmpty())
-        if (compatibility.unmappedCount > 0) {
-            SupportingText(androidx.compose.ui.res.pluralStringResource(R.plurals.score_unmapped, compatibility.unmappedCount, compatibility.unmappedCount), error = true)
-        }
-        val fatal = workspace.dryRun?.errors.orEmpty()
-        val errors = compatibility.errors
-        if (errors.isNotEmpty() || fatal.isNotEmpty()) {
-            SectionTitle(stringResource(R.string.player_diagnostic_errors, errors.size + fatal.size))
-        }
-        DiagnosticRows(workspace.songId, errors.size + fatal.size) { i ->
-            val message = if (i < errors.size) errors[i] else messageText(fatal[i - errors.size])
-            SupportingText(musicDiagnostic(message), error = true)
-        }
-        val plannedWarnings = workspace.dryRun?.notices.orEmpty()
-        val totalWarnings = report.warnings.size + plannedWarnings.size
-        if (totalWarnings > 0) SectionTitle(stringResource(R.string.player_diagnostic_warnings, totalWarnings))
-        DiagnosticRows(workspace.songId, totalWarnings) { i ->
-            SupportingText(if (i < report.warnings.size) report.warnings[i] else messageText(plannedWarnings[i - report.warnings.size]))
-        }
-        workspace.dryRun?.let { plan ->
-            SupportingText(stringResource(R.string.player_switch_counts, plan.regionSwitches, plan.semitoneSwitches, plan.extendedNotes))
-            DiagnosticRows(workspace.songId, plan.events.size) { i ->
-                val event = plan.events[i]
-                SupportingText(
-                    stringResource(
-                        R.string.player_event_line,
-                        event.sourceIndex + 1,
-                        event.event.noteKeyId,
-                        event.event.startTimeMs,
-                        event.predictedStartMs,
-                        event.predictedEndMs,
-                    ),
-                )
-                timings[event.sourceIndex]?.let { actual ->
-                    SupportingText(
-                        stringResource(
-                            R.string.player_event_actual,
-                            actual.dispatchMs,
-                            actual.callbackMs?.let { musicNumber(it) } ?: "—",
-                            actual.result,
-                        ),
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun MillisecondControl(title: String, value: Long, limits: LongRange, enabled: Boolean, onChange: (Long) -> Unit) {
-    QuantityControl(
-        title,
-        stringResource(R.string.player_ms_control, title, value),
-        enabled && value > limits.first,
-        enabled && value < limits.last,
-        { onChange((value - 10).coerceIn(limits)) },
-        { onChange((value + 10).coerceIn(limits)) },
-    )
-}
-
-internal class DiagnosticPage(size: Int, requested: Int) {
-    private val pageSize = 50
-    val last = (size - 1).coerceAtLeast(0) / pageSize
-    val index = requested.coerceIn(0, last)
-    private val start = index * pageSize
-    val indices = start until start + minOf(pageSize, size - start)
-}
-
-@Composable
-private fun DiagnosticRows(song: String?, count: Int, row: @Composable (Int) -> Unit) {
-    var requested by rememberSaveable(song, count) { mutableIntStateOf(0) }
-    val page = DiagnosticPage(count, requested)
-    if (page.last > 0) {
-        FlowRow(verticalArrangement = Arrangement.Center, horizontalArrangement = Arrangement.SpaceBetween,
-            modifier = Modifier.fillMaxWidth()) {
-            TextAction({ requested = page.index - 1 }, enabled = page.index > 0) {
-                Text(stringResource(R.string.player_prev_page))
-            }
-            Text(stringResource(R.string.player_page_count, page.index + 1, page.last + 1),
-                Modifier.align(Alignment.CenterVertically), style = StudioTypography.value)
-            TextAction({ requested = page.index + 1 }, enabled = page.index < page.last) {
-                Text(stringResource(R.string.player_next_page))
-            }
-        }
-    }
-    for (index in page.indices) row(index)
 }

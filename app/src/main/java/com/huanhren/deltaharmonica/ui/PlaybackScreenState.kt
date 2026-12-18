@@ -23,8 +23,8 @@ enum class PlaybackRange { FIRST_8, FIRST_16, ALL;
 }
 
 
-internal fun currentPlaybackControls() = playbackControls(PlaybackPreparation.progress.value,
-    PlaybackPreparation.activeRunner != null, PlaybackPreparation.cancelPendingStart != null)
+internal fun currentPlaybackControls(playback: com.huanhren.deltaharmonica.playback.PlaybackSessionManager = PlaybackPreparation) =
+    playbackControls(playback.progress.value, playback.activeRunner != null, playback.cancelPendingStart != null)
 
 data class PlaybackControls(val canStart: Boolean, val canStop: Boolean, val status: String, val nextUnfinished: Int?)
 internal fun playbackLayoutStatus(saved: Boolean, inSmallWindow: Boolean, matchesDisplay: Boolean): String = when {
