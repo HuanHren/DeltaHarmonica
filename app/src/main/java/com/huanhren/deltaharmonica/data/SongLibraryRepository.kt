@@ -64,7 +64,27 @@ data class OnlineSongOrigin(
 )
 
 /** Private per-song directories are published only after every artifact and its metadata are written. */
-class SongLibraryRepository(private val root: File, private val operations: ImportFileOperations = RealImportFileOperations) {
+class SongLibraryRepository(
+    private val root: File,
+    private val operations: ImportFileOperations = RealImportFileOperations,
+    documents: DownloadDocuments? = null,
+) {
+    private val downloads = DownloadStorage(root, documents)
+    internal val defaultDownloadDirectory get() = root.absolutePath
+
+    internal suspend fun downloadDirectory() = withContext(Dispatchers.IO) {
+        synchronized(lock) { downloads.locations.directory }
+    }
+
+    internal suspend fun changeDownloadDirectory(target: String?, move: Boolean) = withContext(Dispatchers.IO) {
+        val context = currentCoroutineContext()
+        synchronized(lock) {
+            val items = if (move) scan().filter { it.online != null } else emptyList()
+            val retained = downloads.change(target, items, context)
+            if (move) publish()
+            retained
+        }
+    }
     private val json = Json { encodeDefaults = true }
     private val journals = ImportJournalStore(root, operations)
     private var recoveryIssues: Map<String, String> = emptyMap()
@@ -130,7 +150,7 @@ class SongLibraryRepository(private val root: File, private val operations: Impo
     private fun verifyPublished(dir: File, entry: ImportJournal) {
         val item = metadata(dir)
         require(item.id == entry.songId && item.contentHash == entry.originalHash && item.scriptHash == entry.scriptHash) { "事务与曲目元数据不匹配" }
-        val original = operations.readFile(File(dir,item.originalArtifact))
+        val original = downloads.read(item, operations::readFile)
         val script = operations.readFile(File(dir,item.playbackScriptArtifact))
         require(hash(original) == entry.originalHash && hash(script) == entry.scriptHash) { "事务文件摘要不匹配" }
         val decoded = ScriptCodec.decode(script.toString(Charsets.UTF_8))
@@ -356,7 +376,10 @@ class SongLibraryRepository(private val root: File, private val operations: Impo
             check(!operations.exists(songDir(id))) { "目标曲目已存在" }
             // Once publication starts, finish the synchronous commit and notify,
             // even if the caller leaves. Cancellation still prevents activation.
-            operations.publishDirectory(temporary, songDir(id))
+            downloads.publish(item, original) {
+                if (online != null && downloads.locations.directory != null) check(File(temporary, "original").delete())
+                operations.publishDirectory(temporary, songDir(id))
+            }
             verifyPublished(songDir(id),journal)
             journal = journal.copy(state=ImportJournalState.COMMITTED,updatedAt=System.currentTimeMillis()); journals.write(journal)
             publish()
@@ -415,6 +438,7 @@ class SongLibraryRepository(private val root: File, private val operations: Impo
             val allowed = setOf("metadata.json", item.originalArtifact, item.playbackScriptArtifact)
             check(dir.listFiles()?.all { it.name in allowed && it.isFile && !Files.isSymbolicLink(it.toPath()) } == true) { "目录包含未知文件，已保留" }
             try {
+                if (item.online != null) downloads.delete(item)
                 setOf(item.originalArtifact, item.playbackScriptArtifact).forEach { name ->
                     val file = File(dir,name); if (file.exists()) check(file.delete()) { "无法删除曲目文件：$name" }
                 }
@@ -426,7 +450,7 @@ class SongLibraryRepository(private val root: File, private val operations: Impo
         }
     } }
     suspend fun readOriginal(id: String): ByteArray = withContext(Dispatchers.IO) { synchronized(lock) {
-        val dir = songDir(id); val item = metadata(dir); val bytes = File(dir, "original").readBytes()
+        val dir = songDir(id); val item = metadata(dir); val bytes = downloads.read(item, operations::readFile)
         check(hash(bytes) == item.contentHash) { "原始文件校验失败" }; bytes
     } }
     suspend fun readScript(id: String): PerformanceScript = withContext(Dispatchers.IO) { synchronized(lock) {
@@ -436,7 +460,7 @@ class SongLibraryRepository(private val root: File, private val operations: Impo
     private fun readVerifiedScript(item: SongLibraryItem): PerformanceScript {
         val dir = songDir(item.id)
         val bytes = operations.readFile(File(dir, item.playbackScriptArtifact))
-        val original = if (item.playbackScriptArtifact == item.originalArtifact) bytes else operations.readFile(File(dir, item.originalArtifact))
+        val original = if (item.playbackScriptArtifact == item.originalArtifact) bytes else downloads.read(item, operations::readFile)
         check(hash(original) == item.contentHash) { "原始文件校验失败" }
         check(hash(bytes) == item.scriptHash) { "演奏脚本校验失败" }
         return ScriptCodec.decode(bytes.toString(Charsets.UTF_8)).also {

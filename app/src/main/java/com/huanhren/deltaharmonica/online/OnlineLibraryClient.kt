@@ -55,7 +55,12 @@ internal class OnlineLibraryClient(
     private val config: OnlineLibraryConfig,
     private val now: () -> Long,
 ) {
-    data class Response(val bytes: ByteArray, val ttlMs: Long?) {
+    data class Response(
+        val bytes: ByteArray,
+        val ttlMs: Long?,
+        val moreBytes: Boolean = false,
+        val validator: String? = null,
+    ) {
         val text: String get() = try {
             Charsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(bytes)).toString()
         } catch (error: CharacterCodingException) {
@@ -164,7 +169,12 @@ internal class OnlineLibraryClient(
                 }
 
                 val status = connection.responseCode
-                if (status != HttpURLConnection.HTTP_OK) throw statusFailure(key, status, connection)
+                val range = headers["Range"]
+                val partial = status == HttpURLConnection.HTTP_PARTIAL && range != null
+                if (!partial && status != HttpURLConnection.HTTP_OK) throw statusFailure(key, status, connection)
+                if (range != null && !partial && !range.startsWith("bytes=0-")) {
+                    throw OnlineLibraryException(OnlineLibraryException.Kind.PROTOCOL, "曲库不支持续读，请刷新")
+                }
                 val advertisedLength = connection.contentLengthLong.takeIf { it >= 0 }
                 if (advertisedLength != null && advertisedLength > limit) throw oversizedBody(key)
                 val bytes = connection.inputStream.use { input ->
@@ -184,7 +194,18 @@ internal class OnlineLibraryClient(
                     }
                     result.toByteArray()
                 }
-                continuation.resume(Response(bytes, cacheTtl(connection, appTtlMs)))
+                val more = if (partial) {
+                    val start = requireNotNull(range).substringAfter('=').substringBefore('-').toLong()
+                    val end = start + bytes.size - 1
+                    val header = connection.getHeaderField("Content-Range").orEmpty()
+                    val total = header.substringAfter('/')
+                    if (bytes.isEmpty() || header != "bytes $start-$end/$total" ||
+                        end > range.substringAfter('-').toLong() || (total != "*" && (total.toLongOrNull() ?: 0) <= end)
+                    ) throw OnlineLibraryException(OnlineLibraryException.Kind.PROTOCOL, "曲库分段响应异常，请刷新")
+                    if (total == "*") bytes.size == limit else end + 1 < total.toLong()
+                } else false
+                continuation.resume(Response(bytes, cacheTtl(connection, appTtlMs), more,
+                    connection.getHeaderField("ETag") ?: connection.getHeaderField("Last-Modified")))
             } catch (error: Exception) {
                 continuation.resumeWithException(error)
             } finally {

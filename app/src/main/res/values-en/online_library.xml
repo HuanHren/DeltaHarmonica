@@ -1,5 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="hydra_latest">Latest</string>
+    <string name="hydra_day">Daily</string>
+    <string name="hydra_week">Weekly</string>
+    <string name="hydra_points">%1$s points</string>
+    <string name="hydra_loaded">%1$d loaded</string>
+    <string name="hydra_more">Load next 50</string>
+    <string name="hydra_search_chart">Search this chart</string>
+    <string name="hydra_empty">No scores on this chart yet</string>
+    <string name="hydra_rank">Rank %1$d</string>
+    <string name="hydra_more_failed">Couldn’t load the next page. Tap to retry.</string>
     <string name="online_library_title">Online library</string>
     <string name="online_source_downloaded">Online download</string>
     <string name="online_search">Search titles, composers, uploaders or tags</string>
@@ -76,4 +86,5 @@
     <string name="online_sky_adaptation">Notes without timing use a duration of 500 ms.</string>
     <string name="online_error_refused">The library declined the request (HTTP 418).</string>
     <string name="online_error_unauthorized">Library authentication failed. Refresh to try again.</string>
+    <string name="online_search_loaded">Search loaded songs</string>
 </resources>

@@ -20,6 +20,19 @@ class DrHydraLiveTest {
         assertFalse(catalog.stale)
         assertTrue(catalog.entries.isNotEmpty())
         println("Dr-hydra catalog size: ${catalog.entries.size}")
+        assertTrue(catalog.entries.size <= 50)
+        catalog.nextCursor?.let {
+            val more = repo.hydraPage(CatalogRequest(cursor = it), false)
+            assertTrue(more.entries.size in 1..50)
+            assertTrue(more.entries.first().id != catalog.entries.first().id)
+            println("Second page: ${more.entries.size}")
+        }
+        for (feed in listOf(HydraFeed.DAY, HydraFeed.WEEK)) {
+            val ranking = repo.hydraPage(CatalogRequest(feed), false)
+            assertEquals(ranking.entries.size, ranking.chart.size)
+            assertEquals(null, ranking.nextCursor)
+            println("$feed: ${ranking.entries.size}, first=${ranking.entries.firstOrNull()?.title}")
+        }
         val entry = catalog.entries.first()
         val score = repo.detail(entry, force = true)
         assertEquals(entry.id, score.entry.id)

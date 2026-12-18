@@ -27,11 +27,15 @@ data class OnlineIndex(
 
 enum class OnlineSort { NEWEST, TITLE, DIFFICULTY }
 
+data class ChartPosition(val rank: Int, val points: Double)
+
 data class OnlineCatalog(
     val entries: List<OnlineEntry>,
     val stale: Boolean,
     val index: OnlineIndex,
     val staleReason: String? = null,
+    val nextCursor: String? = null,
+    val chart: Map<String, ChartPosition> = emptyMap(),
 ) {
     fun search(query: String, tag: String? = null, sort: OnlineSort = OnlineSort.NEWEST): List<OnlineEntry> =
         searchOnlineEntries(entries, query, tag, sort)

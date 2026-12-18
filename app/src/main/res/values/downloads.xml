@@ -1,0 +1,22 @@
+<resources>
+    <string name="download_folder">下载目录</string>
+    <string name="download_aliases">下载路径 保存位置 存储 转移 迁移 文件夹</string>
+    <string name="download_device">内部存储</string>
+    <string name="download_choose">选择下载目录</string>
+    <string name="download_use_default">当前使用默认目录</string>
+    <string name="download_default">默认目录（应用私有）</string>
+    <string name="download_restore">恢复默认目录</string>
+    <string name="download_gather">将已有下载移到当前目录</string>
+    <string name="download_error">无法使用下载目录</string>
+    <string name="download_error_hint">请重新授权文件夹，检查剩余空间和原文件是否完整。</string>
+    <string name="download_confirm">更改下载目录</string>
+    <string name="download_move">确认转移</string>
+    <string name="download_apply">使用此目录</string>
+    <string name="download_move_existing">同时转移已有下载</string>
+    <string name="download_move_hint">汇总所有目录里的已下载曲谱。逐一校验成功后，才会移除旧文件。</string>
+    <string name="download_keep_hint">仅更改今后的下载位置。已有曲谱保留在原目录，仍可播放。</string>
+    <string name="download_scope">仅处理在线下载的 .dfhs 原谱。播放脚本和曲库记录留在应用内，本地导入的文件保持原位。</string>
+    <string name="download_busy">正在保存，请稍候…</string>
+    <string name="download_done">下载目录已更新</string>
+    <string name="download_kept">目录已更新，有 %1$d 份旧文件未能清理，已保留。</string>
+</resources>

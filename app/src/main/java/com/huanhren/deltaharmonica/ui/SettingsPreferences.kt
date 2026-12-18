@@ -150,6 +150,7 @@ internal fun LibraryPreferences(model: AppViewModel, onLibrary: () -> Unit, onIm
         ArrowPreference(stringResource(R.string.library_import_track), modifier = Modifier.settingsAnchor(SettingsEntry.IMPORT),
             onClick = onImport)
     }
+    DownloadPreferences(model.songs)
 }
 
 @Composable

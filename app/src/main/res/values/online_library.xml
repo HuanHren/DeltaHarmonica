@@ -1,5 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="online_search_loaded">搜索已加载的曲谱</string>
+    <string name="hydra_latest">最新发布</string>
+    <string name="hydra_day">日榜</string>
+    <string name="hydra_week">周榜</string>
+    <string name="hydra_points">热度 %1$s</string>
+    <string name="hydra_loaded">已加载 %1$d 首</string>
+    <string name="hydra_more">加载下 50 首</string>
+    <string name="hydra_search_chart">搜索当前榜单</string>
+    <string name="hydra_empty">当前榜单暂无曲目</string>
+    <string name="hydra_rank">第 %1$d 名</string>
+    <string name="hydra_more_failed">下一页加载失败，点按重试</string>
     <string name="online_library_title">在线曲库</string>
     <string name="online_source_downloaded">在线下载</string>
     <string name="online_search">搜索曲名、作者、上传者或标签</string>

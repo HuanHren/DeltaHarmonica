@@ -32,6 +32,70 @@ class OnlineSongPersistenceTest {
         MonophonyPolicy.HIGHEST_NOTE, false, listOf(ScriptEvent(0, 500, 60, "NOTE_1", Region.NATURAL, false)))
     private val source = OnlineSongOrigin("public1", 42)
 
+    private class Documents : DownloadDocuments {
+        val files = mutableMapOf<String, ByteArray>()
+        var corrupt = false
+        override fun connect(tree: String) = Unit
+        override fun create(tree: String, name: String, bytes: ByteArray): String {
+            val path = "$tree/$name"
+            check(path !in files)
+            files[path] = if (corrupt) byteArrayOf(1) else bytes
+            return path
+        }
+        override fun read(document: String) = files.getValue(document)
+        override fun remove(document: String) { check(files.remove(document) != null) }
+    }
+
+    @Test fun changingFolderCanMoveVerifiedDownloadsAndKeepPlaybackAcrossRestarts() = runBlocking {
+        val root = temporary.newFolder()
+        val docs = Documents()
+        val library = SongLibraryRepository(root, documents = docs)
+        val saved = library.addOnline("歌曲", original, script, emptyList(), source)
+        val local = File(root, "${saved.id}/original")
+        val other = File(root, "unrelated").apply { writeText("keep") }
+        library.changeDownloadDirectory("music", move = false)
+        assertTrue(local.isFile)
+        assertTrue(docs.files.isEmpty())
+        library.changeDownloadDirectory("music", move = true)
+        assertFalse(local.exists())
+        assertTrue(docs.files.keys.single().endsWith(".dfhs"))
+        val reopened = SongLibraryRepository(root, documents = docs)
+        reopened.refresh()
+        assertEquals("music", reopened.downloadDirectory())
+        assertEquals(saved, reopened.findOnline(source.remoteId))
+        assertEquals(script, reopened.readScript(saved.id))
+        assertTrue(reopened.problems.value.isEmpty())
+        docs.files["music/unrelated"] = byteArrayOf(3)
+        docs.corrupt = true
+        assertTrue(runCatching { reopened.changeDownloadDirectory("broken", move = true) }.isFailure)
+        assertEquals("music", reopened.downloadDirectory())
+        assertArrayEquals(original, reopened.readOriginal(saved.id))
+        assertEquals(2, docs.files.size)
+        reopened.changeDownloadDirectory(null, move = true)
+        assertArrayEquals(original, local.readBytes())
+        assertEquals(setOf("music/unrelated"), docs.files.keys)
+        assertEquals("keep", other.readText())
+    }
+
+    @Test fun newDownloadsUseChosenFolderAndChangedFilesAreProtected() = runBlocking {
+        val root = temporary.newFolder()
+        val docs = Documents()
+        val library = SongLibraryRepository(root, documents = docs)
+        library.changeDownloadDirectory("music", move = false)
+        val saved = library.addOnline("A/B", original, script, emptyList(), source)
+        val path = docs.files.keys.single()
+        assertEquals("music", path.substringBeforeLast('/'))
+        assertFalse(File(root, "${saved.id}/original").exists())
+        assertArrayEquals(original, library.readOriginal(saved.id))
+        docs.files[path] = byteArrayOf(7)
+        assertTrue(runCatching { library.changeDownloadDirectory(null, move = true) }.isFailure)
+        assertTrue(runCatching { library.delete(saved.id) }.isFailure)
+        assertArrayEquals(byteArrayOf(7), docs.files[path])
+        docs.files[path] = original
+        assertTrue(library.delete(saved.id))
+        assertTrue(docs.files.isEmpty())
+    }
+
     @Test fun roundTripsAndActivatesWithoutAnyNetworkDependency() = runBlocking {
         val root = temporary.newFolder()
         val item = SongLibraryRepository(root).addOnline("歌曲", original, script, listOf("warning"), source)

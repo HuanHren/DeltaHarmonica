@@ -104,7 +104,11 @@ internal class OnlineLibraryCache(private val root: File) {
 
     private fun isCacheFile(name: String): Boolean =
         name == "catalog.cache" || OnlineSource.entries.any { name == "catalog-${it.key}.cache" } ||
-            isDetailFile(name) || PENDING_FILE.matches(name)
+            OnlineSource.entries.any { source ->
+                val prefix = "page-${source.key}-"
+                name.startsWith(prefix) && name.endsWith(".cache") &&
+                    name.removePrefix(prefix).removeSuffix(".cache").toIntOrNull() in 0..500
+            } || isDetailFile(name) || PENDING_FILE.matches(name)
 
     private fun isDetailFile(name: String): Boolean =
         name.startsWith("score-") && name.endsWith(".cache") &&

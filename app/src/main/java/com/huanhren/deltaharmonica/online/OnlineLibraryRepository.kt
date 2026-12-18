@@ -32,13 +32,27 @@ class OnlineLibraryRepository internal constructor(
     private val api = if (config.legacyJsonp) null else DrHydraApi(config, client)
     private val requests = CoroutineScope(Dispatchers.IO + SupervisorJob())
     private val catalogFlights = Flights<Long, OnlineCatalog>(requests)
-    private val community = CommunityLibrary(cache, now, communityTransport ?: CommunityTransport { url, limit, force, progress, headers ->
+    private val hydraFlights = Flights<Pair<Long, CatalogRequest>, OnlineCatalog>(requests)
+    private val transport = communityTransport ?: CommunityTransport { url, limit, force, progress, headers ->
         val detail = url.endsWith(".mid") || url.endsWith(".txt") || url.contains("/deltamusic/get?")
         val hasMirror = url.endsWith("songlib.json") || url.endsWith(".txt") || url == TdhpLibrary.TREE
         client.readUrl(url, if (detail) "score/community" else "catalog", limit,
             if (detail) config.detailTtlMs else 3_600_000L, force, progress,
             attempts = if (hasMirror) 1 else 2, headers = headers)
-    })
+    }
+    private val community = CommunityLibrary(cache, now, transport)
+    private val staticCatalogs = OnlineSource.entries.filter { it.category != null || it == OnlineSource.TDHP || it == OnlineSource.SKY }
+        .associateWith { StaticCatalog(it, community, transport, cache, now) }
+    private val staticFlights = Flights<Triple<Long, OnlineSource, String?>, OnlineCatalog>(requests)
+
+    internal suspend fun page(source: OnlineSource, request: CatalogRequest, force: Boolean): OnlineCatalog {
+        if (source == OnlineSource.ORIGINAL) return hydraPage(request, force)
+        val reader = staticCatalogs.getValue(source)
+        val epoch = cache.generation()
+        return staticFlights.await(Triple(epoch, source, request.cursor), force) {
+            reader.page(request.cursor, force, epoch)
+        }
+    }
     private val communityFlights = Flights<Pair<Long, OnlineSource>, CommunityLibrary.Result>(requests)
     private val detailFlights = Flights<Pair<Long, String>, OnlineScore>(requests)
 
@@ -49,9 +63,17 @@ class OnlineLibraryRepository internal constructor(
 
     suspend fun catalog(source: OnlineSource, force: Boolean = false): OnlineCatalog {
         if (source == OnlineSource.ORIGINAL) return catalog(force)
+        if (source in staticCatalogs) return page(source, CatalogRequest(), force)
         val epoch = cache.generation()
         val result = communityFlights.await(epoch to source, force) { community.catalog(source, force, epoch) }
         return result.snapshot.catalog(result.reason)
+    }
+
+    internal suspend fun hydraPage(request: CatalogRequest, force: Boolean): OnlineCatalog {
+        if (request == CatalogRequest()) return catalog(force)
+        return hydraFlights.await(cache.generation() to request, force) {
+            requireNotNull(api).catalog(force, request)
+        }
     }
 
     suspend fun detail(
@@ -81,6 +103,12 @@ class OnlineLibraryRepository internal constructor(
         return detailFlights.await(epoch to id, force) {
             if (source == OnlineSource.ORIGINAL) fetchDetail(id, force, onProgress, epoch)
             else community.detail(id, source, selected, force, onProgress, epoch) {
+                staticCatalogs[source]?.let { reader ->
+                    reader.find(id, epoch)?.let { return@detail it }
+                    catalog(source, force)
+                    return@detail reader.find(id, epoch)
+                        ?: throw OnlineLibraryException(OnlineLibraryException.Kind.NOT_FOUND, "请从曲库中重新选择该曲目")
+                }
                 val refreshCatalog = force && source.category == null
                 communityFlights.await(epoch to source, refreshCatalog) { community.catalog(source, refreshCatalog, epoch) }
             }

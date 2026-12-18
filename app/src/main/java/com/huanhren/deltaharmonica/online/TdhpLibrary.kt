@@ -6,10 +6,7 @@ import java.net.URLEncoder
 import java.security.MessageDigest
 import java.util.Base64
 import kotlin.math.roundToLong
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.boolean
-import kotlinx.serialization.json.jsonArray
-import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
 /** Pin GitHub entries to a commit. The alternative CDN index provides per-file SHA-256 instead. */
@@ -23,31 +20,20 @@ internal object TdhpLibrary {
     private val degrees = intArrayOf(0, 2, 4, 5, 7, 9, 11)
     private val spaces = Regex("\\s+")
 
-    fun catalog(text: String, mirror: Boolean = false): CommunityLibrary.Snapshot {
-        val json = Json.parseToJsonElement(text).jsonObject
-        val commit = if (mirror) null else {
-            require(!json.getValue("truncated").jsonPrimitive.boolean)
-            json.getValue("sha").jsonPrimitive.content.also { require(revision.matches(it)) }
+    fun entry(row: JsonObject, mirror: Boolean, hashes: MutableMap<String, String>): OnlineEntry? {
+        if (!mirror && row.getValue("type").jsonPrimitive.content != "blob") return null
+        val path = if (mirror) row.getValue("name").jsonPrimitive.content.removePrefix("/")
+            else row.getValue("path").jsonPrimitive.content
+        if (!path.startsWith(DIRECTORY) || !path.endsWith(".txt")) return null
+        val title = path.removePrefix(DIRECTORY).removeSuffix(".txt")
+        require(validTitle(title))
+        val id = OnlineSource.TDHP.prefix + sha256(title.toByteArray()).take(24)
+        if (mirror) {
+            val hash = row.getValue("hash").jsonPrimitive.content
+            require(hash.length == 44 && Base64.getDecoder().decode(hash).size == 32)
+            hashes[id] = hash
         }
-        val hashes = mutableMapOf<String, String>()
-        val entries = json.getValue(if (mirror) "files" else "tree").jsonArray.mapNotNull { element ->
-            val row = element.jsonObject
-            if (!mirror && row.getValue("type").jsonPrimitive.content != "blob") return@mapNotNull null
-            val path = if (mirror) row.getValue("name").jsonPrimitive.content.removePrefix("/")
-                else row.getValue("path").jsonPrimitive.content
-            if (!path.startsWith(DIRECTORY) || !path.endsWith(".txt")) return@mapNotNull null
-            val title = path.removePrefix(DIRECTORY).removeSuffix(".txt")
-            require(validTitle(title))
-            val id = OnlineSource.TDHP.prefix + sha256(title.toByteArray()).take(24)
-            if (mirror) {
-                val hash = row.getValue("hash").jsonPrimitive.content
-                require(hash.length == 44 && Base64.getDecoder().decode(hash).size == 32)
-                hashes[id] = hash
-            }
-            OnlineEntry(id, title, "", "TDHP", listOf("三角洲口琴"), 0, 0.0, 0, 0, 0)
-        }
-        require(entries.size in 1..5000 && entries.distinctBy { it.id }.size == entries.size)
-        return CommunityLibrary.Snapshot(entries, commit = commit, hashes = hashes)
+        return OnlineEntry(id, title, "", "TDHP", listOf("三角洲口琴"), 0, 0.0, 0, 0, 0)
     }
 
     private fun validTitle(title: String) = title.length in 1..160 && title.isNotBlank() &&

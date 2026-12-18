@@ -75,11 +75,15 @@ class OnlineLibraryRepositoryTest {
         }
         val one = """{"id":"song_0","title":"Moon","composer":"A","uploader":"B","avatar":"","tags":["游戏"],"difficulty":1,"bpm":115,"durationMs":1120.5,"noteCount":12,"updatedAt":10}"""
         val two = one.replace("song_0", "song_a").replace("Moon", "三角洲").replace(":10}", ":20}")
+        val pages = AtomicInteger()
         server.createContext("/v1/scores") {
             when {
                 it.requestHeaders.getFirst("Authorization") != "Bearer session-2" -> it.reply("", 401)
                 it.requestURI.path == "/v1/scores/song_a/content" -> it.reply("abc", noStore = true)
                 it.requestURI.path == "/v1/scores/song_a" -> it.reply("""{"score":$two}""", noStore = true)
+                !it.requestURI.rawQuery.startsWith("limit=50&") -> it.reply("", 400)
+                it.requestURI.rawQuery.contains("q=Moon%2B") -> it.reply("""{"scores":[$one]}""")
+                pages.incrementAndGet() > 2 -> it.reply("", 400)
                 it.requestURI.rawQuery.contains("cursor=a%2Bb%2F%3D") ->
                     it.reply("""{"scores":[$two],"nextCursor":null}""", noStore = true)
                 else -> it.reply("""{"scores":[$one],"nextCursor":"a+b/="}""", noStore = true)
@@ -87,14 +91,47 @@ class OnlineLibraryRepositoryTest {
         }
         val repo = repository(OnlineLibraryConfig(baseUrl = "http://127.0.0.1:${server.address.port}/v1"))
         val catalog = repo.catalog(OnlineSource.ORIGINAL)
-        assertEquals(listOf("song_a", "song_0"), catalog.entries.map { it.id })
+        assertEquals("Opening a library must stop after the first successful page", 1, pages.get())
+        assertEquals(listOf("song_0"), catalog.entries.map { it.id })
         assertEquals(1121L, catalog.entries.first().durationMs)
-        val score = repo.detail(catalog.entries.first())
+        val secondPage = repo.hydraPage(CatalogRequest(cursor = catalog.nextCursor), false)
+        assertEquals(listOf("song_a"), secondPage.entries.map { it.id })
+        assertEquals(null, secondPage.nextCursor)
+        val found = repo.hydraPage(CatalogRequest(query = "Moon+"), false)
+        assertEquals("Moon", found.entries.single().title)
+        assertEquals(2, pages.get())
+        val score = repo.detail(secondPage.entries.single())
         assertEquals("三角洲", score.entry.title)
         assertEquals("YWJj", score.payload)
         assertEquals(1, installs.get())
         assertEquals(2, exchanges.get())
         assertTrue(cache.listFiles().orEmpty().isEmpty())
+    }
+
+    @Test
+    fun dayAndWeekUseTheirOwnRankAndKeepPositionsDuringSearch() = runBlocking {
+        server.createContext("/v1/installations") { it.reply("""{"installationToken":"example"}""") }
+        server.createContext("/v1/sessions/exchange") { it.reply("""{"accessToken":"session"}""") }
+        val one = """{"id":"song_a","title":"Moon","composer":"","uploader":"","avatar":"","tags":[],"difficulty":1,"bpm":115,"durationMs":1120,"noteCount":12,"updatedAt":10}"""
+        val two = one.replace("song_a", "song_b").replace("Moon", "River")
+        server.createContext("/v1/rankings") {
+            val window = when (it.requestURI.rawQuery) {
+                "window=day&limit=50" -> "day"
+                "window=week&limit=50" -> "week"
+                else -> return@createContext it.reply("", 400)
+            }
+            val first = if (window == "day") one else two
+            val second = if (window == "day") two else one
+            it.reply("""{"window":"$window","entries":[{"rank":1,"points":9,"score":$first},{"rank":2,"points":7.5,"score":$second}]}""")
+        }
+        val repo = repository(OnlineLibraryConfig(baseUrl = "http://127.0.0.1:${server.address.port}/v1"))
+        val day = repo.hydraPage(CatalogRequest(HydraFeed.DAY), false)
+        val week = repo.hydraPage(CatalogRequest(HydraFeed.WEEK), false)
+        assertEquals("Moon", day.entries.first().title)
+        assertEquals("River", week.entries.first().title)
+        val match = day.search("River").single()
+        assertEquals(ChartPosition(2, 7.5), day.chart[match.id])
+        assertEquals(null, week.nextCursor)
     }
 
     @Test

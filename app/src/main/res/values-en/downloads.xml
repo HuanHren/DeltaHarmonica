@@ -1,0 +1,22 @@
+<resources>
+    <string name="download_folder">Download folder</string>
+    <string name="download_aliases">download location storage move migrate directory</string>
+    <string name="download_device">Internal storage</string>
+    <string name="download_choose">Choose download folder</string>
+    <string name="download_use_default">Using the default folder</string>
+    <string name="download_default">Default folder (app storage)</string>
+    <string name="download_restore">Restore default folder</string>
+    <string name="download_gather">Move previous downloads to this folder</string>
+    <string name="download_error">Download folder unavailable</string>
+    <string name="download_error_hint">Reselect the folder and check free space and the original files.</string>
+    <string name="download_confirm">Change download folder</string>
+    <string name="download_move">Move files</string>
+    <string name="download_apply">Use this folder</string>
+    <string name="download_move_existing">Move existing downloads</string>
+    <string name="download_move_hint">Collect downloads from all previous folders. Old files are removed only after all copies are verified.</string>
+    <string name="download_keep_hint">Only new downloads use this folder. Existing songs stay playable in their current folders.</string>
+    <string name="download_scope">Only downloaded .dfhs scores move. Playback scripts and library records stay in the app. Local imports stay in place.</string>
+    <string name="download_busy">Saving…</string>
+    <string name="download_done">Download folder updated</string>
+    <string name="download_kept">Folder updated. %1$d old files could not be removed and were kept.</string>
+</resources>

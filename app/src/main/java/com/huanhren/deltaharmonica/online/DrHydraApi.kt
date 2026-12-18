@@ -8,6 +8,9 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.boolean
+import kotlinx.serialization.json.double
+import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -67,28 +70,44 @@ internal class DrHydraApi(
         }
     }
 
-    suspend fun catalog(force: Boolean): OnlineCatalog {
-        val entries = mutableListOf<OnlineEntry>()
-        val cursors = mutableSetOf<String>()
-        var cursor = ""
-        do {
-            val encoded = URLEncoder.encode(cursor, "UTF-8")
-            val response = get("scores?limit=50&q=&cursor=$encoded", force)
-            cursor = parse {
-                val page = Json.parseToJsonElement(response.text).jsonObject
-                val rows = requireNotNull(page["scores"]).jsonArray
-                require(rows.size <= 50 && entries.size + rows.size <= OnlineLibraryProtocol.MAX_ENTRIES)
-                rows.forEach { entries.add(OnlineLibraryProtocol.apiEntry(it.jsonObject)) }
-                val next = page["nextCursor"]?.takeUnless { it is JsonNull }?.jsonPrimitive
-                require(next == null || next.isString)
-                val value = next?.content.orEmpty()
-                require(value.isEmpty() || (rows.isNotEmpty() && value.length <= 2048 && cursors.add(value)))
-                value
+    suspend fun catalog(force: Boolean, request: CatalogRequest = CatalogRequest()): OnlineCatalog {
+        val window = request.feed.window
+        val path = if (window == null) {
+            val query = URLEncoder.encode(request.query, "UTF-8")
+            val cursor = URLEncoder.encode(request.cursor.orEmpty(), "UTF-8")
+            "scores?limit=50&q=$query&cursor=$cursor"
+        } else "rankings?window=$window&limit=50"
+        val response = get(path, force)
+        return parse {
+            val page = Json.parseToJsonElement(response.text).jsonObject
+            val rows = requireNotNull(page[if (window == null) "scores" else "entries"]).jsonArray
+            require(rows.size <= 50)
+            val chart = mutableMapOf<String, ChartPosition>()
+            val entries = rows.map { row ->
+                val json = row.jsonObject
+                if (window == null) OnlineLibraryProtocol.apiEntry(json) else {
+                    val score = OnlineLibraryProtocol.apiEntry(requireNotNull(json["score"]).jsonObject)
+                    val rank = requireNotNull(json["rank"]).jsonPrimitive.int
+                    val points = requireNotNull(json["points"]).jsonPrimitive.double
+                    require(rank > 0 && points.isFinite() && score.id !in chart)
+                    chart[score.id] = ChartPosition(rank, points)
+                    score
+                }
+            }.distinctBy { it.id }
+            val next = if (window == null) {
+                val token = page["nextCursor"]?.takeUnless { it is JsonNull }?.jsonPrimitive
+                require(token == null || token.isString)
+                token?.content?.takeIf { it.isNotEmpty() }?.also {
+                    require(it.length <= 2048 && rows.isNotEmpty() && it != request.cursor)
+                }
+            } else {
+                require(page["window"]?.jsonPrimitive?.content == window)
+                null
             }
-        } while (cursor.isNotEmpty())
-        val sorted = entries.distinctBy { it.id }.sortedByDescending { it.updatedAt }
-        val index = OnlineIndex(1, sorted.size, sorted.firstOrNull()?.updatedAt ?: 0L, emptyMap())
-        return OnlineCatalog(sorted, stale = false, index)
+            val index = OnlineIndex(1, entries.size, entries.maxOfOrNull { it.updatedAt } ?: 0L, emptyMap())
+            OnlineCatalog(entries, page["stale"]?.jsonPrimitive?.boolean ?: false, index,
+                nextCursor = next, chart = chart)
+        }
     }
 
     suspend fun detail(id: String, force: Boolean, progress: ((Long, Long?) -> Unit)?): OnlineScore {

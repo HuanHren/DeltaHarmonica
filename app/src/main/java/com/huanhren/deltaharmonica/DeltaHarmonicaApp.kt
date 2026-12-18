@@ -10,6 +10,7 @@ import android.os.PatternMatcher
 import android.os.Process
 import androidx.core.content.ContextCompat
 import com.huanhren.deltaharmonica.data.LayoutRepository
+import com.huanhren.deltaharmonica.data.AndroidDownloadDocuments
 import com.huanhren.deltaharmonica.data.layoutDataStore
 import com.huanhren.deltaharmonica.data.SongLibraryRepository
 import com.huanhren.deltaharmonica.input.AccessibilityBackend
@@ -38,7 +39,8 @@ import kotlinx.coroutines.launch
 
 open class DeltaHarmonicaApp : Application() {
     protected open fun createLayouts() = LayoutRepository(layoutDataStore)
-    protected open fun createSongs() = SongLibraryRepository(filesDir.resolve("song_library"))
+    protected open fun createSongs() = SongLibraryRepository(filesDir.resolve("song_library"),
+        documents = AndroidDownloadDocuments(contentResolver))
     protected open fun createOnlineLibrary() = OnlineLibraryRepository(
         cacheDir.resolve("online_library"), noBackupFilesDir.resolve("dr-hydra-installation.bin"),
     )

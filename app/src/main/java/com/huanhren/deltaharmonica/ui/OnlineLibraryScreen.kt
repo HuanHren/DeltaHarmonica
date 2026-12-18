@@ -85,6 +85,10 @@ import com.huanhren.deltaharmonica.midi.MonophonyPolicy
 import com.huanhren.deltaharmonica.midi.SongCompatibility
 import com.huanhren.deltaharmonica.midi.SongCompatibilityReport
 import com.huanhren.deltaharmonica.model.InstrumentLayout
+import com.huanhren.deltaharmonica.online.ChartPosition
+import com.huanhren.deltaharmonica.online.HydraFeed
+import com.huanhren.deltaharmonica.online.CatalogPager
+import com.huanhren.deltaharmonica.online.CatalogRequest
 import com.huanhren.deltaharmonica.online.OnlineCatalog
 import com.huanhren.deltaharmonica.online.OnlineEntry
 import com.huanhren.deltaharmonica.online.OnlineLibraryException
@@ -194,6 +198,10 @@ internal fun OnlineLibraryScreen(
             defaultOptions = defaultOptions,
             canPrepare = canStart && !busy && !imports.active && !workspace.confirmPlayback && !workspace.stateDialog,
             loadCatalog = { force -> model.onlineLibrary.catalog(source, force) },
+            loadPage = remember<(suspend (CatalogRequest, Boolean) -> OnlineCatalog)?>(model, source) {
+                if (source == OnlineSource.PRECISION) null
+                else { request, force -> model.onlineLibrary.page(source, request, force) }
+            },
             loadDetail = model.onlineLibrary::detail,
             clearCache = model.onlineLibrary::clearCache,
             prepare = { entry, score, play, update, stage, receive, options ->
@@ -225,10 +233,15 @@ internal fun OnlineLibraryContent(
     isCurrentEntry: Boolean = true,
     source: OnlineSource = OnlineSource.ORIGINAL,
     onSource: ((OnlineSource) -> Unit)? = null,
+    loadPage: (suspend (CatalogRequest, Boolean) -> OnlineCatalog)? = null,
 ) {
     val scope = rememberCoroutineScope()
-    var catalog by remember { mutableStateOf<OnlineCatalog?>(null) }
-    var loading by remember { mutableStateOf(true) }
+    val pager = remember(scope, loadPage) { loadPage?.let { CatalogPager(scope, it) } }
+    val paging = pager?.state?.collectAsStateWithLifecycle()?.value
+    var feed by rememberSaveable { mutableStateOf(HydraFeed.LATEST) }
+    var localCatalog by remember { mutableStateOf<OnlineCatalog?>(null) }
+    val catalog = paging?.catalog ?: localCatalog
+    var loading by remember { mutableStateOf(pager == null) }
     var error by remember { mutableStateOf<Exception?>(null) }
     var cacheCleared by remember { mutableStateOf(false) }
     var selectedId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -245,7 +258,16 @@ internal fun OnlineLibraryContent(
     val favoriteRows = remember(favorites) { favorites.values.toList().asReversed() }
     val entries = if (favoritesOnly) favoriteRows else catalog?.entries.orEmpty()
     val needle = searchText.text.toString().trim()
+    val paged = pager != null && !favoritesOnly
+    val activeFeed = feed.takeIf { paged && source == OnlineSource.ORIGINAL }
+    val chart = activeFeed?.window != null
+    val remoteQuery = if (activeFeed == HydraFeed.LATEST) needle else ""
+    val localQuery = if (activeFeed == HydraFeed.LATEST) "" else needle
+    LaunchedEffect(pager, paged, activeFeed, remoteQuery) {
+        if (paged) pager.select(activeFeed ?: HydraFeed.LATEST, remoteQuery, debounce = remoteQuery.isNotEmpty())
+    }
     val visibleSort = when {
+        chart -> OnlineSort.NEWEST
         source != OnlineSource.ORIGINAL && !favoritesOnly && sort == OnlineSort.DIFFICULTY -> OnlineSort.NEWEST
         else -> sort
     }
@@ -253,16 +275,17 @@ internal fun OnlineLibraryContent(
     // not the state or list, and never reuse rows across catalogs or favorites.
     val catalogKey = remember(entries) { Any() }
     val filterTag = tag
-    val results by key(catalogKey, favoritesOnly) {
-        val unfiltered = needle.isEmpty() && filterTag == null && visibleSort == OnlineSort.NEWEST
-        produceState<List<OnlineEntry>?>(if (unfiltered) entries else null, needle, filterTag, visibleSort) {
+    val groupKey = if (paged) activeFeed ?: source else catalogKey
+    val results by key(groupKey, favoritesOnly) {
+        val unfiltered = localQuery.isEmpty() && filterTag == null && visibleSort == OnlineSort.NEWEST
+        produceState<List<OnlineEntry>?>(if (unfiltered) entries else null, catalogKey, localQuery, filterTag, visibleSort) {
             value = if (unfiltered) entries else withContext(Dispatchers.Default) {
-                searchOnlineEntries(entries, needle, filterTag, visibleSort)
+                searchOnlineEntries(entries, localQuery, filterTag, visibleSort)
             }
         }
     }
-    val tags by key(catalogKey, favoritesOnly, catalog != null) {
-        produceState<List<String>?>(null) {
+    val tags by key(groupKey, favoritesOnly, catalog != null) {
+        produceState<List<String>?>(null, catalogKey) {
             if (favoritesOnly || catalog != null) {
                 value = withContext(Dispatchers.Default) {
                     entries.asSequence().flatMap { it.tags }.distinct().sorted().toList()
@@ -286,12 +309,19 @@ internal fun OnlineLibraryContent(
     }
 
     suspend fun refresh(force: Boolean) {
+        if (pager != null) {
+            cacheCleared = false
+            error = null
+            resetPage()
+            pager.select(activeFeed ?: HydraFeed.LATEST, remoteQuery, force)
+            return
+        }
         loading = true
         cacheCleared = false
         error = null
         try {
             val result = loadCatalog(force)
-            catalog = result
+            localCatalog = result
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: Exception) {
@@ -301,7 +331,7 @@ internal fun OnlineLibraryContent(
         }
     }
 
-    LaunchedEffect(Unit) { refresh(false) }
+    LaunchedEffect(Unit) { if (pager == null) refresh(false) }
 
     val closeDetail = {
         selected = null
@@ -323,8 +353,26 @@ internal fun OnlineLibraryContent(
             OnlineCatalogScreen(
                 source = source,
                 onSource = onSource,
-                catalog = catalog.takeUnless { favoritesOnly }, error = error.takeUnless { favoritesOnly },
-                loading = loading && !favoritesOnly, cacheCleared = cacheCleared && !favoritesOnly,
+                catalog = catalog.takeUnless { favoritesOnly },
+                feed = activeFeed,
+                onFeed = { next ->
+                    if (next != feed) {
+                        keyboard?.hide()
+                        focus.clearFocus()
+                        searchText.setTextAndPlaceCursorAtEnd("")
+                        tag = null
+                        sort = OnlineSort.NEWEST
+                        cacheCleared = false
+                        error = null
+                        feed = next
+                        resetPage()
+                    }
+                },
+                error = (error ?: paging?.error).takeUnless { favoritesOnly },
+                loading = (loading || paging?.loading == true) && !favoritesOnly,
+                appending = paging?.appending == true && !favoritesOnly,
+                onNextPage = { retry -> pager?.more(retry) },
+                cacheCleared = cacheCleared && !favoritesOnly,
                 favoritesOnly = favoritesOnly,
                 onFavorites = onToggleFavorite?.let {
                     { enabled ->
@@ -336,7 +384,8 @@ internal fun OnlineLibraryContent(
                     }
                 },
                 results = results, tags = tags.orEmpty(),
-                downloadedIds = downloaded.keys, searchText = searchText, tag = tag, sort = visibleSort, limit = limit, listState = listState,
+                downloadedIds = downloaded.keys, searchText = searchText, tag = tag, sort = visibleSort,
+                limit = if (paged) Int.MAX_VALUE else limit, listState = listState,
                 onTag = { tag = it; resetPage() },
                 onSort = { sort = it; resetPage() },
                 onMore = { limit += PAGE_SIZE },
@@ -353,7 +402,8 @@ internal fun OnlineLibraryContent(
                         error = null
                         try {
                             clearCache()
-                            catalog = null
+                            pager?.clear()
+                            localCatalog = null
                             cacheCleared = true
                             limit = PAGE_SIZE
                         } catch (cancelled: CancellationException) {
@@ -374,6 +424,10 @@ internal fun OnlineLibraryContent(
 @Composable
 private fun OnlineCatalogScreen(
     source: OnlineSource,
+    feed: HydraFeed?,
+    onFeed: (HydraFeed) -> Unit,
+    appending: Boolean,
+    onNextPage: (Boolean) -> Unit,
     onSource: ((OnlineSource) -> Unit)?,
     catalog: OnlineCatalog?,
     error: Exception?,
@@ -400,6 +454,24 @@ private fun OnlineCatalogScreen(
     var menuOpen by remember { mutableStateOf(false) }
     val rows = results.orEmpty()
     val query = searchText.text
+    val chart = feed?.window != null
+    val canLoadMore = !favoritesOnly && !chart && catalog?.nextCursor != null
+    if (canLoadMore) {
+        LaunchedEffect(listState) {
+            var requested = false
+            snapshotFlow {
+                val moving = listState.isScrollInProgress
+                moving to (listState.lastScrolledForward &&
+                    listState.layoutInfo.visibleItemsInfo.lastOrNull()?.key == "catalog-more")
+            }.collect { (moving, atEnd) ->
+                if (!moving) requested = false
+                else if (atEnd && !requested) {
+                    requested = true
+                    onNextPage(false)
+                }
+            }
+        }
+    }
     OnlinePage(
         title = stringResource(R.string.online_library_title),
         onBack = onBack,
@@ -421,7 +493,8 @@ private fun OnlineCatalogScreen(
                     selectedIndex = source.ordinal,
                     title = stringResource(R.string.online_source),
                     summary = names[source.ordinal] + (catalog?.let {
-                        "  ·  " + pluralStringResource(R.plurals.library_track_count, it.entries.size, it.entries.size)
+                        "  ·  " + if (it.nextCursor != null) stringResource(R.string.hydra_loaded, it.entries.size)
+                        else pluralStringResource(R.plurals.library_track_count, it.entries.size, it.entries.size)
                     } ?: ""),
                     modifier = Modifier.testTag("online/source"),
                     onSelect = { index -> sources.getOrNull(index)?.let(onSource) },
@@ -430,7 +503,12 @@ private fun OnlineCatalogScreen(
             item(key = "search") {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     TextField(state = searchText, modifier = Modifier.weight(1f).testTag("online/search"),
-                        lineLimits = TextFieldLineLimits.SingleLine, label = stringResource(R.string.online_search))
+                        lineLimits = TextFieldLineLimits.SingleLine,
+                        label = stringResource(when {
+                            chart -> R.string.hydra_search_chart
+                            canLoadMore && feed == null -> R.string.online_search_loaded
+                            else -> R.string.online_search
+                        }))
                     if (query.isNotEmpty()) {
                         OnlineIconButton(ProductIcon.Close, stringResource(R.string.library_clear_query),
                             { searchText.setTextAndPlaceCursorAtEnd("") }, Modifier.testTag("online/clear-search"))
@@ -461,6 +539,15 @@ private fun OnlineCatalogScreen(
                     ) { onFavorites(true) }
                 }
             }
+            if (feed != null) item(key = "hydra-feed") {
+                Row(Modifier.fillMaxWidth().padding(top = Spacing.small).selectableGroup()
+                    .height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(Spacing.fine)) {
+                    HydraFeed.entries.forEach { option ->
+                        OnlineCatalogTab(stringResource(option.label), feed == option,
+                            Modifier.weight(1f).testTag("online/feed/${option.name}")) { onFeed(option) }
+                    }
+                }
+            }
             if (tags.isNotEmpty()) item(key = "tags") {
                 val allTags = stringResource(R.string.online_all_tags)
                 Column(verticalArrangement = Arrangement.spacedBy(Spacing.fine)) {
@@ -488,7 +575,7 @@ private fun OnlineCatalogScreen(
                     HorizontalDivider(thickness = Dp.Hairline)
                 }
             }
-            if (loading || results == null) item(key = "loading") {
+            if (!appending && (loading || results == null)) item(key = "loading") {
                 val label = if (loading) R.string.online_loading_catalog else R.string.online_searching_catalog
                 OnlineTransfer(stringResource(label), null, Modifier.testTag("online/loading"))
             }
@@ -498,7 +585,7 @@ private fun OnlineCatalogScreen(
                     SecondaryAction(onRefresh, enabled = !loading) { Text(stringResource(R.string.online_refresh)) }
                 }
             }
-            if (error != null) item(key = "catalog-error") {
+            if (error != null && !appending) item(key = "catalog-error") {
                 val hint = if (onSource != null) {
                     onlineErrorMessage(error) + "\n" + stringResource(R.string.online_switch_hint)
                 } else onlineErrorMessage(error)
@@ -512,6 +599,7 @@ private fun OnlineCatalogScreen(
                     cacheCleared -> R.string.online_cache_cleared
                     filtered -> R.string.library_no_matches
                     favoritesOnly -> R.string.online_favorites_empty
+                    chart -> R.string.hydra_empty
                     else -> R.string.online_catalog_empty
                 }
                 OnlineNotice(stringResource(title), modifier = Modifier.testTag("online/empty")) {
@@ -525,7 +613,17 @@ private fun OnlineCatalogScreen(
             }
             items(count = minOf(rows.size, limit), key = { "song/${rows[it].id}" }) { index ->
                 val entry = rows[index]
-                OnlineCatalogRow(entry, entry.id in downloadedIds) { onSelect(entry) }
+                OnlineCatalogRow(entry, entry.id in downloadedIds, catalog?.chart?.get(entry.id)) { onSelect(entry) }
+            }
+            if (canLoadMore) item(key = "catalog-more") {
+                if (appending && loading) {
+                    OnlineTransfer(stringResource(R.string.online_loading_catalog), null, Modifier.testTag("online/appending"))
+                } else {
+                    SecondaryAction({ onNextPage(true) }, Modifier.fillMaxWidth().padding(top = Spacing.small)
+                        .testTag("online/next-page"), enabled = !loading) {
+                        Text(stringResource(if (error != null) R.string.hydra_more_failed else R.string.hydra_more))
+                    }
+                }
             }
             if (rows.size > limit) item(key = "more") {
                 SecondaryAction(onMore, Modifier.padding(top = Spacing.item).testTag("online/load-more")) {
@@ -536,29 +634,31 @@ private fun OnlineCatalogScreen(
     }
     ProductSheet(stringResource(R.string.online_catalog_options), { menuOpen = false }, show = menuOpen) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
-            SectionTitle(stringResource(R.string.online_sort))
-            Column(Modifier.selectableGroup()) {
-                for (order in OnlineSort.entries) {
-                    if (source != OnlineSource.ORIGINAL && !favoritesOnly && order == OnlineSort.DIFFICULTY) continue
-                    RadioButtonPreference(
-                        title = stringResource(when (order) {
-                            OnlineSort.NEWEST -> if (source == OnlineSource.ORIGINAL) R.string.online_sort_newest else R.string.online_sort_default
-                            OnlineSort.TITLE -> R.string.online_sort_title
-                            OnlineSort.DIFFICULTY -> R.string.online_sort_difficulty
-                        }),
-                        selected = sort == order,
-                        enabled = menuOpen,
-                        onClick = {
-                            if (!menuOpen) return@RadioButtonPreference
-                            onSort(order)
-                            menuOpen = false
-                        },
-                        modifier = Modifier.onlineRow(),
-                        insideMargin = PaddingValues(horizontal = Spacing.item, vertical = Spacing.small),
-                    )
+            if (!chart) {
+                SectionTitle(stringResource(R.string.online_sort))
+                Column(Modifier.selectableGroup()) {
+                    for (order in OnlineSort.entries) {
+                        if (source != OnlineSource.ORIGINAL && !favoritesOnly && order == OnlineSort.DIFFICULTY) continue
+                        RadioButtonPreference(
+                            title = stringResource(when (order) {
+                                OnlineSort.NEWEST -> if (source == OnlineSource.ORIGINAL) R.string.online_sort_newest else R.string.online_sort_default
+                                OnlineSort.TITLE -> R.string.online_sort_title
+                                OnlineSort.DIFFICULTY -> R.string.online_sort_difficulty
+                            }),
+                            selected = sort == order,
+                            enabled = menuOpen,
+                            onClick = {
+                                if (!menuOpen) return@RadioButtonPreference
+                                onSort(order)
+                                menuOpen = false
+                            },
+                            modifier = Modifier.onlineRow(),
+                            insideMargin = PaddingValues(horizontal = Spacing.item, vertical = Spacing.small),
+                        )
+                    }
                 }
+                HorizontalDivider(thickness = Dp.Hairline, modifier = Modifier.padding(vertical = Spacing.small))
             }
-            HorizontalDivider(thickness = Dp.Hairline, modifier = Modifier.padding(vertical = Spacing.small))
             BasicComponent(title = stringResource(R.string.online_refresh), enabled = menuOpen && !loading,
                 modifier = Modifier.onlineRow(), role = Role.Button,
                 insideMargin = PaddingValues(horizontal = Spacing.item, vertical = Spacing.small),
@@ -692,10 +792,21 @@ private fun OnlineCatalogTab(label: String, selected: Boolean, modifier: Modifie
 }
 
 @Composable
-private fun OnlineCatalogRow(entry: OnlineEntry, downloaded: Boolean, onClick: () -> Unit) {
+private fun OnlineCatalogRow(entry: OnlineEntry, downloaded: Boolean, position: ChartPosition?, onClick: () -> Unit) {
     BasicComponent(
         modifier = Modifier.onlineRow().testTag("online/song/${entry.id}"),
-        startAction = { MusicArtwork(entry.id, Modifier.size(46.dp), corner = 12.dp) },
+        startAction = {
+            if (position == null) MusicArtwork(entry.id, Modifier.size(46.dp), corner = 12.dp)
+            else {
+                val rank = stringResource(R.string.hydra_rank, position.rank)
+                Box(Modifier.size(44.dp).clip(RoundedCornerShape(12.dp))
+                    .background(if (position.rank <= 3) StudioTheme.colorScheme.primaryContainer else StudioTheme.colorScheme.surfaceVariant)
+                    .semantics { contentDescription = rank }, contentAlignment = Alignment.Center) {
+                    Text("#${position.rank}", style = StudioTheme.typography.titleMedium,
+                        color = if (position.rank <= 3) StudioTheme.colorScheme.primary else StudioTheme.colorScheme.onSurfaceSecondary)
+                }
+            }
+        },
         insideMargin = PaddingValues(vertical = Spacing.item),
         onClick = onClick,
         role = Role.Button,
@@ -718,6 +829,7 @@ private fun OnlineCatalogRow(entry: OnlineEntry, downloaded: Boolean, onClick: (
             }
             if (entry.composer.isNotBlank()) SupportingText(entry.composer, maxLines = 1)
             val metadata = listOfNotNull(
+                position?.let { stringResource(R.string.hydra_points, onlineBpm(it.points)) },
                 if (entry.durationMs > 0) musicDuration(entry.durationMs) else null,
                 if (entry.bpm > 0) stringResource(R.string.online_bpm_value, onlineBpm(entry.bpm)) else null,
                 if (entry.difficulty > 0) onlineDifficulty(entry.difficulty) else null,

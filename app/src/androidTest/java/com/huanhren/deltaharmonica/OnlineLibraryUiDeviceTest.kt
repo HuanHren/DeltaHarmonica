@@ -1,6 +1,15 @@
 package com.huanhren.deltaharmonica
 
 import androidx.activity.compose.setContent
+import androidx.activity.compose.LocalActivityResultRegistryOwner
+import androidx.activity.result.ActivityResultRegistry
+import androidx.activity.result.ActivityResultRegistryOwner
+import androidx.activity.result.contract.ActivityResultContract
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.core.app.ActivityOptionsCompat
+import com.huanhren.deltaharmonica.data.DownloadDocuments
+import com.huanhren.deltaharmonica.data.SongLibraryRepository
+import com.huanhren.deltaharmonica.ui.DownloadPreferences
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.assertIsDisplayed
@@ -10,11 +19,16 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.huanhren.deltaharmonica.online.OnlineCatalog
+import com.huanhren.deltaharmonica.online.ChartPosition
+import com.huanhren.deltaharmonica.online.HydraFeed
+import com.huanhren.deltaharmonica.online.CatalogRequest
 import com.huanhren.deltaharmonica.online.OnlineEntry
 import com.huanhren.deltaharmonica.online.OnlineIndex
 import com.huanhren.deltaharmonica.online.OnlineScore
@@ -268,6 +282,128 @@ class OnlineLibraryUiDeviceTest {
             assertEquals(1, loadCalls)
             assertEquals(defaultOptions.copy(transpose = 1), downloadOptions)
         }
+    }
+
+    @Test fun downloadSettingsShowDefaultAndConfirmFolderBeforeChangingIt() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val tree = android.net.Uri.parse("content://com.android.externalstorage.documents/tree/primary%3AMusic%2FTest")
+        val owner = object : ActivityResultRegistryOwner {
+            override val activityResultRegistry = object : ActivityResultRegistry() {
+                override fun <I, O> onLaunch(requestCode: Int, contract: ActivityResultContract<I, O>, input: I,
+                    options: ActivityOptionsCompat?) {
+                    dispatchResult(requestCode, tree)
+                }
+            }
+        }
+        val store = object : DownloadDocuments {
+            override fun connect(tree: String) = Unit
+            override fun create(tree: String, name: String, bytes: ByteArray): String = error("No downloads")
+            override fun read(document: String): ByteArray = error("No downloads")
+            override fun remove(document: String) = error("No downloads")
+        }
+        val root = (context.applicationContext as IsolatedTestApplication).runDirectory.resolve("download-test")
+        val songs = SongLibraryRepository(root, documents = store)
+        setContent {
+            CompositionLocalProvider(LocalActivityResultRegistryOwner provides owner) {
+                DownloadPreferences(songs)
+            }
+        }
+        val current = context.getString(R.string.download_use_default)
+        compose.waitUntil(5000) { compose.onAllNodes(androidx.compose.ui.test.hasText(current)).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText(root.absolutePath).assertIsDisplayed()
+        compose.onNodeWithTag("studio/settings/downloads").performClick()
+        awaitTag("downloads/target")
+        assertEquals(null, kotlinx.coroutines.runBlocking { songs.downloadDirectory() })
+        compose.onNodeWithText(context.getString(R.string.download_apply)).performClick()
+        val restore = context.getString(R.string.download_restore)
+        compose.waitUntil(5000) { compose.onAllNodes(androidx.compose.ui.test.hasText(restore)).fetchSemanticsNodes().isNotEmpty() }
+        assertEquals(tree.toString(), kotlinx.coroutines.runBlocking { songs.downloadDirectory() })
+        compose.onNodeWithText(restore).performClick()
+        awaitTag("downloads/target")
+        compose.onNodeWithText(context.getString(R.string.download_apply)).performClick()
+        compose.waitUntil(5000) { compose.onAllNodes(androidx.compose.ui.test.hasText(current)).fetchSemanticsNodes().isNotEmpty() }
+        assertEquals(null, kotlinx.coroutines.runBlocking { songs.downloadDirectory() })
+    }
+
+    @Test fun staticSourceWaitsForScrollAndDoesNotOfferHydraCharts() {
+        val calls = mutableListOf<String?>()
+        val loader: suspend (CatalogRequest, Boolean) -> OnlineCatalog = { request, _ ->
+            calls += request.cursor
+            val first = request.cursor == null
+            val ids = if (first) 1..50 else 51..100
+            catalog.copy(entries = ids.map { score.copy(id = "mg.s$it", title = "曲谱 $it") },
+                nextCursor = if (first) "second" else "third")
+        }
+        setContent {
+            OnlineLibraryContent(
+                source = OnlineSource.GAME, downloaded = emptyMap(), canPrepare = true, onSource = {},
+                loadCatalog = { error("Do not load the whole source") }, loadPage = loader,
+                loadDetail = { _, _, _ -> error("No prefetch") }, clearCache = {},
+                prepare = { _, _, _, _, _, _, _ -> }, onBack = {}, onPlay = {},
+            )
+        }
+        awaitTag("online/song/mg.s1")
+        compose.onNodeWithTag("online/feed/DAY").assertDoesNotExist()
+        val list = compose.onNodeWithTag("online/catalog-list")
+        list.performScrollToIndex(45)
+        compose.runOnIdle { assertEquals(listOf<String?>(null), calls) }
+        list.performTouchInput { swipeUp(durationMillis = 400) }
+        // An immediate response allows the fling to carry on past row 51.
+        compose.runOnIdle { assertEquals(listOf(null, "second"), calls) }
+        list.performScrollToNode(hasTestTag("online/song/mg.s51"))
+        compose.onNodeWithTag("online/song/mg.s51").assertIsDisplayed()
+        compose.runOnIdle { assertEquals(2, calls.size) }
+    }
+
+    @Test fun drHydraScrollFetchesOneMorePageAndChartSearchKeepsRank() {
+        val calls = mutableListOf<CatalogRequest>()
+        val pageReady = CompletableDeferred<Unit>()
+        val songs = (1..100).map { score.copy(id = "song_$it", title = "曲谱 $it") }
+        fun batch(start: Int) = catalog.copy(entries = songs.drop(start).take(50),
+            nextCursor = if (start == 0) "second" else "third")
+        val loader: suspend (CatalogRequest, Boolean) -> OnlineCatalog = { request, _ ->
+            calls += request
+            when (request.feed) {
+                HydraFeed.LATEST -> if (request.cursor == null) batch(0) else {
+                    pageReady.await()
+                    batch(50)
+                }
+                HydraFeed.DAY -> catalog.copy(chart = mapOf(score.id to ChartPosition(1, 3.0),
+                    alternate.id to ChartPosition(2, 2.5)))
+                HydraFeed.WEEK -> catalog.copy(entries = listOf(alternate),
+                    chart = mapOf(alternate.id to ChartPosition(1, 22.49)))
+            }
+        }
+        setContent {
+            OnlineLibraryContent(
+                downloaded = emptyMap(), canPrepare = true, onSource = {}, onToggleFavorite = { false },
+                loadCatalog = { error("Must not preload the full catalog") }, loadPage = loader,
+                loadDetail = { _, _, _ -> error("Do not prefetch scores") }, clearCache = {},
+                prepare = { _, _, _, _, _, _, _ -> }, onBack = {}, onPlay = {},
+            )
+        }
+        awaitTag("online/song/song_1")
+        val list = compose.onNodeWithTag("online/catalog-list")
+        list.performScrollToIndex(45)
+        compose.runOnIdle { assertEquals(listOf(CatalogRequest()), calls) }
+        list.performTouchInput { swipeUp(durationMillis = 400) }
+        awaitTag("online/appending")
+        compose.onNodeWithTag("online/song/song_50").assertIsDisplayed()
+        pageReady.complete(Unit)
+        awaitTag("online/song/song_51")
+        compose.onNodeWithTag("online/song/song_50").assertIsDisplayed()
+        compose.runOnIdle { assertEquals(listOf(null, "second"), calls.map { it.cursor }) }
+        list.performScrollToIndex(0)
+        compose.onNodeWithTag("online/feed/DAY").performClick()
+        awaitTag("online/song/score-alt")
+        captureStudioFrame(compose, "hydra-daily")
+        compose.onNodeWithTag("online/search").performTextInput("Rain")
+        compose.waitUntil(5000) { compose.onAllNodes(hasTestTag("online/song/score-test")).fetchSemanticsNodes().isEmpty() }
+        compose.onNodeWithText("#2").assertIsDisplayed()
+        compose.onNodeWithTag("online/feed/WEEK").performClick()
+        compose.waitUntil(5000) { compose.onAllNodes(androidx.compose.ui.test.hasText("#1")).fetchSemanticsNodes().isNotEmpty() }
+        compose.runOnIdle { assertEquals(listOf(HydraFeed.LATEST, HydraFeed.LATEST, HydraFeed.DAY, HydraFeed.WEEK),
+            calls.map { it.feed }) }
     }
 
     @Test fun cachedCatalogAndDownloadedDetailsPlayWithoutDetailRequest() {

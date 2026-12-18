@@ -3,9 +3,6 @@ package com.huanhren.deltaharmonica.online
 import com.huanhren.deltaharmonica.midi.ScoreConversionCache.sha256
 import java.net.URI
 import java.net.URLEncoder
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.serialization.Serializable
@@ -69,14 +66,8 @@ internal class CommunityLibrary(
         if (!force && saved != null && record.isFresh(now())) return Result(saved)
         try {
             val fresh = when (source) {
-                OnlineSource.SKY -> skyCatalog(force)
                 OnlineSource.PRECISION -> precisionCatalog(force)
-                OnlineSource.TDHP -> withFallback { mirror ->
-                    val url = if (mirror) TdhpLibrary.MIRROR else TdhpLibrary.TREE
-                    val response = transport.get(url, 2_000_000, force, null)
-                    validated { Loaded(TdhpLibrary.catalog(response.text, mirror), response.ttlMs) }
-                }
-                else -> midiCatalog(source, force)
+                else -> error("Static catalogs use range requests")
             }
             currentCoroutineContext().ensureActive()
             cache.write(name, fresh.ttl?.let {
@@ -168,38 +159,6 @@ internal class CommunityLibrary(
         fetch(true)
     }
 
-    private suspend fun skyCatalog(force: Boolean): Loaded<Snapshot> {
-        var failure: OnlineLibraryException? = null
-        for (url in SKY_URLS) {
-            try {
-                val response = transport.get(url, 2_000_000, force, null)
-                return validated {
-                    val json = Json.parseToJsonElement(response.text).jsonObject
-                    require(json.number("version") == 2)
-                    val tokens = HashMap<String, String>()
-                    val songs = json.getValue("songs").jsonArray
-                    require(songs.size in 1..5000)
-                    val entries = songs.map { song ->
-                        val row = song.jsonObject
-                        val title = row.string("name").trim()
-                        require(title.length in 1..160)
-                        val id = OnlineSource.SKY.prefix + sha256(title.toByteArray()).take(24)
-                        val text = row.string("tokens")
-                        require(tokens.put(id, text) == null)
-                        val notes = CommunityScore.skyNotes(text)
-                        OnlineEntry(id, title, "", "yhf1111232", listOf("Sky"), 0, 0.0,
-                            notes.maxOf { it.startMs + it.durationMs }, notes.size, 0)
-                    }
-                    Loaded(Snapshot(entries, tokens), response.ttlMs)
-                }
-            } catch (error: OnlineLibraryException) {
-                currentCoroutineContext().ensureActive()
-                failure = error
-            }
-        }
-        throw checkNotNull(failure)
-    }
-
     private suspend fun precisionCatalog(force: Boolean): Loaded<Snapshot> = validated {
         val response = transport.get(PRECISION_CATALOG, 2_000_000, force, null)
         val entries = mutableListOf<OnlineEntry>()
@@ -274,31 +233,7 @@ internal class CommunityLibrary(
         }
     }
 
-    private suspend fun midiCatalog(source: OnlineSource, force: Boolean): Loaded<Snapshot> = validated {
-        val category = requireNotNull(source.category)
-        val summary = transport.get("$LIB/data/summary.json", 128_000, force, null)
-        val group = Json.parseToJsonElement(summary.text).jsonObject.getValue("categories").jsonArray
-            .map { it.jsonObject }.singleOrNull { it.string("id") == category }
-        requireNotNull(group)
-        val count = group.number("count")
-        val chunks = group.number("chunks")
-        require(count in 1..25_000 && chunks in 1..50)
-        val pages = coroutineScope {
-            (0 until chunks).map { page ->
-                async {
-                    val response = transport.get("$LIB/data/cat-$category-$page.json", 1_000_000, force, null)
-                    val rows = Json.parseToJsonElement(response.text).jsonArray
-                    require(rows.size in 1..1000)
-                    Loaded(rows.map { midiEntry(source, it.jsonObject) }, response.ttlMs)
-                }
-            }.awaitAll()
-        }
-        val entries = pages.flatMap { it.value }
-        require(entries.size == count && entries.distinctBy { it.id }.size == count)
-        Loaded(Snapshot(entries), ttl(listOf(summary.ttlMs) + pages.map { it.ttl }))
-    }
-
-    private fun midiEntry(source: OnlineSource, row: JsonObject): OnlineEntry {
+    internal fun midiEntry(source: OnlineSource, row: JsonObject): OnlineEntry {
         val remoteId = row.string("id")
         val id = source.prefix + remoteId
         require(OnlineSource.fromId(id) == source && row.string("f") == "main/${source.category}/$remoteId.mid")
@@ -373,9 +308,5 @@ internal class CommunityLibrary(
         val PRECISION_TOKEN = Regex("\\bvar\\s+PUB\\s*=\\s*\"([A-Za-z0-9_-]{16,128})\"")
         val HTML_TAGS = Regex("<[^>]*>")
         val HTML_ENTITY = Regex("&(amp|lt|gt|quot|#39);")
-        val SKY_URLS = listOf(
-            "https://cdn.jsdelivr.net/gh/yhf1111232/sky-piano-songs@main/songlib.json",
-            "https://raw.githubusercontent.com/yhf1111232/sky-piano-songs/main/songlib.json",
-        )
     }
 }

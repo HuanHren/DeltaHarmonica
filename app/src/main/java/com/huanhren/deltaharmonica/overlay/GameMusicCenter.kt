@@ -13,6 +13,7 @@ import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.BaseAdapter
+import android.widget.AbsListView
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ListView
@@ -27,6 +28,8 @@ import com.huanhren.deltaharmonica.data.SongLibraryItem
 import com.huanhren.deltaharmonica.midi.SongCompatibility
 import com.huanhren.deltaharmonica.midi.SongCompatibilityReport
 import com.huanhren.deltaharmonica.model.InstrumentLayout
+import com.huanhren.deltaharmonica.online.HydraFeed
+import com.huanhren.deltaharmonica.online.CatalogPager
 import com.huanhren.deltaharmonica.online.OnlineCatalog
 import com.huanhren.deltaharmonica.online.OnlineEntry
 import com.huanhren.deltaharmonica.online.OnlineScore
@@ -65,10 +68,14 @@ internal class GameMusicCenter(
     }
 
     private data class Row(val title: String, val subtitle: String = "", val entry: OnlineEntry? = null,
-        val item: SongLibraryItem? = null, val query: String? = null, val source: OnlineSource? = null)
+        val item: SongLibraryItem? = null, val query: String? = null, val source: OnlineSource? = null,
+        val feed: HydraFeed? = null, val more: Boolean = false)
 
     private val context = style.context
     private val scope = CoroutineScope(parentScope.coroutineContext + SupervisorJob(parentScope.coroutineContext[Job]))
+    private val pager = CatalogPager(scope) { request, force -> model.onlineLibrary.page(source, request, force) }
+    private var feed = HydraFeed.LATEST
+    private var choosingFeed = false
     private val tabs = row()
     private val tools = row()
     private val status = style.text("").apply { setPadding(style.dp(4), style.dp(3), style.dp(4), style.dp(3)) }
@@ -120,6 +127,18 @@ internal class GameMusicCenter(
         dividerHeight = style.dp(1)
         setOnItemClickListener { _, _, index, _ ->
             val item = this@GameMusicCenter.adapter.getItem(index)
+            if (item.more) pager.more(retry = true)
+            item.feed?.let { selected ->
+                choosingFeed = false
+                if (selected != feed) {
+                    feed = selected
+                    query = ""
+                    search.setText("")
+                    reload(false)
+                }
+                setSelection(0)
+                render()
+            }
             item.source?.let { selected ->
                 choosingSource = false
                 if (selected == source) render() else prefs.selectSource(selected)
@@ -169,6 +188,33 @@ internal class GameMusicCenter(
     private var cached = emptyMap<String, SongLibraryItem>()
 
     init {
+        list.setOnScrollListener(object : AbsListView.OnScrollListener {
+            private var armed = false
+            override fun onScrollStateChanged(view: AbsListView, state: Int) {
+                if (state == AbsListView.OnScrollListener.SCROLL_STATE_TOUCH_SCROLL) armed = true
+                if (state == AbsListView.OnScrollListener.SCROLL_STATE_IDLE) armed = false
+            }
+            override fun onScroll(view: AbsListView, first: Int, visible: Int, total: Int) {
+                if (armed && first > 0 && first + visible >= total && shown && tab == Tab.ONLINE &&
+                    source != OnlineSource.PRECISION && !history && !choosingSource && !choosingFeed &&
+                    currentEntry == null && feed == HydraFeed.LATEST && catalog?.nextCursor != null
+                ) {
+                    armed = false
+                    pager.more()
+                }
+            }
+        })
+        scope.launch {
+            pager.state.collect { page ->
+                if (source == OnlineSource.PRECISION) return@collect
+                searchJob?.cancel()
+                catalog = page.catalog
+                catalogFailure = page.error?.localizedMessage
+                results = if (source == OnlineSource.ORIGINAL && feed == HydraFeed.LATEST) catalog?.entries.orEmpty()
+                    else catalog?.search(query).orEmpty()
+                render()
+            }
+        }
         search.doAfterTextChanged { text ->
             val value = text.toString()
             if (value != query) {
@@ -204,6 +250,9 @@ internal class GameMusicCenter(
             prefs.source.collect { selected ->
                 if (selected != source) {
                     source = selected
+                    pager.clear()
+                    feed = HydraFeed.LATEST
+                    choosingFeed = false
                     catalogJob?.cancel()
                     catalogJob = null
                     searchJob?.cancel()
@@ -290,6 +339,13 @@ internal class GameMusicCenter(
 
     private fun filter() {
         searchJob?.cancel()
+        if (source == OnlineSource.ORIGINAL) {
+            if (feed == HydraFeed.LATEST) pager.select(feed, query, debounce = editing)
+            else results = catalog?.search(query).orEmpty()
+            list.setSelection(0)
+            render()
+            return
+        }
         pageSize = 24
         val current = catalog ?: return render()
         val needle = query
@@ -302,6 +358,11 @@ internal class GameMusicCenter(
     }
 
     private fun reload(force: Boolean) {
+        if (source != OnlineSource.PRECISION) {
+            pager.select(feed, if (source == OnlineSource.ORIGINAL) query else "", force)
+            list.setSelection(0)
+            return
+        }
         if (catalogJob?.isActive == true) return
         catalogFailure = null
         val requestedSource = source
@@ -464,6 +525,7 @@ internal class GameMusicCenter(
                 releaseKeyboard()
                 tab = next
                 choosingSource = false
+                choosingFeed = false
                 history = false
                 if (tab == Tab.ONLINE && catalog == null) reload(false)
                 list.setSelection(0)
@@ -471,18 +533,37 @@ internal class GameMusicCenter(
             }
         }
         tools.removeAllViews()
+        val hydra = source == OnlineSource.ORIGINAL && tab == Tab.ONLINE
+        val paged = source != OnlineSource.PRECISION && tab == Tab.ONLINE
+        val paging = pager.state.value
+        search.hint = label(when {
+            hydra && feed != HydraFeed.LATEST -> R.string.hydra_search_chart
+            paged && !hydra && catalog?.nextCursor != null -> R.string.online_search_loaded
+            else -> R.string.game_music_search_hint
+        })
         val rows = when (tab) {
             Tab.ONLINE -> {
                 tools.action(label(R.string.online_source_short), selected = choosingSource) {
                     releaseKeyboard()
                     choosingSource = !choosingSource
+                    choosingFeed = false
+                    history = false
+                    list.setSelection(0)
+                    render()
+                }
+                if (hydra) tools.action(label(feed.label), selected = choosingFeed) {
+                    releaseKeyboard()
+                    choosingSource = false
+                    choosingFeed = !choosingFeed
                     history = false
                     list.setSelection(0)
                     render()
                 }
                 tools.action(label(if (catalogFailure != null) R.string.retry else R.string.online_refresh),
-                    enabled = catalogJob?.isActive != true) { reload(true) }
-                if (!choosingSource && (!activeSession || prefs.searches.isNotEmpty())) {
+                    enabled = catalogJob?.isActive != true && !paging.loading) {
+                    if (paged && paging.appending) pager.more(retry = true) else reload(true)
+                }
+                if (!choosingSource && !choosingFeed && (!activeSession || prefs.searches.isNotEmpty())) {
                     tools.action(label(R.string.game_music_history), selected = history) {
                         releaseKeyboard()
                         history = !history
@@ -492,10 +573,20 @@ internal class GameMusicCenter(
                         if (history) { prefs.clearSearches(); render() } else commitQuery("")
                     }
                 }
-                if (!choosingSource && !history && results.size > pageSize) tools.action(label(R.string.online_more)) { pageSize += 24; render() }
+                if (!paged && !choosingSource && !history && results.size > pageSize) tools.action(label(R.string.online_more)) { pageSize += 24; render() }
                 if (choosingSource) OnlineSource.entries.map {
                     Row((if (it == source) "✓  " else "") + label(it.label), source = it)
-                } else if (history) prefs.searches.map { Row(it, query = it) } else results.take(pageSize).map(::onlineRow)
+                } else if (choosingFeed) HydraFeed.entries.map {
+                    Row((if (it == feed) "✓  " else "") + label(it.label), feed = it)
+                } else if (history) prefs.searches.map { Row(it, query = it) }
+                else if (paged) buildList {
+                    results.forEach { add(onlineRow(it)) }
+                    if (catalog?.nextCursor != null) add(Row(label(when {
+                        paging.loading -> R.string.studio_library_wait
+                        paging.error != null -> R.string.hydra_more_failed
+                        else -> R.string.hydra_more
+                    }), more = true))
+                } else results.take(pageSize).map(::onlineRow)
             }
             Tab.LOCAL -> model.songs.items.value.map { Row(it.displayName, localSource(it), item = it) }
             Tab.RECENT -> {
@@ -519,6 +610,9 @@ internal class GameMusicCenter(
         adapter.submit(rows)
         status.text = when {
             tab == Tab.ONLINE && choosingSource -> label(R.string.online_source)
+            hydra && choosingFeed -> ""
+            paged && paging.appending -> label(R.string.hydra_loaded, catalog?.entries?.size ?: 0)
+            paged && paging.loading -> label(R.string.studio_library_wait)
             tab == Tab.ONLINE && catalogFailure != null -> label(R.string.online_switch_hint)
             tab == Tab.ONLINE && catalogJob?.isActive == true -> label(R.string.studio_library_wait)
             rows.isEmpty() -> label(R.string.game_music_no_matches)
@@ -533,6 +627,11 @@ internal class GameMusicCenter(
     private fun onlineRow(entry: OnlineEntry): Row {
         val byline = entry.composer.ifBlank { entry.uploader }
         val title = if (entry.id in cached) label(R.string.game_music_cached_track, entry.title) else entry.title
+        if (tab == Tab.ONLINE) catalog?.chart?.get(entry.id)?.let { position ->
+            val heat = NumberFormat.getNumberInstance().apply { maximumFractionDigits = 2 }.format(position.points)
+            return Row("#${position.rank}  $title", listOf(label(R.string.hydra_points, heat), byline)
+                .filter { it.isNotBlank() }.joinToString(" · "), entry = entry)
+        }
         return Row(title, byline, entry = entry)
     }
 
