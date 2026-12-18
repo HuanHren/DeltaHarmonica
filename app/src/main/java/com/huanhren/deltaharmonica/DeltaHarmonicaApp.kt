@@ -39,7 +39,9 @@ import kotlinx.coroutines.launch
 open class DeltaHarmonicaApp : Application() {
     protected open fun createLayouts() = LayoutRepository(layoutDataStore)
     protected open fun createSongs() = SongLibraryRepository(filesDir.resolve("song_library"))
-    protected open fun createOnlineLibrary() = OnlineLibraryRepository(cacheDir.resolve("online_library"))
+    protected open fun createOnlineLibrary() = OnlineLibraryRepository(
+        cacheDir.resolve("online_library"), noBackupFilesDir.resolve("dr-hydra-installation.bin"),
+    )
     protected open fun createRootRunner(): RootCommandRunner = SuCommandRunner()
 
     open val rootUiAllowed = true

@@ -22,12 +22,14 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
 internal data class OnlineLibraryConfig(
-    val baseUrl: String = PUBLIC_STORAGE_BASE,
+    val baseUrl: String = "https://api.03250799.xyz/v1",
     val connectTimeoutMs: Int = 8_000,
     val readTimeoutMs: Int = 12_000,
     val retryDelayMs: Long = 400,
     val catalogTtlMs: Long = 60_000,
     val detailTtlMs: Long = 300_000,
+    val legacyJsonp: Boolean = false,
+    val installationFile: java.io.File? = null,
 ) {
     init {
         val uri = URI(baseUrl)
@@ -38,7 +40,6 @@ internal data class OnlineLibraryConfig(
     }
 
     companion object {
-        const val PUBLIC_STORAGE_BASE = "https://656e-endfield-d3gdy9wg4afba9d16-1474357318.tcb.qcloud.la/harmonica"
         const val INDEX_KEY = "index"
         const val MAX_INDEX_BYTES = 8 * 1024
         const val MAX_SHARD_BYTES = 2 * 1024 * 1024
@@ -81,8 +82,11 @@ internal class OnlineLibraryClient(
         onProgress: ((Long, Long?) -> Unit)? = null,
         attempts: Int = MAX_ATTEMPTS,
         headers: Map<String, String> = emptyMap(),
+        jsonBody: String? = null,
     ): Response {
         require(attempts in 1..MAX_ATTEMPTS)
+        // Never replay a registration POST after a lost response.
+        require(jsonBody == null || attempts == 1)
         val uri = URI(address)
         require(uri.scheme == "https" || (uri.scheme == "http" && uri.host == "127.0.0.1"))
         repeat(attempts) { attempt ->
@@ -90,7 +94,7 @@ internal class OnlineLibraryClient(
                 return requests.withPermit {
                     withTimeoutOrNull(
                         (config.connectTimeoutMs.toLong() + config.readTimeoutMs) * 2,
-                    ) { request(uri, key, maxBytes, appTtlMs, force, onProgress, headers) }
+                    ) { request(uri, key, maxBytes, appTtlMs, force, onProgress, headers, jsonBody) }
                         ?: throw OnlineLibraryException(OnlineLibraryException.Kind.TIMEOUT, "曲库连接超时，请重试")
                 }
             } catch (error: HttpFailure) {
@@ -129,6 +133,7 @@ internal class OnlineLibraryClient(
         force: Boolean,
         onProgress: ((Long, Long?) -> Unit)?,
         headers: Map<String, String>,
+        jsonBody: String?,
     ): Response = withContext(Dispatchers.IO) {
         suspendCancellableCoroutine { continuation ->
             val connection = uri.toURL().openConnection() as HttpURLConnection
@@ -149,6 +154,14 @@ internal class OnlineLibraryClient(
                 connection.setRequestProperty("Accept", "application/json, application/javascript, audio/midi, */*")
                 headers.forEach(connection::setRequestProperty)
                 if (force) connection.setRequestProperty("Cache-Control", "no-cache")
+                if (jsonBody != null) {
+                    val body = jsonBody.toByteArray()
+                    connection.requestMethod = "POST"
+                    connection.doOutput = true
+                    connection.setFixedLengthStreamingMode(body.size)
+                    connection.setRequestProperty("Content-Type", "application/json")
+                    connection.outputStream.use { it.write(body) }
+                }
 
                 val status = connection.responseCode
                 if (status != HttpURLConnection.HTTP_OK) throw statusFailure(key, status, connection)
@@ -188,6 +201,7 @@ internal class OnlineLibraryClient(
     private fun statusFailure(key: String, status: Int, connection: HttpURLConnection): HttpFailure {
         val retryAfter = retryAfter(connection.getHeaderField("Retry-After"))
         return when (status) {
+            401 -> HttpFailure(OnlineLibraryException.Kind.UNAUTHORIZED, "曲库身份验证失败，请稍后刷新", null)
             404, 410 -> HttpFailure(
                 OnlineLibraryException.Kind.NOT_FOUND,
                 if (key.startsWith("score/")) "曲谱不存在或已下架" else "曲库目录暂时不可用",

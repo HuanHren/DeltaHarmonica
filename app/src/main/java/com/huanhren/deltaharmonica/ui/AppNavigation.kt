@@ -420,12 +420,7 @@ fun AppNavigation(model: AppViewModel, activity: Activity) {
                                         OnlineLibraryScreen(model, state.saved,
                                             onBack = { if (nav.currentDestination?.route == "online-library") nav.popBackStack() },
                                             onPlay = { if (nav.currentBackStackEntry?.id == onlineEntry.id) openPlayer("online", true) },
-                                            isCurrentEntry = entry?.id == onlineEntry.id,
-                                            onOpenPrecisionMidi = {
-                                                if (nav.currentBackStackEntry?.id == onlineEntry.id) {
-                                                    nav.navigate(PRECISION_MIDI_ROUTE) { launchSingleTop = true }
-                                                }
-                                            })
+                                            isCurrentEntry = entry?.id == onlineEntry.id)
                                     }
                                 }
                             }

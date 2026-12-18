@@ -11,6 +11,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.huanhren.deltaharmonica.online.OnlineCatalog
@@ -86,7 +87,7 @@ class OnlineLibraryUiDeviceTest {
         }
     }
 
-    @Test fun precisionMidiOpensSeparateCatalogAndReusesImportWithoutChangingNativeSource() {
+    @Test fun sourcePickerKeepsNativePrecisionCatalogWithoutWebsiteShortcut() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val source = MusicCenterPreferences(context).source.value
         awaitTag("nav/library")
@@ -94,18 +95,20 @@ class OnlineLibraryUiDeviceTest {
         awaitTag("library/online")
         compose.onNodeWithTag("library/online").performClick()
         awaitTag("online/source")
-        compose.onNodeWithTag("online/source").performClick()
-        val option = context.getString(R.string.precision_midi_source)
+        val selector = compose.onNodeWithTag("online/source")
+        selector.performTouchInput { down(center) }
+        try {
+            compose.mainClock.advanceTimeBy(200)
+            captureStudioFrame(compose, "online-source-pressed")
+        } finally {
+            selector.performTouchInput { up() }
+        }
+        val option = context.getString(OnlineSource.PRECISION.label)
         compose.waitUntil(timeoutMillis = 5_000) {
             compose.onAllNodes(androidx.compose.ui.test.hasText(option)).fetchSemanticsNodes().isNotEmpty()
         }
-        compose.onNodeWithText(option).performClick()
-        awaitTag("precision-midi/library")
-        awaitTag("precision-midi/open")
-        compose.onNodeWithTag("precision-midi/open").assertIsDisplayed()
-        compose.onNodeWithTag("precision-midi/library").performScrollToNode(hasTestTag("precision-midi/import"))
-        compose.onNodeWithTag("precision-midi/import").performClick()
-        awaitTag("import/pick")
+        compose.onNodeWithText("Precision MIDI · 官网").assertDoesNotExist()
+        compose.onNodeWithText("Precision MIDI · Website").assertDoesNotExist()
         assertEquals(source, MusicCenterPreferences(context).source.value)
     }
 
@@ -176,6 +179,9 @@ class OnlineLibraryUiDeviceTest {
                 downloaded = downloads.value,
                 canPrepare = true,
                 loadCatalog = { tagged },
+                onSource = {},
+                favorites = mapOf(score.id to score),
+                onToggleFavorite = { false },
                 loadDetail = { _, _, _ ->
                     loadCalls++
                     OnlineScore(score, "fixture", false)
@@ -201,6 +207,30 @@ class OnlineLibraryUiDeviceTest {
         }
 
         awaitTag("online/song/score-test")
+        awaitTag("online/tag/all")
+        val allLabel = InstrumentationRegistry.getInstrumentation().targetContext.getString(R.string.online_all_tags)
+        captureStudioFrame(compose, "online-catalog-loaded")
+        // The first row matches both states. It must stay visible even on the first
+        // frame after tapping a chip, before a background search can finish.
+        compose.mainClock.autoAdvance = false
+        try {
+            repeat(6) { step ->
+                if (step % 2 == 0) compose.onNodeWithTag("online/tag/all").performClick()
+                else compose.onNodeWithText(allLabel).performClick()
+                compose.mainClock.advanceTimeByFrame()
+                compose.onNodeWithTag("online/loading").assertDoesNotExist()
+                compose.onNodeWithTag("online/song/score-test").assertIsDisplayed()
+            }
+            repeat(4) { step ->
+                val tab = if (step % 2 == 0) "online/favorites-tab" else "online/catalog-tab"
+                compose.onNodeWithTag(tab).performClick()
+                compose.mainClock.advanceTimeByFrame()
+                compose.onNodeWithTag("online/loading").assertDoesNotExist()
+                compose.onNodeWithTag("online/song/score-test").assertIsDisplayed()
+            }
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
         awaitTag("online/tag/all")
         compose.onNodeWithTag("online/tag/all").assertIsDisplayed().performClick()
         compose.waitUntil(5_000) {

@@ -41,6 +41,7 @@ class OnlineLibraryRepositoryTest {
         cache = temporary.newFolder()
         config = OnlineLibraryConfig(
             baseUrl = "http://127.0.0.1:${server.address.port}/harmonica",
+            legacyJsonp = true,
             connectTimeoutMs = 500,
             readTimeoutMs = 500,
             retryDelayMs = 5,
@@ -55,6 +56,46 @@ class OnlineLibraryRepositoryTest {
 
     private fun repository(settings: OnlineLibraryConfig = config) =
         OnlineLibraryRepository(cache, settings) { now }
+
+    @Test
+    fun originalUsesAuthenticatedPagesAndBinaryScoreWhenLegacyIndexReturns418() = runBlocking {
+        server.createContext("/v1/index.js") { it.reply("", 418) }
+        val exchanges = AtomicInteger()
+        val installs = AtomicInteger()
+        server.createContext("/v1/installations") {
+            if (it.requestMethod == "POST" && it.requestBody.reader().readText() == "{}") {
+                installs.incrementAndGet()
+                it.reply("""{"installationToken":"sample-install"}""", noStore = true)
+            } else it.reply("", 400)
+        }
+        server.createContext("/v1/sessions/exchange") {
+            if (it.requestMethod == "POST" && it.requestBody.reader().readText() == """{"installationToken":"sample-install"}""") {
+                it.reply("""{"accessToken":"session-${exchanges.incrementAndGet()}"}""", noStore = true)
+            } else it.reply("", 400)
+        }
+        val one = """{"id":"song_0","title":"Moon","composer":"A","uploader":"B","avatar":"","tags":["游戏"],"difficulty":1,"bpm":115,"durationMs":1120.5,"noteCount":12,"updatedAt":10}"""
+        val two = one.replace("song_0", "song_a").replace("Moon", "三角洲").replace(":10}", ":20}")
+        server.createContext("/v1/scores") {
+            when {
+                it.requestHeaders.getFirst("Authorization") != "Bearer session-2" -> it.reply("", 401)
+                it.requestURI.path == "/v1/scores/song_a/content" -> it.reply("abc", noStore = true)
+                it.requestURI.path == "/v1/scores/song_a" -> it.reply("""{"score":$two}""", noStore = true)
+                it.requestURI.rawQuery.contains("cursor=a%2Bb%2F%3D") ->
+                    it.reply("""{"scores":[$two],"nextCursor":null}""", noStore = true)
+                else -> it.reply("""{"scores":[$one],"nextCursor":"a+b/="}""", noStore = true)
+            }
+        }
+        val repo = repository(OnlineLibraryConfig(baseUrl = "http://127.0.0.1:${server.address.port}/v1"))
+        val catalog = repo.catalog(OnlineSource.ORIGINAL)
+        assertEquals(listOf("song_a", "song_0"), catalog.entries.map { it.id })
+        assertEquals(1121L, catalog.entries.first().durationMs)
+        val score = repo.detail(catalog.entries.first())
+        assertEquals("三角洲", score.entry.title)
+        assertEquals("YWJj", score.payload)
+        assertEquals(1, installs.get())
+        assertEquals(2, exchanges.get())
+        assertTrue(cache.listFiles().orEmpty().isEmpty())
+    }
 
     @Test
     fun catalogMergesPopulatedShardsAndSupportsLocalFilteringSortingAndPages() = runBlocking {

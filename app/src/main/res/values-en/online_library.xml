@@ -75,4 +75,5 @@
     <string name="online_midi_adaptation">Tracks are combined. Out-of-range notes are shifted by octaves into the playable range.</string>
     <string name="online_sky_adaptation">Notes without timing use a duration of 500 ms.</string>
     <string name="online_error_refused">The library declined the request (HTTP 418).</string>
+    <string name="online_error_unauthorized">Library authentication failed. Refresh to try again.</string>
 </resources>

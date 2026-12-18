@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="precision_midi_source">Precision MIDI · Website</string>
     <string name="precision_midi_title">Precision MIDI</string>
     <string name="precision_midi_browse_title">Delta Force catalog</string>
     <string name="precision_midi_browse_detail">Find scores, view notation, or listen on the official site. Downloads require signing in and following the site’s rules.</string>

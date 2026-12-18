@@ -11,7 +11,7 @@ import kotlinx.serialization.json.long
 
 internal object OnlineLibraryProtocol {
     const val MAX_PAYLOAD_CHARS = 256 * 1024
-    private const val MAX_ENTRIES = 25_000
+    const val MAX_ENTRIES = 25_000
     private val shardId = Regex("[0-9a-f]")
     private val scoreId = Regex("[A-Za-z0-9_-]{6,32}")
     private val payloadPattern = Regex("[A-Za-z0-9_-]+")
@@ -53,6 +53,12 @@ internal object OnlineLibraryProtocol {
         require(payload.length % 4 != 1 && payloadPattern.matches(payload))
         OnlineScore(entry, payload, stale = false)
     }
+
+    fun apiEntry(json: JsonObject): OnlineEntry = entry(
+        json.required("id"), json.required("title"), json.required("composer"), json.required("uploader"),
+        json.required("avatar"), json.required("tags"), json.required("difficulty"), json.required("bpm"),
+        json.required("durationMs"), json.required("noteCount"), json.required("updatedAt"),
+    )
 
     private fun entry(
         id: JsonElement, title: JsonElement, composer: JsonElement, uploader: JsonElement,

@@ -6,7 +6,7 @@ Android 游戏口琴演奏助手。可搜索和下载公开曲谱，也可导入
 
 [正式版下载](https://github.com/HuanHren/DeltaHarmonica/releases/latest) · [更新日志](CHANGELOG.md) · [2.6.1 音频引擎与发布验收](docs/MELODICA_AUDIO.md)
 
-> **[下载 2.6.3 正式 APK](https://github.com/HuanHren/DeltaHarmonica/releases/download/v2.6.3/DeltaHarmonica-v2.6.3-release.apk)** · [SHA-256 校验文件](https://github.com/HuanHren/DeltaHarmonica/releases/download/v2.6.3/SHA256SUMS.txt)。GitHub v2.5.1 至 v2.6.2 的同签名版本可直接覆盖升级，无需卸载。 如果你仍在使用 GitHub v2.5.0，因签名已更换，请先导出曲谱并确认备份可用，记录校准和偏好设置，再卸载旧版、安装新版。卸载会清除应用本地数据。
+> **[下载 2.6.5 正式 APK](https://github.com/HuanHren/DeltaHarmonica/releases/download/v2.6.5/DeltaHarmonica-v2.6.5-release.apk)** · [SHA-256 校验文件](https://github.com/HuanHren/DeltaHarmonica/releases/download/v2.6.5/SHA256SUMS.txt)。GitHub v2.5.1 至 v2.6.4 的同签名版本可直接覆盖升级，无需卸载。如果你仍在使用 GitHub v2.5.0，因签名已更换，请先导出曲谱并确认备份可用，记录校准和偏好设置，再卸载旧版、安装新版。卸载会清除应用本地数据。
 
 ## 本地试听
 
@@ -24,13 +24,13 @@ Android 游戏口琴演奏助手。可搜索和下载公开曲谱，也可导入
 
 ## 在线曲库
 
-打开「曲库 → 在线曲库 → 切换曲库」，可以选择[三角洲口琴 · TDHP](https://github.com/KanzakiD/To-DeltaHarmonicaPlayer)、[光遇琴谱](https://github.com/yhf1111232/sky-piano-songs)中文精选、[MIDI CN](https://github.com/midicn/midi-library) 的游戏音乐、英美民谣、古典音乐，或 Dr-hydra 原曲库。游戏内可在「音乐中心 → 在线 → 曲库源」切换。两处会记住同一个选择，首次使用默认打开光遇琴谱。某个目录一直在加载或暂时不可用时，可以直接换库。
+打开「曲库 → 在线曲库 → 切换曲库」，可以选择[三角洲口琴 · TDHP](https://github.com/KanzakiD/To-DeltaHarmonicaPlayer)、[光遇琴谱](https://github.com/yhf1111232/sky-piano-songs)中文精选、[MIDI CN](https://github.com/midicn/midi-library) 的游戏音乐、英美民谣、古典音乐，以及 Precision MIDI · 三角洲行动和 Dr-hydra 原曲库。游戏内可在「音乐中心 → 在线 → 曲库源」切换。两处会记住同一个选择，首次使用默认打开光遇琴谱。某个目录一直在加载或暂时不可用时，可以直接换库。
 
 在当前曲库中可以按曲名、作者、上传者或标签搜索。打开详情后，可以调整单音化策略和附加移调，选择「下载」保存曲谱，或选择「下载并演奏」保存并进入现有播放器。演奏沿用游戏校准、音区与半音同步和开始确认流程。详情页收藏的曲谱会在应用和游戏内音乐中心同步。
 
 在线曲谱统一保存为 DFHS1，下载后即加入本地曲库，可在断网时从本地列表或游戏悬浮窗选曲。清除在线缓存只清理目录和详情缓存。遇到音域或布局不适配的曲谱，播放器仍会显示转换警告，并按原有规则阻止存在未映射音符的演奏。
 
-各目录由第三方维护。Dr-hydra 的公开目录近期返回 HTTP 418，已下载的旧曲仍可使用。接口、格式和验收范围见 [在线曲库技术文档](docs/ONLINE_LIBRARY.md)。
+各目录由第三方维护。Dr-hydra 原曲库现使用桌面版 v0.2.5 的曲库地址。首次访问会为本机创建独立的匿名安装身份，无需导入桌面凭据。已下载的旧曲仍可离线使用。接口、格式和验收范围见 [在线曲库技术文档](docs/ONLINE_LIBRARY.md)。
 
 ## 游戏内音乐中心与正式版更新
 

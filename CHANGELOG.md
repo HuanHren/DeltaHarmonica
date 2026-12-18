@@ -1,5 +1,13 @@
 # 更新日志
 
+## 2.6.5 · 2026-12-18
+
+- 修复 Dr-hydra 原曲库旧地址返回 HTTP 418 的问题。首次访问时，应用会自动创建独立的匿名安装身份。无需导入桌面版凭据，已下载的旧曲可以继续离线使用。
+- 修复快速切换标签、搜索或排序时曲目列表短暂消失的问题。调整「切换曲库」和标签下拉框的圆角、间距与按压反馈。
+- 仅移除「Precision MIDI · 官网」网页入口。保留「Precision MIDI · 三角洲行动」和其他六个曲库。
+
+[下载 2.6.5 正式 APK](https://github.com/HuanHren/DeltaHarmonica/releases/download/v2.6.5/DeltaHarmonica-v2.6.5-release.apk) · [SHA-256 校验文件](https://github.com/HuanHren/DeltaHarmonica/releases/download/v2.6.5/SHA256SUMS.txt)。版本代码为 19，沿用 2.6.4 的正式签名。
+
 ## 2.6.3 · 2026-12-18
 
 本次更新修复了开启「跳过半音」时的漏音问题。即使整段曲谱都需要半音键，也能在原来的节拍上听到每个音。

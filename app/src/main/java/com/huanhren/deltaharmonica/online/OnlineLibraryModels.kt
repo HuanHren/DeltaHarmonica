@@ -81,5 +81,5 @@ class OnlineLibraryException(
     message: String,
     cause: Throwable? = null,
 ) : Exception(message, cause) {
-    enum class Kind { INVALID_ID, NOT_FOUND, REFUSED, RATE_LIMITED, SERVER, NETWORK, TIMEOUT, PROTOCOL }
+    enum class Kind { INVALID_ID, NOT_FOUND, REFUSED, UNAUTHORIZED, RATE_LIMITED, SERVER, NETWORK, TIMEOUT, PROTOCOL }
 }

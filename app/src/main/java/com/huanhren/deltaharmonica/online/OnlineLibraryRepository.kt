@@ -24,10 +24,12 @@ class OnlineLibraryRepository internal constructor(
     internal constructor(cacheDirectory: File, config: OnlineLibraryConfig, now: () -> Long) :
         this(cacheDirectory, config, now, null)
 
-    constructor(cacheDirectory: File) : this(cacheDirectory, OnlineLibraryConfig(), System::currentTimeMillis)
+    constructor(cacheDirectory: File, installationFile: File? = null) :
+        this(cacheDirectory, OnlineLibraryConfig(installationFile = installationFile), System::currentTimeMillis)
 
     private val cache = OnlineLibraryCache(cacheDirectory)
     private val client = OnlineLibraryClient(config, now)
+    private val api = if (config.legacyJsonp) null else DrHydraApi(config, client)
     private val requests = CoroutineScope(Dispatchers.IO + SupervisorJob())
     private val catalogFlights = Flights<Long, OnlineCatalog>(requests)
     private val community = CommunityLibrary(cache, now, communityTransport ?: CommunityTransport { url, limit, force, progress, headers ->
@@ -100,9 +102,11 @@ class OnlineLibraryRepository internal constructor(
                 null
             }
         }
-        if (!force && previous != null && cached.isFresh(now())) return previous.toCatalog()
+        if (api == null && !force && previous != null && cached.isFresh(now())) return previous.toCatalog()
 
         try {
+            // v1 responses are private, no-store. Old JSONP snapshots remain offline fallbacks.
+            if (api != null) return api.catalog(force)
             val response = client.read(
                 OnlineLibraryConfig.INDEX_KEY, OnlineLibraryConfig.MAX_INDEX_BYTES, config.catalogTtlMs, force,
             )
@@ -158,9 +162,10 @@ class OnlineLibraryRepository internal constructor(
                 null
             }
         }
-        if (!force && previous != null && cached.isFresh(now())) return previous
+        if (api == null && !force && previous != null && cached.isFresh(now())) return previous
 
         try {
+            if (api != null) return api.detail(id, force, onProgress)
             val response = client.read(OnlineLibraryConfig.scoreKey(id), maxBytes, config.detailTtlMs, force, onProgress)
             val text = response.text
             val score = OnlineLibraryProtocol.detail(text, id)

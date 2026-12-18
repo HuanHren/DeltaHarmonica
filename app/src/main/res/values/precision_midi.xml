@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="precision_midi_source">Precision MIDI · 官网</string>
     <string name="precision_midi_title">Precision MIDI</string>
     <string name="precision_midi_browse_title">三角洲行动曲库</string>
     <string name="precision_midi_browse_detail">在官网搜索曲谱、在线看谱或试听。下载需在官网登录，并按站方规则操作。</string>

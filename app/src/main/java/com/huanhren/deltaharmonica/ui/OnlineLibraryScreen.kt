@@ -52,6 +52,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -101,6 +102,7 @@ import com.huanhren.deltaharmonica.ui.theme.ProductCard
 import com.huanhren.deltaharmonica.ui.theme.ProductSheet
 import com.huanhren.deltaharmonica.ui.theme.SecondaryAction
 import com.huanhren.deltaharmonica.ui.theme.SectionTitle
+import com.huanhren.deltaharmonica.ui.theme.ShapeTokens
 import com.huanhren.deltaharmonica.ui.theme.Spacing
 import com.huanhren.deltaharmonica.ui.theme.StudioBadge
 import com.huanhren.deltaharmonica.ui.theme.StudioFilterChip
@@ -153,7 +155,6 @@ internal fun OnlineLibraryScreen(
     onBack: () -> Unit,
     onPlay: () -> Unit,
     isCurrentEntry: Boolean,
-    onOpenPrecisionMidi: () -> Unit,
 ) {
     val songs by model.songs.items.collectAsStateWithLifecycle()
     val problems by model.songs.problems.collectAsStateWithLifecycle()
@@ -202,7 +203,6 @@ internal fun OnlineLibraryScreen(
             onBack = onBack,
             onPlay = onPlay,
             isCurrentEntry = isCurrentEntry,
-            onOpenPrecisionMidi = onOpenPrecisionMidi,
         )
     }
 }
@@ -225,7 +225,6 @@ internal fun OnlineLibraryContent(
     isCurrentEntry: Boolean = true,
     source: OnlineSource = OnlineSource.ORIGINAL,
     onSource: ((OnlineSource) -> Unit)? = null,
-    onOpenPrecisionMidi: (() -> Unit)? = null,
 ) {
     val scope = rememberCoroutineScope()
     var catalog by remember { mutableStateOf<OnlineCatalog?>(null) }
@@ -250,13 +249,15 @@ internal fun OnlineLibraryContent(
         source != OnlineSource.ORIGINAL && !favoritesOnly && sort == OnlineSort.DIFFICULTY -> OnlineSort.NEWEST
         else -> sort
     }
-    // Scope state to each request, including quick returns to the same query.
-    // Use a cheap key so Compose needn't rehash thousands of entries per keystroke.
+    // Keep the last completed rows while a new filter runs. Restart the producer,
+    // not the state or list, and never reuse rows across catalogs or favorites.
     val catalogKey = remember(entries) { Any() }
-    val results by key(catalogKey, needle, tag, visibleSort) {
-        produceState<List<OnlineEntry>?>(null) {
-            value = withContext(Dispatchers.Default) {
-                searchOnlineEntries(entries, needle, tag, visibleSort)
+    val filterTag = tag
+    val results by key(catalogKey, favoritesOnly) {
+        val unfiltered = needle.isEmpty() && filterTag == null && visibleSort == OnlineSort.NEWEST
+        produceState<List<OnlineEntry>?>(if (unfiltered) entries else null, needle, filterTag, visibleSort) {
+            value = if (unfiltered) entries else withContext(Dispatchers.Default) {
+                searchOnlineEntries(entries, needle, filterTag, visibleSort)
             }
         }
     }
@@ -322,9 +323,6 @@ internal fun OnlineLibraryContent(
             OnlineCatalogScreen(
                 source = source,
                 onSource = onSource,
-                onOpenPrecisionMidi = onOpenPrecisionMidi?.let { open ->
-                    { keyboard?.hide(); focus.clearFocus(); open() }
-                },
                 catalog = catalog.takeUnless { favoritesOnly }, error = error.takeUnless { favoritesOnly },
                 loading = loading && !favoritesOnly, cacheCleared = cacheCleared && !favoritesOnly,
                 favoritesOnly = favoritesOnly,
@@ -377,7 +375,6 @@ internal fun OnlineLibraryContent(
 private fun OnlineCatalogScreen(
     source: OnlineSource,
     onSource: ((OnlineSource) -> Unit)?,
-    onOpenPrecisionMidi: (() -> Unit)?,
     catalog: OnlineCatalog?,
     error: Exception?,
     loading: Boolean,
@@ -417,26 +414,18 @@ private fun OnlineCatalogScreen(
         val waiting = results == null || (!favoritesOnly && catalog == null)
         LazyColumn(page.testTag("online/catalog-list"), state = if (waiting) loadingList else listState, contentPadding = padding) {
             if (onSource != null && !favoritesOnly) item(key = "source") {
-                val nativeNames = OnlineSource.entries.map { stringResource(it.label) }
-                val names = if (onOpenPrecisionMidi == null) nativeNames else
-                    nativeNames + stringResource(R.string.precision_midi_source)
-                OverlayDropdownPreference(
+                val sources = OnlineSource.entries
+                val names = sources.map { stringResource(it.label) }
+                OnlineSelector(
                     items = names,
                     selectedIndex = source.ordinal,
                     title = stringResource(R.string.online_source),
                     summary = names[source.ordinal] + (catalog?.let {
                         "  ·  " + pluralStringResource(R.plurals.library_track_count, it.entries.size, it.entries.size)
                     } ?: ""),
-                    showValue = false,
-                    insideMargin = PaddingValues(vertical = Spacing.small),
-                    modifier = Modifier.heightIn(min = Spacing.touchTarget).testTag("online/source"),
-                    onSelectedIndexChange = { index ->
-                        val native = OnlineSource.entries.getOrNull(index)
-                        if (native != null) onSource(native)
-                        else if (index == nativeNames.size) onOpenPrecisionMidi?.invoke()
-                    },
+                    modifier = Modifier.testTag("online/source"),
+                    onSelect = { index -> sources.getOrNull(index)?.let(onSource) },
                 )
-                HorizontalDivider(thickness = Dp.Hairline)
             }
             item(key = "search") {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -488,15 +477,13 @@ private fun OnlineCatalogScreen(
                             }, modifier = Modifier.testTag("online/tag/$candidate"))
                         }
                     }
-                    if (tags.size > 10) OverlayDropdownPreference(
+                    if (tags.size > 10) OnlineSelector(
                         items = listOf(allTags) + tags,
                         selectedIndex = tag?.let { tags.indexOf(it) + 1 } ?: 0,
                         title = stringResource(R.string.online_tags),
                         summary = tag ?: allTags,
-                        showValue = false,
-                        insideMargin = PaddingValues(vertical = Spacing.small),
-                        modifier = Modifier.heightIn(min = Spacing.touchTarget).testTag("online/tag-filter"),
-                        onSelectedIndexChange = { onTag(tags.getOrNull(it - 1)) },
+                        modifier = Modifier.testTag("online/tag-filter"),
+                        onSelect = { onTag(tags.getOrNull(it - 1)) },
                     )
                     HorizontalDivider(thickness = Dp.Hairline)
                 }
@@ -566,23 +553,59 @@ private fun OnlineCatalogScreen(
                             onSort(order)
                             menuOpen = false
                         },
-                        modifier = Modifier.heightIn(min = Spacing.touchTarget),
-                        insideMargin = PaddingValues(vertical = Spacing.small),
+                        modifier = Modifier.onlineRow(),
+                        insideMargin = PaddingValues(horizontal = Spacing.item, vertical = Spacing.small),
                     )
                 }
             }
             HorizontalDivider(thickness = Dp.Hairline, modifier = Modifier.padding(vertical = Spacing.small))
             BasicComponent(title = stringResource(R.string.online_refresh), enabled = menuOpen && !loading,
-                modifier = Modifier.heightIn(min = Spacing.touchTarget), role = Role.Button,
-                insideMargin = PaddingValues(vertical = Spacing.small),
+                modifier = Modifier.onlineRow(), role = Role.Button,
+                insideMargin = PaddingValues(horizontal = Spacing.item, vertical = Spacing.small),
                 onClick = { if (menuOpen && !loading) { menuOpen = false; onRefresh() } })
             BasicComponent(title = stringResource(R.string.online_clear_cache), enabled = menuOpen && !loading,
-                modifier = Modifier.heightIn(min = Spacing.touchTarget), role = Role.Button,
-                insideMargin = PaddingValues(vertical = Spacing.small),
+                modifier = Modifier.onlineRow(), role = Role.Button,
+                insideMargin = PaddingValues(horizontal = Spacing.item, vertical = Spacing.small),
                 onClick = { if (menuOpen && !loading) { menuOpen = false; onClear() } })
         }
     }
 }
+
+@Composable
+private fun OnlineSelector(
+    items: List<String>,
+    selectedIndex: Int,
+    title: String,
+    summary: String,
+    modifier: Modifier,
+    onSelect: (Int) -> Unit,
+) {
+    val colors = StudioTheme.colorScheme
+    val shape = RoundedCornerShape(ShapeTokens.controlRadius)
+    // Clip the whole preference, including Miuix's pressed and expanded overlays.
+    Box(
+        Modifier.fillMaxWidth()
+            .padding(bottom = Spacing.item)
+            .clip(shape)
+            .background(lerp(colors.background, colors.primary, 0.06f))
+            .border(1.dp, colors.primary.copy(alpha = 0.12f), shape),
+    ) {
+        OverlayDropdownPreference(
+            items = items,
+            selectedIndex = selectedIndex,
+            title = title,
+            summary = summary,
+            showValue = false,
+            insideMargin = PaddingValues(horizontal = 16.dp, vertical = Spacing.item),
+            modifier = modifier.heightIn(min = Spacing.touchTarget),
+            onSelectedIndexChange = onSelect,
+        )
+    }
+}
+
+@Composable
+private fun Modifier.onlineRow() = heightIn(min = Spacing.touchTarget)
+    .clip(RoundedCornerShape(Spacing.item))
 
 @Composable
 internal fun OnlinePage(
@@ -671,7 +694,7 @@ private fun OnlineCatalogTab(label: String, selected: Boolean, modifier: Modifie
 @Composable
 private fun OnlineCatalogRow(entry: OnlineEntry, downloaded: Boolean, onClick: () -> Unit) {
     BasicComponent(
-        modifier = Modifier.heightIn(min = Spacing.touchTarget).testTag("online/song/${entry.id}"),
+        modifier = Modifier.onlineRow().testTag("online/song/${entry.id}"),
         startAction = { MusicArtwork(entry.id, Modifier.size(46.dp), corner = 12.dp) },
         insideMargin = PaddingValues(vertical = Spacing.item),
         onClick = onClick,
@@ -864,7 +887,7 @@ private fun OnlineDetailScreen(
                             stringResource(onlinePolicyLabel(chosen.policy)),
                             stringResource(R.string.import_transpose, chosen.transpose),
                         ),
-                        modifier = Modifier.heightIn(min = Spacing.touchTarget).testTag("online/conversion-options"),
+                        modifier = Modifier.onlineRow().testTag("online/conversion-options"),
                         insideMargin = PaddingValues(vertical = Spacing.small),
                         enabled = canPrepare && stage == null,
                         onClick = { editing = chosen },
@@ -873,7 +896,7 @@ private fun OnlineDetailScreen(
                         HorizontalDivider(thickness = Dp.Hairline)
                         BasicComponent(
                             title = stringResource(if (favorite) R.string.game_music_unfavorite else R.string.game_music_favorite),
-                            modifier = Modifier.heightIn(min = Spacing.touchTarget).testTag("online/favorite"),
+                            modifier = Modifier.onlineRow().testTag("online/favorite"),
                             insideMargin = PaddingValues(vertical = Spacing.small),
                             role = Role.Button,
                             onClick = { favoriteError = !onToggleFavorite(current) },
@@ -988,8 +1011,8 @@ private fun OnlineConversionSheet(
                         selected = draft.policy == policy,
                         enabled = show,
                         onClick = { if (show) onChange(draft.copy(policy = policy)) },
-                        modifier = Modifier.heightIn(min = Spacing.touchTarget),
-                        insideMargin = PaddingValues(vertical = Spacing.small),
+                        modifier = Modifier.onlineRow(),
+                        insideMargin = PaddingValues(horizontal = Spacing.item, vertical = Spacing.small),
                     )
                 }
             }
@@ -1117,6 +1140,7 @@ private fun onlineErrorMessage(error: Exception): String = when (error) {
         OnlineLibraryException.Kind.INVALID_ID -> R.string.online_error_invalid_id
         OnlineLibraryException.Kind.NOT_FOUND -> R.string.online_error_gone
         OnlineLibraryException.Kind.REFUSED -> R.string.online_error_refused
+        OnlineLibraryException.Kind.UNAUTHORIZED -> R.string.online_error_unauthorized
         OnlineLibraryException.Kind.RATE_LIMITED -> R.string.online_error_rate_limit
         OnlineLibraryException.Kind.SERVER -> R.string.online_error_server
         OnlineLibraryException.Kind.NETWORK -> R.string.online_error_network
