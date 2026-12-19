@@ -4,21 +4,19 @@
 
 应用的「在线曲库 → 切换曲库」和游戏内「音乐中心 → 在线 → 曲库源」共用一项偏好设置。首次使用打开光遇琴谱。切换时清空当前搜索和筛选，取消旧目录请求。收藏按曲目 ID 路由回所属曲库，下载后的本地曲目可离线使用。
 
-| 可选目录 | 数据来源 | 历史目录规模 | 曲目 ID 前缀 |
-| --- | --- | ---: | --- |
-| 光遇琴谱 · 中文精选 | [sky-piano-songs](https://github.com/yhf1111232/sky-piano-songs) | 35 | `sky.` |
-| 三角洲口琴 · TDHP | [To-DeltaHarmonicaPlayer](https://github.com/KanzakiD/To-DeltaHarmonicaPlayer) | 534 | `td.` |
-| MIDI CN · 游戏音乐 | [MIDI CN](https://github.com/midicn/midi-library) 的 `game` | 339 | `mg.` |
-| MIDI CN · 英美民谣 | `folk-british` | 1,033 | `mf.` |
-| MIDI CN · 古典音乐 | `classical-open` | 9,516 | `mc.` |
-| Precision MIDI · 三角洲行动 | 原有目录接口 | 随上游变化 | 沿用原 ID |
-| Dr-hydra · 原曲库 | [v1 曲库服务](https://github.com/Dr-hydra/Delta-Force-Harmonica/releases/tag/desktop-v0.2.5) | 1,808 | 保留原 ID |
+| 可选目录 | 数据来源 | 搜索范围 |
+| --- | --- | --- |
+| 光遇琴谱 · 中文精选 | [sky-piano-songs](https://github.com/yhf1111232/sky-piano-songs) | 已加载曲目 |
+| 三角洲口琴 · TDHP | [To-DeltaHarmonicaPlayer](https://github.com/KanzakiD/To-DeltaHarmonicaPlayer) | 已加载曲目 |
+| MIDI CN · 游戏音乐、英美民谣、古典音乐 | [MIDI CN](https://github.com/midicn/midi-library) | 所选分类中已加载的曲目 |
+| Precision MIDI · 三角洲行动 | 原有目录接口 | 沿用原有搜索方式 |
+| Dr-hydra · 原曲库 | [桌面版 v0.2.5 对应服务](https://github.com/Dr-hydra/Delta-Force-Harmonica/releases/tag/desktop-v0.2.5) | 最新发布支持全库搜索，日榜和周榜只搜索当前榜单 |
 
-Dr-hydra 于 2026 年 12 月 18 日读取，TDHP 于 12 月 15 日读取，其余目录于 12 月 14 日读取。目录会变化，实际可演奏性取决于曲谱内容、布局和所选参数。上游项目与曲目的权利归各自作者所有，仓库只提供读取与转换代码及合成测试数据。
+上游目录数量随时可能发生变化。可演奏性取决于曲谱内容、布局和所选参数。外部项目和曲目的权利归各自权利人所有。
 
 ### 按需加载
 
-应用和悬浮音乐中心都先显示最多 50 首，向下滑到列表末尾或点击加载按钮才继续。一轮滑动最多追加一批。Precision MIDI · 三角洲行动沿用已有的读取和显示方式。
+除 Precision MIDI · 三角洲行动外，应用和悬浮音乐中心都先显示最多 50 首，向下滑到列表末尾或点击加载按钮才继续。一轮滑动最多追加一批。
 
 Dr-hydra 使用服务端分页。TDHP、光遇和 MIDI CN 提供静态 JSON，应用用 HTTP Range 分段读取，复用上一段未解析的字节，凑够 50 首就暂停。单次网络传输按字节计，可能包含下一首的部分数据，也可能需要多段才能凑齐一批。MIDI CN 先查分类摘要，按顺序读取所需分片。静态目录只在已加载的曲目中搜索、排序和筛选，无匹配时仍可手动继续加载。
 
@@ -56,3 +54,9 @@ Android 使用 [桌面版 v0.2.5](https://github.com/Dr-hydra/Delta-Force-Harmon
 - 「日榜」和「周榜」按需读取 `GET /rankings?window=day&limit=50` 和 `GET /rankings?window=week&limit=50`。每个榜单最多 50 首，按服务端顺序展示排名及热度。榜内搜索只筛选本榜，保留原始名次。
 - 下载时读取 `/scores/{id}` 和 `/scores/{id}/content`，将二进制曲谱交给现有 DFHS1 流程。浏览和翻页不预取谱面。
 - 服务端指定 `private, no-store`，应用不会把响应写入在线缓存。用户主动下载的曲目仍保存到本地曲库。旧版目录和详情缓存仅在请求失败时用于离线回退。
+
+## 常见问题
+
+- **静态曲库搜不到曲目**　点击加载按钮继续获取下一批，或清除筛选后向下滚动。新加载的曲目也会参与搜索。
+- **Dr-hydra 返回 HTTP 418**　旧版曾在原 CloudBase 目录收到此响应。请先确认版本为 v2.6.5 或更高。若新接口仍报错，可先切换曲库或播放已下载的曲目，记录应用版本、曲库、时间和错误码后反馈。请勿上传访问令牌或安装凭据。
+- **准备更换下载目录**　参阅[下载目录和迁移](settings-and-calibration.md)。清除在线缓存不会迁移或删除已下载的曲谱。

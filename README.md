@@ -1,52 +1,61 @@
 # DeltaHarmonica
 
-Android 游戏口琴演奏助手。可搜索和下载公开曲谱，也可导入 MIDI、RMID、JSON 演奏脚本、DFHS1 或包含单首 MIDI 的 ZIP。曲目保存在本地，使用已校准的 12 个目标通过 Root 或 Android 无障碍演奏。应用界面使用 Jetpack Compose 和 Miuix，支持在游戏悬浮窗内选曲、试听和演奏。
+[![Android CI](https://github.com/HuanHren/DeltaHarmonica/actions/workflows/android.yml/badge.svg?branch=main)](https://github.com/HuanHren/DeltaHarmonica/actions/workflows/android.yml)
+[![最新版](https://img.shields.io/github/v/release/HuanHren/DeltaHarmonica)](https://github.com/HuanHren/DeltaHarmonica/releases/latest)
+[![MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-## 下载
+《三角洲行动》Android 口琴演奏助手。支持在线搜谱、MIDI 导入、可视化试听、游戏内悬浮窗校准与自动演奏，可备份和迁移个人曲库。
 
-[正式版下载](https://github.com/HuanHren/DeltaHarmonica/releases/latest) · [更新日志](CHANGELOG.md)
+**[下载 v2.7.0 正式版 APK](https://github.com/HuanHren/DeltaHarmonica/releases/download/v2.7.0/DeltaHarmonica-v2.7.0-release.apk)** · [文件校验值](https://github.com/HuanHren/DeltaHarmonica/releases/download/v2.7.0/SHA256SUMS.txt) · [更新日志](CHANGELOG.md)
 
-> **[下载 2.7.0 正式 APK](https://github.com/HuanHren/DeltaHarmonica/releases/download/v2.7.0/DeltaHarmonica-v2.7.0-release.apk)** · [SHA-256 校验文件](https://github.com/HuanHren/DeltaHarmonica/releases/download/v2.7.0/SHA256SUMS.txt)。GitHub v2.5.1 至 v2.6.5 的同签名版本可直接覆盖升级，无需卸载。如果你仍在使用 GitHub v2.5.0，因签名已更换，请先导出曲谱并确认备份可用，记录校准和偏好设置，再卸载旧版、安装新版。卸载会清除应用本地数据。
+## 安装与升级
 
-## 本地试听
+支持 Android 8.0 及以上版本。最新版也可从 [GitHub Releases](https://github.com/HuanHren/DeltaHarmonica/releases/latest) 下载，请选择以 `-release.apk` 结尾的文件。
 
-在曲库打开一首曲目，点演奏页的「可视化试听」展开曲谱。点播放按钮才会出声。试听不需要校准、游戏或输入权限。试听页底部的「跳过半音」和「等价八度」默认开启，升级时会保留已保存的选择。两项设置与演奏页共用。「跳过半音」会保留每个音符。能用普通键奏出原音高时优先保留原音，否则改弹低半音的相邻普通音，例如 C♯4 改弹 C4。原谱的起音、时值和休止保持不变。关闭后恢复原来的半音指法。「等价八度」会将超出音域的音符移到最近的可用同名音。
+- **已安装 GitHub v2.5.1 至 v2.6.5**　直接打开新 APK，确认更新即可。保留原应用和数据。
+- **仍在使用 v2.5.0**　旧版签名不同。先导出曲谱、确认文件可用并记录校准和偏好，再卸载旧版、安装新版。卸载会删除应用私有数据。
+- **提示签名冲突**　先停止安装并核对来源。不要为绕过提示清除数据。
 
-## 使用
+## 第一次使用
 
-1. 在「设置 → 播放与演奏」选择演奏后端。在「输入与权限」检查 Root 授权、无障碍服务、悬浮窗及实际输入状态。
-2. 从首页进入导入页并选择文件。MIDI 可选择旋律轨道、单音化策略和移调。符合格式的 JSON 演奏脚本可直接加入曲库。
-3. 从「设置 → 校准与布局」打开游戏内校准，再进入横屏口琴界面。点开悬浮胶囊，对准 8 个音键、3 个音区控制点和半音控制点后保存。
-4. 从曲库进入「演奏」，或打开游戏悬浮窗后直接选曲。选择 8 音、16 音或整曲，滑动调节速度（0.5× 到 2×，每档 0.05×），点「原速」回到 1×。确认游戏音区、半音和校准后开始演奏。
-5. 演奏时可使用屏幕上的停止按钮。「播放与演奏」中可以管理音量减停止和无障碍音量加暂停。
+1. **选曲**　在「曲库 → 在线曲库」下载曲谱，或在「导入」选择 MIDI、RMID、JSON 演奏脚本、DFHS1 或仅含一首 MIDI 的 ZIP。
+2. **试听**　打开曲目，展开「可视化试听」并点播放。本地试听无需进入游戏、校准或授权输入权限。
+3. **校准**　在「设置 → 播放与演奏」选择 Root 或 Android 无障碍输入，在「输入与权限」核对授权。打开「校准与布局 → 游戏内校准」，切到横屏口琴界面，对齐 8 个音键、3 个音区控制点和半音开关后保存。
+4. **演奏**　在演奏页或游戏悬浮窗选曲。先用 8 音或 16 音核对音区、半音和节奏，再尝试整曲。随时可点「停止」。
 
-[设置与游戏内校准指南](docs/settings-and-calibration.md)
+试听和演奏共用「跳过半音」与「等价八度」。前者优先用普通键奏出原音，无法映射时使用低半音的相邻普通音。后者把超出音域的音符移到最近的可用同名音。可在演奏页关闭这些选项。
 
 ## 在线曲库
 
-打开「曲库 → 在线曲库 → 切换曲库」，可以选择[三角洲口琴 · TDHP](https://github.com/KanzakiD/To-DeltaHarmonicaPlayer)、[光遇琴谱](https://github.com/yhf1111232/sky-piano-songs)中文精选、[MIDI CN](https://github.com/midicn/midi-library) 的游戏音乐、英美民谣、古典音乐，以及 Precision MIDI · 三角洲行动和 Dr-hydra 原曲库。游戏内可在「音乐中心 → 在线 → 曲库源」切换。两处会记住同一个选择，首次使用默认打开光遇琴谱。某个目录一直在加载或暂时不可用时，可以直接换库。
+应用中的「切换曲库」和游戏内「音乐中心 → 在线 → 曲库源」共用同一选择。首次打开默认显示光遇琴谱。已下载的曲谱支持离线播放。
 
-Dr-hydra 支持「最新发布」「日榜」「周榜」。最新发布每页最多 50 首，日榜和周榜各展示前 50 首。TDHP、光遇、MIDI CN 也按每批最多 50 首加载，搜索只覆盖已加载的曲目。向下滑到底部或点加载按钮继续浏览。Precision MIDI · 三角洲行动沿用原有读取方式。
+| 曲库 | 浏览和搜索 |
+| --- | --- |
+| Dr-hydra · 最新发布 | 每页最多 50 首，滑到底部或点加载按钮继续。支持全库搜索 |
+| Dr-hydra · 日榜、周榜 | 各显示前 50 首，搜索在当前榜单内进行 |
+| 三角洲口琴 · TDHP、光遇琴谱 | 分段读取，每批最多 50 首。搜索覆盖已加载曲目 |
+| MIDI CN · 游戏音乐、英美民谣、古典音乐 | 选择分类后按需读取，每批最多 50 首。搜索覆盖已加载曲目 |
+| Precision MIDI · 三角洲行动 | 保留原有目录读取方式 |
 
-打开详情后，可以调整单音化策略和附加移调，选择「下载」保存曲谱，或选择「下载并演奏」保存并进入现有播放器。演奏沿用游戏校准、音区与半音同步和开始确认流程。详情页收藏的曲谱会在应用和游戏内音乐中心同步。
+静态曲库中找不到曲目时，可以先加载下一批。若某个来源暂时不可用，可直接切换曲库。Dr-hydra 首次连接时会为本机创建匿名安装身份，无需桌面版凭据。[曲库来源与请求规则](docs/ONLINE_LIBRARY.md)
 
-在「设置 → 曲库与导入」可以查看默认下载目录、选择新目录、迁移旧下载，也可以导出或恢复完整备份。备份未加密，请妥善保管。
+## 下载目录与备份
 
-在线曲谱统一保存为 DFHS1，下载后即加入本地曲库，可在断网时从本地列表或游戏悬浮窗选曲。清除在线缓存只清理目录和详情缓存。遇到音域或布局不适配的曲谱，播放器仍会显示转换警告，并按原有规则阻止存在未映射音符的演奏。
+打开「设置 → 曲库与导入」。
 
-各目录由第三方维护。Dr-hydra 原曲库现使用桌面版 v0.2.5 的曲库地址。首次访问会为本机创建独立的匿名安装身份，无需导入桌面凭据。已下载的旧曲仍可离线使用。接口、格式和验收范围见 [在线曲库技术文档](docs/ONLINE_LIBRARY.md)。
+| 要做的事 | 操作 |
+| --- | --- |
+| 查看或更改目录 | 打开「下载目录」，查看默认路径或点「选择下载目录」 |
+| 迁移已有下载 | 更换目录时勾选「同时转移已有下载」，也可稍后点「将已有下载移到当前目录」 |
+| 换机或备份 | 在「完整备份与恢复」导出 `.dhbackup`，在目标设备选择「恢复备份」 |
 
-## 游戏内音乐中心与正式版更新
+迁移下载目录只处理在线下载的 `.dfhs` 原谱。要同时保留本地导入、收藏、布局、校准和偏好，请使用完整备份。**备份文件未加密**，请保存到可信位置，恢复前先备份目标设备上的数据。
 
-打开游戏悬浮窗后，进入「音乐中心」即可搜索公开曲谱、查看详情、下载、收藏和打开最近播放。演奏时，在校准布局留出空间的情况下可以直接浏览曲库。授权状态和版本更新分别在「输入与权限」和「版本更新」中查看。
+[设置与校准](docs/settings-and-calibration.md) · [备份内容和恢复规则](docs/LIBRARY_BACKUP.md) · [曲库性能基准](docs/SONG_INDEX_BENCHMARK.md)
 
-本地曲目的操作菜单支持收藏与取消收藏，「筛选与排序」可以仅显示收藏。已下载在线曲目的收藏也会在在线曲库和游戏内音乐中心显示。
+## 开发与测试
 
-## 构建
-
-使用 JDK 21、Android SDK Platform 37.2 和 Build Tools 37.0.0。在 `local.properties` 配置 SDK 路径，或设置 `ANDROID_HOME`。Gradle Wrapper 固定在 9.9.1，项目使用 AGP 9.5.1、Kotlin 2.5.0、Compose 1.13.0 和 Miuix 0.9.5-rc06。隔离测试脚本还会用 Build Tools 35.0.0 核验 APK。
-
-当前 Gradle 配置在初始化时读取 Gradle 用户目录的 `gradle.properties`。签名配置项为 `DH_RELEASE_STORE_FILE`、`DH_RELEASE_STORE_PASSWORD`、`DH_RELEASE_KEY_ALIAS` 和 `DH_RELEASE_KEY_PASSWORD`。配置和值应保存在仓库外。正式应用的覆盖更新需要沿用原签名证书。
+使用 JDK 21、Android SDK Platform 37.2 和 Build Tools 37.0.0。在 `local.properties` 配置 SDK 路径，或设置 `ANDROID_HOME`。Windows 真机隔离测试脚本还使用 Build Tools 35.0.0。
 
 ```powershell
 .\gradlew.bat assembleDebug testDebugUnitTest lintDebug
@@ -54,22 +63,12 @@ Dr-hydra 支持「最新发布」「日榜」「周榜」。最新发布每页�
 .\gradlew.bat assembleInstrumented assembleInstrumentedAndroidTest
 ```
 
-Debug APK 位于 `app/build/outputs/apk/debug/app-debug.apk`。配置签名后，Release APK 位于 `app/build/outputs/apk/release/app-release.apk`。
+Debug APK 位于 `app/build/outputs/apk/debug/app-debug.apk`。未配置发布签名时，Release 构建输出 `app-release-unsigned.apk`。正式应用包名为 `com.huanhren.deltaharmonica`。设备测试使用独立的 `.instrumented` 宿主及 `.instrumented.test` 测试包。
 
-## 测试与数据
+[GitHub Actions](.github/workflows/android.yml) 执行 Debug 构建、单元测试、Lint、公开正式包证书校验和 Android 15 模拟器测试。测试报告、Lint 报告、Debug APK 摘要及模拟器输出可在对应运行记录中下载。签名凭据只在本机使用。
 
-正式应用包名为 `com.huanhren.deltaharmonica`。设备自动化使用独立的 `.instrumented` 宿主和 `.instrumented.test` 测试包。两者均无桌面入口，使用隔离目录及无特权输入环境。Gradle 设备任务受保护，指定真机的隔离测试由 `scripts/safe-device-runner.ps1` 执行。
-
-校准坐标以当前方向完整默认显示屏为参考系，坐标范围为 `[0,1]`。草稿必须显式保存才会写入校准布局。演奏使用现有导入事务、曲库、规划器与执行器。应用内进度来自输入派发和回调。
-
-## 持续集成与签名
-
-[Android 工作流](.github/workflows/android.yml) 在分支推送和拉取请求时运行 Debug 构建、单元测试、Lint、公开正式版证书校验和 Android 15 隔离模拟器测试。Actions 产物包含测试报告、Lint 报告、Debug APK 摘要和模拟器测试输出。正式密钥保留在本机，详见[签名校验和恢复演练](docs/SIGNING_RECOVERY.md)。
-
-## 曲库数据
-
-[增量索引与性能基准](docs/SONG_INDEX_BENCHMARK.md) · [完整备份与恢复](docs/LIBRARY_BACKUP.md)
+[签名与恢复](docs/SIGNING_RECOVERY.md) · [触控规则](docs/TOUCH_INPUT_RULES.md) · [Root 调度器](docs/ROOT_SCHEDULER_ARCHITECTURE.md)
 
 ## 许可证
 
-本项目原创源代码按 [MIT 许可证](LICENSE) 提供。第三方依赖、Gradle Wrapper、游戏标识、外部曲库及曲谱等内容的权利归各自权利人所有，使用时请遵循相应许可。
+本项目原创源代码采用 [MIT 许可证](LICENSE)。第三方依赖、Gradle Wrapper、游戏标识、外部曲库和曲谱的权利归各自权利人所有，请遵守相应许可及使用规则。

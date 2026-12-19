@@ -2,6 +2,10 @@
 
 当前策略是本机签名。Android CI 仅有仓库读取权限，下载公开的 v2.6.5 APK，核对文件 SHA-256、包名、签名者数量、证书和对齐。该任务用于校验公开基准。每个新候选包都必须在发布前单独执行下方校验。
 
+## 本机构建配置
+
+Gradle 可从用户目录的 `gradle.properties` 读取 `DH_RELEASE_STORE_FILE`、`DH_RELEASE_STORE_PASSWORD`、`DH_RELEASE_KEY_ALIAS` 和 `DH_RELEASE_KEY_PASSWORD`。四项齐全时构建已签名 Release。凭据仅限受控本机，切勿写入项目目录。也可以先生成未签名包，在独立的本机签名步骤中使用长期密钥。
+
 ## 发版前核对
 
 1. 先检查版本名与 versionCode。发新版时递增 versionCode。正式包名固定为 `com.huanhren.deltaharmonica`。

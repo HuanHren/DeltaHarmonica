@@ -16,6 +16,14 @@
 
 [下载 2.7.0 正式 APK](https://github.com/HuanHren/DeltaHarmonica/releases/download/v2.7.0/DeltaHarmonica-v2.7.0-release.apk) · [SHA-256 校验文件](https://github.com/HuanHren/DeltaHarmonica/releases/download/v2.7.0/SHA256SUMS.txt)。版本代码为 20，沿用 2.6.5 的正式签名。
 
+### 开发与验证
+
+- 原创源代码采用 [MIT 许可证](LICENSE)。清理历史截图、日志和过期报告，保留应用源码、测试、构建脚本和维护指南。
+- [v2.7.0 发布提交的 CI](https://github.com/HuanHren/DeltaHarmonica/actions/runs/50430474496) 已通过构建、单元测试、Lint 和正式证书校验，Android 15 模拟器通过 14 项隔离测试。
+- 在小米 23127PN0CC 上从 v2.6.5 覆盖安装到 v2.7.0。安装后核对了 APK 摘要、应用 UID、首次安装时间、数据目录标识和悬浮窗授权。
+
+正式 APK 的 SHA-256 为 `fe4fc16d6136d258ddb0a2d0b11632c9bd1cc0469758a1e18068b05ce4d11bfc`。
+
 ## 2.6.5 · 2026-12-18
 
 - 修复 Dr-hydra 原曲库旧地址返回 HTTP 418 的问题。首次访问时，应用会自动创建独立的匿名安装身份。无需导入桌面版凭据，已下载的旧曲可以继续离线使用。
