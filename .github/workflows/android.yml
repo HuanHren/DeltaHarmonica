@@ -1,0 +1,99 @@
+name: Android
+on:
+  push:
+    branches: ['**']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Install Android SDK
+        run: sdkmanager 'platforms;android-37.2' 'build-tools;37.0.0'
+      - name: Build, test and lint
+        run: bash gradlew --no-daemon --continue --max-workers=3 assembleDebug testDebugUnitTest lintDebug
+      - name: Compute APK digest
+        if: always() && hashFiles('app/build/outputs/apk/debug/app-debug.apk') != ''
+        working-directory: app/build/outputs/apk/debug
+        run: sha256sum app-debug.apk | tee SHA256SUMS.txt >> "$GITHUB_STEP_SUMMARY"
+      - name: Save unit tests, lint and APK digest
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: android-reports
+          if-no-files-found: error
+          path: |
+            app/build/test-results/testDebugUnitTest/*.xml
+            app/build/reports/tests/testDebugUnitTest/
+            app/build/reports/lint-results-debug.*
+            app/build/outputs/apk/debug/SHA256SUMS.txt
+
+  certificate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Install Android SDK
+        run: sdkmanager 'build-tools;37.0.0'
+      - name: Verify public reference without signing credentials
+        run: |
+          curl --fail --location --retry 3 --proto '=https' -o "$RUNNER_TEMP/reference.apk" \
+            https://github.com/HuanHren/DeltaHarmonica/releases/download/v2.6.5/DeltaHarmonica-v2.6.5-release.apk
+          pwsh -NoProfile -File scripts/verify-release.ps1 -Apk "$RUNNER_TEMP/reference.apk" \
+            -Sha256 3c0567187d2046cd9c16aa97a96cddab7e49a441ab225c0b18a1bdd3ad683352
+
+  emulator:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Install Android SDK
+        run: sdkmanager 'platforms;android-37.2' 'build-tools;37.0.0'
+      - name: Assemble isolated APKs
+        run: bash gradlew --no-daemon --max-workers=3 assembleInstrumented assembleInstrumentedAndroidTest
+      - name: Enable KVM for this runner
+        run: sudo setfacl -m "u:$(id -un):rw" /dev/kvm
+      - name: Exercise storage and Compose on an isolated Android 15 emulator
+        uses: reactivecircus/android-emulator-runner@c9c93e6ba9c4194322e114c40970d5983d9a07cc # v2.38.0
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis
+          profile: pixel_6
+          disable-animations: true
+          script: bash scripts/ci-emulator.sh
+      - name: Save instrumentation output
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: emulator-tests
+          path: build/emulator-tests.txt
+          if-no-files-found: warn

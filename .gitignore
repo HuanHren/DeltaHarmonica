@@ -6,6 +6,11 @@
 local.properties
 *.iml
 # Android signing materials
+*.p12
+*.pfx
+*.dpapi
+*.key
+*.pem
 *.jks
 *.keystore
 keystore.properties

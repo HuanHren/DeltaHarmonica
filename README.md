@@ -63,3 +63,15 @@ Debug APK 位于 `app/build/outputs/apk/debug/app-debug.apk`。配置签名后�
 历史验收记录见 [Miuix 界面改造](docs/miuix-ui-overhaul-final-report.md)、[F1 输入验收](docs/f1-root-acceptance.md) 和 [F2–F4 验收](docs/f2-f4-final-acceptance.md)。
 
 2.4.0 的验证和分支来源见 [验收报告](docs/RELEASE_2_4_0_REPORT.md) 和 [分支整合记录](docs/BRANCH_INTEGRATION_2_4_0.md)。
+
+## 持续集成与签名
+
+[Android 工作流](.github/workflows/android.yml) 在分支推送和拉取请求时运行 Debug 构建、单元测试、Lint、公开正式版证书校验和 Android 15 隔离模拟器测试。Actions 产物包含测试报告、Lint 报告、Debug APK 摘要和模拟器测试输出。正式密钥保留在本机，详见[签名校验和恢复演练](docs/SIGNING_RECOVERY.md)。
+
+## 曲库数据
+
+[增量索引与性能基准](docs/SONG_INDEX_BENCHMARK.md) · [完整备份与恢复](docs/LIBRARY_BACKUP.md)
+
+## 许可证
+
+本项目原创源代码按 [MIT 许可证](LICENSE) 提供。第三方依赖、Gradle Wrapper、游戏标识、外部曲库及曲谱等内容的权利归各自权利人所有，使用时请遵循相应许可。
