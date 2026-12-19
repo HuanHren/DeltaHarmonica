@@ -1,5 +1,21 @@
 # 更新日志
 
+## 2.7.0 · 2026-12-19
+
+### 曲库与下载
+
+- Dr-hydra 新增「最新发布」「日榜」「周榜」。最新发布每页最多 50 首，滑到底部或点击加载按钮再取下一批。日榜和周榜各显示前 50 首。
+- TDHP、光遇和 MIDI CN 按需分段读取，按每批最多 50 首展示，搜索范围为已加载的条目。Precision MIDI · 三角洲行动沿用原有读取方式。
+- 在「设置 → 曲库与导入 → 下载目录」查看默认路径、选择新目录，并可将已有下载迁移过去。
+
+### 本地曲库与备份
+
+- 曲目列表改用增量索引，打开曲目时再校验文件，减少大曲库的重复读取。
+- 在「设置 → 曲库与导入 → 完整备份与恢复」导出和恢复曲谱、收藏、校准、布局及偏好。备份文件未加密，请妥善保管。
+- 拆分悬浮窗与播放会话管理，补充中英文动态提示和复数显示。
+
+[下载 2.7.0 正式 APK](https://github.com/HuanHren/DeltaHarmonica/releases/download/v2.7.0/DeltaHarmonica-v2.7.0-release.apk) · [SHA-256 校验文件](https://github.com/HuanHren/DeltaHarmonica/releases/download/v2.7.0/SHA256SUMS.txt)。版本代码为 20，沿用 2.6.5 的正式签名。
+
 ## 2.6.5 · 2026-12-18
 
 - 修复 Dr-hydra 原曲库旧地址返回 HTTP 418 的问题。首次访问时，应用会自动创建独立的匿名安装身份。无需导入桌面版凭据，已下载的旧曲可以继续离线使用。
@@ -30,7 +46,7 @@
 
 下载 [DeltaHarmonica-v2.6.3-release.apk](https://github.com/HuanHren/DeltaHarmonica/releases/download/v2.6.3/DeltaHarmonica-v2.6.3-release.apk)。本版沿用 2.6.2 的正式签名，版本代码为 17。使用相同签名的旧版可直接覆盖安装。若系统提示签名冲突，请先保留原应用，确认曲谱已备份并记录校准和偏好设置。卸载会清除本地数据。
 
-本轮功能变更通过 546 项单元测试和 37 项隔离真机测试。真实游戏内触控与发声仍需专项验证。[查看验收记录和界面对比](docs/review-2026-12-17/README.md)
+本轮功能变更通过 546 项单元测试和 37 项隔离真机测试。真实游戏内触控与发声仍需专项验证。[查看验收记录和界面对比](https://github.com/HuanHren/DeltaHarmonica/blob/v2.6.5/docs/review-2026-12-17/README.md)
 
 ## 2.6.2 · 2026-12-16
 
@@ -42,7 +58,7 @@
 - MIDI 试听升级为 48 kHz 原生口风琴合成。新增 16 阶谐波、气流、轻颤音、渐强和自然尾音，连续音符可以平滑衔接。
 - 多声部共用动态压缩器。保留原有曲谱、单音化、半音、等价八度、区间和倍速规则。
 - 音频渲染改用专用线程，限制频谱刷新频率，修复试听时界面持续重绘导致切换测试超时的问题。
-- [引擎说明、对照与验收](docs/MELODICA_AUDIO.md)
+- [引擎说明、对照与验收](https://github.com/HuanHren/DeltaHarmonica/blob/v2.6.5/docs/MELODICA_AUDIO.md)
 
 ## 2.6.0 · 2026-12-16
 
@@ -50,7 +66,7 @@
 - 口风琴音色由手机离线合成。实时频谱读取应用自身的 PCM，试听不需要游戏、触控权限或麦克风。
 - 等价八度默认关闭。开启后按当前布局查找最近的同音级音高，原始 MIDI 和 DFHS 文件不变。转换音符带描边，可查看原音和实际演奏音高。
 - 全屏与迷你播放器共享试听状态。暂停保留位置，停止回到选区起点，切到后台自动暂停。
-- [使用说明和验收记录](docs/RELEASE_2_6_0_REPORT.md)
+- [使用说明和验收记录](https://github.com/HuanHren/DeltaHarmonica/blob/v2.6.5/docs/RELEASE_2_6_0_REPORT.md)
 
 ## 2.5.2 · 2026-12-14
 
@@ -61,7 +77,7 @@
 - 底栏收起和恢复时，列表边界跟随底栏移动，滚动范围和演奏页封面大小保持稳定。滑到底后，最后一行可以完整显示在底栏上方。
 - 演奏页和设置页取消滑到底时的拉伸回弹，拖到边界后继续滑动不会反复触发底栏隐藏。
 
-[发布验收与已知限制](docs/RELEASE_2_5_2_REPORT.md)
+[发布验收与已知限制](https://github.com/HuanHren/DeltaHarmonica/blob/v2.6.5/docs/RELEASE_2_5_2_REPORT.md)
 
 ## 2.5.1 · 2026-12-14
 
@@ -83,7 +99,7 @@
 - 校准面板默认收起，保存反馈跟随保存操作，坐标放在「高级坐标」。输入诊断可展开和复制。版本更新区分下载、校验与可恢复的错误。
 - 启动或续播验证期间，停止请求会中断窗口等待。最近演奏在所属会话确认首个音符完成时写入，快速重播也能更新记录。
 
-[发布验收与已知限制](docs/RELEASE_2_5_0_REPORT.md)
+[发布验收与已知限制](https://github.com/HuanHren/DeltaHarmonica/blob/v2.6.5/docs/RELEASE_2_5_0_REPORT.md)
 
 ## 2.4.1
 
@@ -97,7 +113,7 @@
 
 - Root 恢复增加 Dispatcher 启用与未冻结检查。系统输入不可用时保留触点释放待确认状态。
 - 增加可选逐触点诊断和隔离窗口回归，覆盖音符与控制并发、互斥拒绝及持有按键时断开通信。
-- 设置分类测试根据详情页退出同步返回动作。扩充离线故障恢复与候选安装校验。[候选验收](docs/RC2_DEVELOPMENT_REPORT.md)
+- 设置分类测试根据详情页退出同步返回动作。扩充离线故障恢复与候选安装校验。[候选验收](https://github.com/HuanHren/DeltaHarmonica/blob/v2.6.5/docs/RC2_DEVELOPMENT_REPORT.md)
 
 ## 2.5.0-rc.1 · 候选
 
@@ -123,7 +139,7 @@
 - 统一升级至 Miuix 0.9.5-rc03。使用变量符号图标、支持渐进模糊的设置顶栏和玻璃导航。
 - 在线曲库和游戏音乐中心共用收藏。在线浏览可继续用迷你播放器，切换筛选时清除旧结果。
 - 校准窗拖动按帧更新。同一显示环境下手势被取消时保留最后有效位置。
-- 补充普通指法 1× 编排、尾音释放和旧会话回报隔离测试。[候选验收](docs/RC9_RELEASE_REPORT.md)
+- 补充普通指法 1× 编排、尾音释放和旧会话回报隔离测试。[候选验收](https://github.com/HuanHren/DeltaHarmonica/blob/v2.6.5/docs/RC9_RELEASE_REPORT.md)
 
 ## 2.4.0-rc.8 · 候选
 
@@ -137,21 +153,21 @@
 
 - 根据小米 Android 16 的真实录音，为默认口琴 Root 编排的 MIDI 50、51 和 53 分别使用 65、65 和 90 ms 的最低按住时间。编排裁剪保留各音下限，预检报告因此延长的短音和切换冲突。
 - 隔离真机回归增加 10 次短会话干净退出，以及第一音松开后断开 helper、确认清理并建立下一会话。
-- rc.5 的实机整曲、低音对照及 rc.6 的复测记录见 [真机专项验收](docs/RC6_REAL_DEVICE_ACCEPTANCE_REPORT.md)。
+- rc.5 的实机整曲、低音对照及 rc.6 的复测记录见 [真机专项验收](https://github.com/HuanHren/DeltaHarmonica/blob/v2.6.5/docs/RC6_REAL_DEVICE_ACCEPTANCE_REPORT.md)。
 
 ## 2.4.0-rc.5 · 候选
 
 - 增加独立的 Root 执行线程监督。新 helper 需由执行线程回复探测，旧会话、执行器和操作的回报会被隔离。
 - 原生注入或 STOP 超时后停止旧会话。应用接手清理，确认旧 helper 和系统触点状态后可在应用内重建。证据不足时保留释放待确认。
 - 倍速统一按绝对起点和结束点换算。逐音报告按住、重触发和控制切换的冲突，补充第 342 音和末音 UP 的边界回归。
-- 增加千次正常会话、千次故障循环和最长 4,096 音的两档软件回归。真实游戏和真机 Root 为 **NOT TESTED**。[rc.5 专项报告](docs/RC5_RELIABILITY_REPORT.md)
+- 增加千次正常会话、千次故障循环和最长 4,096 音的两档软件回归。真实游戏和真机 Root 为 **NOT TESTED**。[rc.5 专项报告](https://github.com/HuanHren/DeltaHarmonica/blob/v2.6.5/docs/RC5_RELIABILITY_REPORT.md)
 
 ## 2.4.0-rc.4 · 候选
 
 - Root 会话以唯一 ID 持有触控和清理责任。重复关闭共享释放结果，过期回调无法释放新会话的锁。
 - 增加「恢复 Root 输入状态」。旧 helper 退出并核实 Android dispatcher 空闲后，可在应用内恢复演奏。释放证据缺失时保留提示并阻止新会话。
 - STOP 可抢占等待上传确认的调度。日志区分主动停止、通信中断、注入拒绝和释放待确认。
-- 预检报告密集段的控制键、重复键和时值限制。虚拟时钟回归覆盖 360 音两档、暂停继续、停止及中断。真实游戏发声与真机兼容性为 **NOT TESTED**。见 [Root 会话恢复报告](docs/ROOT_RECOVERY_REPORT.md)。
+- 预检报告密集段的控制键、重复键和时值限制。虚拟时钟回归覆盖 360 音两档、暂停继续、停止及中断。真实游戏发声与真机兼容性为 **NOT TESTED**。见 [Root 会话恢复报告](https://github.com/HuanHren/DeltaHarmonica/blob/v2.6.5/docs/ROOT_RECOVERY_REPORT.md)。
 
 ## 2.4.0-rc.3 · 候选
 
@@ -171,7 +187,7 @@
 - 暂停在当前音符释放后生效。继续前核对游戏控制状态、焦点和浮窗位置。失焦、锁屏、窗口重建或输入异常会停止后续派发。
 - 连接关闭时等待释放确认。释放无法确认时阻止后续演奏，应用重启后仍会保留阻断。
 - MIDI 与 DFHS1 转换报告包含源音符、解析、单音化裁剪与丢弃、未映射及最终脚本计数。Root 日志提供派发时序和清理状态。
-- 游戏发声音高、漏音率和默认时序以真机录音验收为准。样本与采集流程见 [Root 游戏发声验收](docs/ROOT_GAME_AUDIO_ACCEPTANCE.md)。
+- 游戏发声音高、漏音率和默认时序以真机录音验收为准。样本与采集流程见 [Root 游戏发声验收](https://github.com/HuanHren/DeltaHarmonica/blob/v2.6.5/docs/ROOT_GAME_AUDIO_ACCEPTANCE.md)。
 
 ## 2.3.0 · 2026-11-19
 
@@ -189,6 +205,6 @@
 
 ### 验收与已知限制
 
-- Debug、Instrumented 和 Release JVM 变体各通过 278 项测试。Debug Lint 与构建通过。Android 16 小米隔离套件通过 33 项，覆盖真实曲谱下载、校验、离线重载、首音完成后停止和界面重试。详细范围见[在线曲库验收](docs/online-library-acceptance.md)。
+- Debug、Instrumented 和 Release JVM 变体各通过 278 项测试。Debug Lint 与构建通过。Android 16 小米隔离套件通过 33 项，覆盖真实曲谱下载、校验、离线重载、首音完成后停止和界面重试。详细范围见[在线曲库验收](https://github.com/HuanHren/DeltaHarmonica/blob/v2.6.5/docs/online-library-acceptance.md)。
 - 在线曲库整体验收为 **PARTIAL**。游戏内实际发声、物理断网后的完整实奏、大曲谱整首演奏和长时间演奏稳定性仍待验证。
 - 数据来自上游 Toy 公开 CDN 快照，目录更新时间为北京时间 2026 年 9 月 17 日。新版桌面 API 返回 401，两套目录的同步关系尚未确认。 [上游发布说明](https://github.com/Dr-hydra/Delta-Force-Harmonica/releases/tag/desktop-v0.2.5)

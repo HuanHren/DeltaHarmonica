@@ -1,7 +1,0 @@
-Isolated test host on Xiaomi 23127PN0CC API 37
-Time: 101.234
-OK (37 tests)
-PASS: 37 isolated Xiaomi instrumentation tests
-D44D8F95E1DFBCD4BE0ED2FBAD7CF42E7816FDC61760F8027D29DFE33167392A app/build/outputs/apk/debug/app-debug.apk
-355F3BED5F057CBF7248149A165B8E4013CED7BD3B19BEEF367E9038AA4CD5EA app/build/outputs/apk/instrumented/app-instrumented.apk
-F7C41015FC7DF941F7D66897479A05F6A7E0D12FA81489372DD50E6C5CF186FB app/build/outputs/apk/androidTest/instrumented/app-instrumented-androidTest.apk

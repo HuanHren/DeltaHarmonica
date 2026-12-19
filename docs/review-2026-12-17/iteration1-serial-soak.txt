@@ -1,4 +1,0 @@
-PASS heapLimit=256 MiB events=1000 region=999 semitone=999 duration=64.00ms allocated=3.196MiB
-PASS heapLimit=256 MiB events=100000 region=99999 semitone=99999 duration=356.31ms allocated=42.431MiB
-PASS heapLimit=256 MiB events=100000 region=99999 semitone=99999 duration=295.26ms allocated=48.480MiB
-PASS heapLimit=256 MiB events=100000 region=99999 semitone=99999 duration=186.23ms allocated=45.449MiB

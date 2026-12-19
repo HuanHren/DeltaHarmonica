@@ -35,8 +35,8 @@ android {
         applicationId = "com.huanhren.deltaharmonica"
         minSdk = 26
         targetSdk = 35
-        versionCode = 19
-        versionName = "2.6.5"
+        versionCode = 20
+        versionName = "2.7.0"
 
         testInstrumentationRunner =
             "com.huanhren.deltaharmonica.AccessibilityTestRunner"

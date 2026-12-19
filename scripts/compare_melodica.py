@@ -1,5 +1,6 @@
 """Measure only a synthetic test phrase with KK's audio functions in Edge and native PCM."""
 import base64
+import hashlib
 import math
 import subprocess
 from array import array
@@ -19,7 +20,8 @@ def reference():
         browser = p.chromium.launch(channel="msedge", headless=True)
         page = browser.new_page()
         html = subprocess.check_output(["curl.exe", "-fsSL", "--max-time", "40", URL])
-        assert html == (ROOT / "melodica_minigame.html").read_bytes(), "Reference changed"
+        if hashlib.sha256(html).hexdigest() != "0a230b54ade920d7e9527fe04df00e70d6b72786efc9720f86a24e87d2afdb4a":
+            raise ValueError("Reference changed")
         page.route("**/*", lambda r: r.fulfill(body=html, content_type="text/html; charset=utf-8")
                    if r.request.url == URL else r.abort())
         response = page.goto(URL, wait_until="domcontentloaded", timeout=50000)

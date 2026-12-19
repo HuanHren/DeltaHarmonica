@@ -4,13 +4,13 @@ Android 游戏口琴演奏助手。可搜索和下载公开曲谱，也可导入
 
 ## 下载
 
-[正式版下载](https://github.com/HuanHren/DeltaHarmonica/releases/latest) · [更新日志](CHANGELOG.md) · [2.6.1 音频引擎与发布验收](docs/MELODICA_AUDIO.md)
+[正式版下载](https://github.com/HuanHren/DeltaHarmonica/releases/latest) · [更新日志](CHANGELOG.md)
 
-> **[下载 2.6.5 正式 APK](https://github.com/HuanHren/DeltaHarmonica/releases/download/v2.6.5/DeltaHarmonica-v2.6.5-release.apk)** · [SHA-256 校验文件](https://github.com/HuanHren/DeltaHarmonica/releases/download/v2.6.5/SHA256SUMS.txt)。GitHub v2.5.1 至 v2.6.4 的同签名版本可直接覆盖升级，无需卸载。如果你仍在使用 GitHub v2.5.0，因签名已更换，请先导出曲谱并确认备份可用，记录校准和偏好设置，再卸载旧版、安装新版。卸载会清除应用本地数据。
+> **[下载 2.7.0 正式 APK](https://github.com/HuanHren/DeltaHarmonica/releases/download/v2.7.0/DeltaHarmonica-v2.7.0-release.apk)** · [SHA-256 校验文件](https://github.com/HuanHren/DeltaHarmonica/releases/download/v2.7.0/SHA256SUMS.txt)。GitHub v2.5.1 至 v2.6.5 的同签名版本可直接覆盖升级，无需卸载。如果你仍在使用 GitHub v2.5.0，因签名已更换，请先导出曲谱并确认备份可用，记录校准和偏好设置，再卸载旧版、安装新版。卸载会清除应用本地数据。
 
 ## 本地试听
 
-在曲库打开一首曲目，点演奏页的「可视化试听」展开曲谱。点播放按钮才会出声。试听不需要校准、游戏或输入权限。试听页底部的「跳过半音」和「等价八度」默认开启，升级时会保留已保存的选择。两项设置与演奏页共用。「跳过半音」会保留每个音符。能用普通键奏出原音高时优先保留原音，否则改弹低半音的相邻普通音，例如 C♯4 改弹 C4。原谱的起音、时值和休止保持不变。关闭后恢复原来的半音指法。「等价八度」会将超出音域的音符移到最近的可用同名音。[曲谱交互、频谱与验证范围](docs/RELEASE_2_6_0_REPORT.md)
+在曲库打开一首曲目，点演奏页的「可视化试听」展开曲谱。点播放按钮才会出声。试听不需要校准、游戏或输入权限。试听页底部的「跳过半音」和「等价八度」默认开启，升级时会保留已保存的选择。两项设置与演奏页共用。「跳过半音」会保留每个音符。能用普通键奏出原音高时优先保留原音，否则改弹低半音的相邻普通音，例如 C♯4 改弹 C4。原谱的起音、时值和休止保持不变。关闭后恢复原来的半音指法。「等价八度」会将超出音域的音符移到最近的可用同名音。
 
 ## 使用
 
@@ -26,7 +26,11 @@ Android 游戏口琴演奏助手。可搜索和下载公开曲谱，也可导入
 
 打开「曲库 → 在线曲库 → 切换曲库」，可以选择[三角洲口琴 · TDHP](https://github.com/KanzakiD/To-DeltaHarmonicaPlayer)、[光遇琴谱](https://github.com/yhf1111232/sky-piano-songs)中文精选、[MIDI CN](https://github.com/midicn/midi-library) 的游戏音乐、英美民谣、古典音乐，以及 Precision MIDI · 三角洲行动和 Dr-hydra 原曲库。游戏内可在「音乐中心 → 在线 → 曲库源」切换。两处会记住同一个选择，首次使用默认打开光遇琴谱。某个目录一直在加载或暂时不可用时，可以直接换库。
 
-在当前曲库中可以按曲名、作者、上传者或标签搜索。打开详情后，可以调整单音化策略和附加移调，选择「下载」保存曲谱，或选择「下载并演奏」保存并进入现有播放器。演奏沿用游戏校准、音区与半音同步和开始确认流程。详情页收藏的曲谱会在应用和游戏内音乐中心同步。
+Dr-hydra 支持「最新发布」「日榜」「周榜」。最新发布每页最多 50 首，日榜和周榜各展示前 50 首。TDHP、光遇、MIDI CN 也按每批最多 50 首加载，搜索只覆盖已加载的曲目。向下滑到底部或点加载按钮继续浏览。Precision MIDI · 三角洲行动沿用原有读取方式。
+
+打开详情后，可以调整单音化策略和附加移调，选择「下载」保存曲谱，或选择「下载并演奏」保存并进入现有播放器。演奏沿用游戏校准、音区与半音同步和开始确认流程。详情页收藏的曲谱会在应用和游戏内音乐中心同步。
+
+在「设置 → 曲库与导入」可以查看默认下载目录、选择新目录、迁移旧下载，也可以导出或恢复完整备份。备份未加密，请妥善保管。
 
 在线曲谱统一保存为 DFHS1，下载后即加入本地曲库，可在断网时从本地列表或游戏悬浮窗选曲。清除在线缓存只清理目录和详情缓存。遇到音域或布局不适配的曲谱，播放器仍会显示转换警告，并按原有规则阻止存在未映射音符的演奏。
 
@@ -35,8 +39,6 @@ Android 游戏口琴演奏助手。可搜索和下载公开曲谱，也可导入
 ## 游戏内音乐中心与正式版更新
 
 打开游戏悬浮窗后，进入「音乐中心」即可搜索公开曲谱、查看详情、下载、收藏和打开最近播放。演奏时，在校准布局留出空间的情况下可以直接浏览曲库。授权状态和版本更新分别在「输入与权限」和「版本更新」中查看。
-
-[游戏内音乐中心与验收说明](docs/IN_GAME_MUSIC_CENTER.md)
 
 本地曲目的操作菜单支持收藏与取消收藏，「筛选与排序」可以仅显示收藏。已下载在线曲目的收藏也会在在线曲库和游戏内音乐中心显示。
 
@@ -59,10 +61,6 @@ Debug APK 位于 `app/build/outputs/apk/debug/app-debug.apk`。配置签名后�
 正式应用包名为 `com.huanhren.deltaharmonica`。设备自动化使用独立的 `.instrumented` 宿主和 `.instrumented.test` 测试包。两者均无桌面入口，使用隔离目录及无特权输入环境。Gradle 设备任务受保护，指定真机的隔离测试由 `scripts/safe-device-runner.ps1` 执行。
 
 校准坐标以当前方向完整默认显示屏为参考系，坐标范围为 `[0,1]`。草稿必须显式保存才会写入校准布局。演奏使用现有导入事务、曲库、规划器与执行器。应用内进度来自输入派发和回调。
-
-历史验收记录见 [Miuix 界面改造](docs/miuix-ui-overhaul-final-report.md)、[F1 输入验收](docs/f1-root-acceptance.md) 和 [F2–F4 验收](docs/f2-f4-final-acceptance.md)。
-
-2.4.0 的验证和分支来源见 [验收报告](docs/RELEASE_2_4_0_REPORT.md) 和 [分支整合记录](docs/BRANCH_INTEGRATION_2_4_0.md)。
 
 ## 持续集成与签名
 
