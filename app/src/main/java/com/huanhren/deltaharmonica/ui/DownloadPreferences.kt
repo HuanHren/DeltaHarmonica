@@ -1,13 +1,11 @@
 package com.huanhren.deltaharmonica.ui
 
 import android.provider.DocumentsContract
-import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts.OpenDocumentTree
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -25,7 +23,7 @@ import top.yukonga.miuix.kmp.preference.SwitchPreference
 
 @Composable
 internal fun DownloadPreferences(songs: SongLibraryRepository) {
-    val context = LocalContext.current
+    val feedback = LocalStudioFeedback.current
     val resources = LocalResources.current
     val scope = rememberCoroutineScope()
     val items by songs.items.collectAsStateWithLifecycle()
@@ -102,7 +100,7 @@ internal fun DownloadPreferences(songs: SongLibraryRepository) {
                         current = destination
                         val message = if (kept == 0) resources.getString(R.string.download_done)
                             else resources.getQuantityString(R.plurals.download_kept, kept, kept)
-                        Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+                        feedback?.show(message)
                     } catch (e: CancellationException) {
                         throw e
                     } catch (_: Exception) {

@@ -8,7 +8,6 @@ import android.content.ClipboardManager
 import android.content.Intent
 import android.os.Build
 import android.provider.Settings
-import android.widget.Toast
 import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
@@ -483,6 +482,8 @@ internal fun AboutPreferences(state: AppUiState, model: AppViewModel) {
             backendLabel(name) to backendSummary(name, status)
         }
         val copyLabel = stringResource(R.string.input_diagnostics_copy)
+        val copied = stringResource(R.string.input_diagnostics_copied)
+        val feedback = LocalStudioFeedback.current
         val diagnosticsTitle = stringResource(R.string.settings_diagnostics)
         SelectionContainer {
             Column(Modifier.fillMaxWidth()) {
@@ -510,7 +511,7 @@ internal fun AboutPreferences(state: AppUiState, model: AppViewModel) {
                 }.trimEnd()
                 clipboard.setPrimaryClip(ClipData.newPlainText(diagnosticsTitle, report))
                 if (Build.VERSION.SDK_INT < 33) {
-                    Toast.makeText(context, R.string.input_diagnostics_copied, Toast.LENGTH_SHORT).show()
+                    feedback?.show(copied)
                 }
             }) { Text(copyLabel) }
         }

@@ -24,7 +24,9 @@ import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
@@ -56,6 +58,7 @@ import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
 import top.yukonga.miuix.kmp.basic.TabRow
 import top.yukonga.miuix.kmp.basic.TabRowDefaults
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.blur.Backdrop
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
@@ -215,7 +218,7 @@ internal fun MusicIconButton(
             .background(fill)
             .clickable(
                 interactionSource = interaction,
-                indication = LocalIndication.current,
+                indication = studioPressIndication(ink),
                 enabled = enabled,
                 role = Role.Button,
                 onClick = onClick,
@@ -274,6 +277,7 @@ internal fun MiniPlayer(
     title: String = workspace.name,
     @StringRes readyHint: Int? = null,
     isActiveRoute: Boolean = true,
+    backdrop: Backdrop? = null,
 ) {
     val id = workspace.songId ?: return
     if (workspace.report == null) return
@@ -297,7 +301,6 @@ internal fun MiniPlayer(
         active -> R.string.session_pause
         else -> R.string.studio_play
     }
-    val shape = RoundedCornerShape(18.dp)
     val expand = stringResource(R.string.session_expand)
     val compactViewport = rememberViewportHeightDp() < 440.dp
     val handoff = LocalPlayerSheetHandoff.current
@@ -311,6 +314,9 @@ internal fun MiniPlayer(
     LaunchedEffect(isActiveRoute) {
         if (isActiveRoute) lift.reset()
     }
+    val glass = backdrop != null && effectiveSurfaceEffects().glass
+    val fraction = if (glass) lift.previewFraction else 0f
+    val shape = RoundedCornerShape((18f + 10f * fraction).dp)
     val panel = lerp(colors.surface, coverAmbient(id), if (colors.surface.luminance() < .2f) .14f else .08f)
     val rim = if (active || paused) colors.primary.copy(alpha = .45f) else colors.outline.copy(alpha = .32f)
     Box(
@@ -318,12 +324,26 @@ internal fun MiniPlayer(
             horizontal = Spacing.page,
             vertical = if (compactViewport) 2.dp else Spacing.fine,
         ).hyperPress(openInteraction, pressedScale = 0.982f)
-            .graphicsLayer { translationY = lift.offsetPx }
+            .graphicsLayer {
+                translationY = lift.offsetPx
+                scaleX = 1f + .018f * fraction
+                scaleY = 1f + .045f * fraction
+            }
             .testTag("mini/player"),
     ) {
         Box(
             Modifier.coverTransition(id, "mini", "container").matchParentSize()
-                .background(panel, shape).border(1.dp, rim, shape),
+                .then(if (glass) Modifier.studioSurface(shape, backdrop, panel) else Modifier.background(panel, shape))
+                .clip(shape)
+                .drawBehind {
+                    if (!glass || size.minDimension <= 0f) return@drawBehind
+                    val spot = Offset(size.width * (.18f + fraction * .64f), size.height * (1f - fraction))
+                    drawRect(Brush.radialGradient(
+                        listOf(Color.White.copy(alpha = .06f + .13f * fraction), Color.Transparent),
+                        center = spot, radius = size.width * .52f,
+                    ))
+                }
+                .border(1.dp, rim, shape),
         )
         Row(
             Modifier.fillMaxWidth().padding(end = Spacing.fine),
@@ -335,7 +355,7 @@ internal fun MiniPlayer(
                     .verticalSheetDrag(lift)
                     .clickable(
                         interactionSource = openInteraction,
-                        indication = LocalIndication.current,
+                        indication = studioPressIndication(),
                         role = Role.Button,
                         onClickLabel = expand,
                     ) {

@@ -1,8 +1,11 @@
 package com.huanhren.deltaharmonica.ui.theme
 
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.snap
 import androidx.compose.foundation.IndicationNodeFactory
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.interaction.FocusInteraction
 import androidx.compose.foundation.interaction.HoverInteraction
 import androidx.compose.foundation.interaction.Interaction
@@ -14,6 +17,8 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.graphicsLayer
@@ -21,6 +26,8 @@ import androidx.compose.ui.node.DelegatableNode
 import androidx.compose.ui.node.DrawModifierNode
 import androidx.compose.ui.node.invalidateDraw
 import com.huanhren.deltaharmonica.ui.MusicMotion
+import com.huanhren.deltaharmonica.ui.highlightCenter
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
@@ -85,21 +92,31 @@ internal fun SecondaryAction(
         enabled = enabled,
         minWidth = Spacing.touchTarget,
         minHeight = Spacing.touchTarget,
+        indication = studioPressIndication(),
         content = content,
     )
 }
 
-/** Keeps the press, focus and hover state layer visible without interpolating it. */
-internal data class ImmediateIndication(private val color: Color) : IndicationNodeFactory {
+@Composable
+internal fun studioPressIndication(color: Color = StudioTheme.colorScheme.onSurface) =
+    if (effectiveSurfaceEffects().glass) StudioIndication(color, radial = true)
+    else LocalIndication.current
+
+/** The same focus and hover layer stays available when motion is disabled. */
+internal data class StudioIndication(private val color: Color, private val radial: Boolean) : IndicationNodeFactory {
     override fun create(interactionSource: InteractionSource): DelegatableNode =
-        ImmediateIndicationNode(interactionSource, color)
+        StudioIndicationNode(interactionSource, color, radial)
 }
 
-private class ImmediateIndicationNode(
+private class StudioIndicationNode(
     private val interactions: InteractionSource,
     private val color: Color,
+    private val radial: Boolean,
 ) : Modifier.Node(), DrawModifierNode {
     private val active = mutableSetOf<Interaction>()
+    private var origin = Offset.Unspecified
+    private var strength = 0f
+    private var fade: Job? = null
 
     override fun onAttach() {
         coroutineScope.launch {
@@ -112,17 +129,42 @@ private class ImmediateIndicationNode(
                     is FocusInteraction.Unfocus -> active.remove(event.focus)
                     else -> false
                 }
-                if (changed) invalidateDraw()
+                if (!changed) return@collect
+                if (radial && event is PressInteraction) {
+                    fade?.cancel()
+                    val press = active.lastOrNull { it is PressInteraction.Press } as? PressInteraction.Press
+                    if (press != null) {
+                        origin = press.pressPosition
+                        strength = 1f
+                    } else {
+                        fade = launch {
+                            animate(strength, 0f, animationSpec = tween(MusicMotion.feedback)) { value, _ ->
+                                strength = value
+                                invalidateDraw()
+                            }
+                        }
+                    }
+                }
+                invalidateDraw()
             }
         }
     }
 
     override fun onDetach() {
+        fade?.cancel()
+        strength = 0f
         active.clear()
     }
 
     override fun ContentDrawScope.draw() {
         drawContent()
-        if (active.isNotEmpty()) drawRect(color)
+        if (active.any { !radial || it !is PressInteraction.Press }) drawRect(color, alpha = .12f)
+        if (strength > 0f && size.minDimension > 0f) {
+            drawRect(Color.Black, alpha = .06f * strength)
+            drawRect(Brush.radialGradient(
+                listOf(color.copy(alpha = .12f), color.copy(alpha = 0f)),
+                center = highlightCenter(origin, size), radius = size.maxDimension * 1.2f,
+            ), alpha = strength)
+        }
     }
 }

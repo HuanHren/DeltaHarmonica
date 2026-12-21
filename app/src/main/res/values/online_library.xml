@@ -15,6 +15,10 @@
     <string name="online_search">搜索曲名、作者、上传者或标签</string>
     <string name="online_catalog_options">曲库选项</string>
     <string name="online_refresh">刷新目录</string>
+    <string name="online_pull">下拉刷新曲库</string>
+    <string name="online_release">松开刷新</string>
+    <string name="online_refreshed">曲库已刷新</string>
+    <string name="online_refresh_failed">未能更新曲库</string>
     <string name="online_all_tags">全部</string>
     <string name="online_sort">排序方式</string>
     <string name="online_sort_newest">最新</string>

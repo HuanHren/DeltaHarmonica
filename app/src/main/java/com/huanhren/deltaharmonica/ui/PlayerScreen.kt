@@ -192,19 +192,32 @@ fun PlayerScreen(
     val previewActive by remember(previewState) {
         derivedStateOf(structuralEqualityPolicy()) { previewState.value.mode != PreviewMode.IDLE }
     }
+    val previewPlaying by remember(previewState) {
+        derivedStateOf { previewState.value.mode == PreviewMode.PLAYING }
+    }
     var pendingDetailsAction by remember { mutableStateOf<(() -> Unit)?>(null) }
     DisposableEffect(handoff) {
         onDispose { handoff?.clearCollapse() }
     }
+    val glassSheet = effectiveSurfaceEffects().glass && LocalCoverTransition.current?.destinationOrigin == "mini"
     Box(
         Modifier.fillMaxSize()
-            .graphicsLayer { translationY = pull.offsetPx }
-            .background(Brush.verticalGradient(listOf(playerTint, colors.background, colors.background))),
+            .graphicsLayer {
+                translationY = pull.offsetPx
+                if (glassSheet) {
+                    val progress = pull.previewFraction
+                    shape = RoundedCornerShape((28f * progress).dp)
+                    clip = progress > 0f
+                    scaleX = 1f - .04f * progress
+                }
+            }
+            .background(Brush.verticalGradient(listOf(playerTint, colors.background, colors.background)))
+            .ambientLight(id.takeIf { script != null }, progress.phase == PlaybackStatus.PLAYING || previewPlaying),
     ) {
         if (script != null && LocalCoverTransition.current?.destinationOrigin == "mini") {
             Box(
                 Modifier.coverTransition(id, "player", "container").matchParentSize()
-                    .background(colors.surface.copy(alpha = .18f), RoundedCornerShape(12.dp)),
+                    .background(colors.surface.copy(alpha = .18f), RoundedCornerShape(if (glassSheet) 28.dp else 12.dp)),
             )
         }
         val standaloneModalOpen = !LocalModalViewportIsolated.current &&

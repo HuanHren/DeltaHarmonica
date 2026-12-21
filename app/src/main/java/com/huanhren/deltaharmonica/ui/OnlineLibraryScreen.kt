@@ -112,6 +112,7 @@ import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
+import top.yukonga.miuix.kmp.basic.PullToRefresh
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TopAppBar
@@ -287,10 +288,10 @@ internal fun OnlineLibraryContent(
     }
 
     suspend fun refresh(force: Boolean) {
+        if (force && (loading || pager?.state?.value?.loading == true || favoritesOnly)) return
         if (pager != null) {
             cacheCleared = false
             error = null
-            resetPage()
             pager.select(activeFeed ?: HydraFeed.LATEST, remoteQuery, force)
             return
         }
@@ -376,7 +377,7 @@ internal fun OnlineLibraryContent(
                     selected = it
                     selectedId = it.id
                 },
-                onRefresh = { if (!loading) scope.launch { refresh(true) } },
+                onRefresh = { scope.launch { refresh(true) } },
                 onClear = {
                     if (!loading) scope.launch {
                         loading = true
@@ -412,6 +413,9 @@ internal fun OnlinePage(
     onBack: () -> Unit,
     expandTitle: Boolean = false,
     actions: @Composable RowScope.() -> Unit = {},
+    pullRefresh: (() -> Unit)? = null,
+    refreshing: Boolean = false,
+    refreshFailed: Boolean = false,
     content: @Composable (Modifier, PaddingValues) -> Unit,
 ) {
     val windowHeight = with(LocalDeviceDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() }
@@ -434,11 +438,26 @@ internal fun OnlinePage(
         },
     ) { inset ->
         val nestedScroll = if (scroll == null) Modifier else Modifier.nestedScroll(scroll.nestedScrollConnection)
-        content(
-            Modifier.fillMaxSize().padding(inset).then(nestedScroll),
-            PaddingValues(start = Spacing.page, end = Spacing.page, top = Spacing.small,
-                bottom = Spacing.section + gutters.calculateBottomPadding()),
-        )
+        val page = Modifier.fillMaxSize().padding(inset)
+        val padding = PaddingValues(start = Spacing.page, end = Spacing.page, top = Spacing.small,
+            bottom = Spacing.section + gutters.calculateBottomPadding())
+        if (pullRefresh != null && onlineMotionEnabled()) {
+            PullToRefresh(
+                isRefreshing = refreshing,
+                onRefresh = pullRefresh,
+                modifier = page,
+                topAppBarScrollBehavior = scroll,
+                color = StudioTheme.colorScheme.primary,
+                refreshTexts = listOf(
+                    stringResource(R.string.online_pull),
+                    stringResource(R.string.online_release),
+                    stringResource(R.string.online_loading_catalog),
+                    stringResource(if (refreshFailed) R.string.online_refresh_failed else R.string.online_refreshed),
+                ),
+            ) { content(Modifier.fillMaxSize().then(nestedScroll), padding) }
+        } else {
+            content(page.then(nestedScroll), padding)
+        }
     }
 }
 
@@ -470,6 +489,9 @@ private fun OnlineDetailScreen(
 ) {
     val scope = rememberCoroutineScope()
     val downloaded = local != null
+    val feedback = LocalStudioFeedback.current
+    val saved = stringResource(if (downloaded) R.string.online_downloaded else R.string.game_music_saved_done)
+    val favoriteResult = stringResource(if (favorite) R.string.library_unfavorited else R.string.library_favorited)
     var favoriteError by remember { mutableStateOf(false) }
     val baseline = local?.options ?: defaultOptions
     var customPolicy by rememberSaveable { mutableStateOf<MonophonyPolicy?>(null) }
@@ -507,7 +529,7 @@ private fun OnlineDetailScreen(
                 }
                 prepare(detail?.entry ?: entry, detail, action.play, action.update, { stage = it },
                     { read, total -> transferPercent = downloadPercent(read, total) }, options)
-                if (action.play) onPlay()
+                if (action.play) onPlay() else feedback?.show(saved)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
@@ -614,7 +636,10 @@ private fun OnlineDetailScreen(
                             modifier = Modifier.onlineRow().testTag("online/favorite"),
                             insideMargin = PaddingValues(vertical = Spacing.small),
                             role = Role.Button,
-                            onClick = { favoriteError = !onToggleFavorite(current) },
+                            onClick = {
+                                favoriteError = !onToggleFavorite(current)
+                                if (!favoriteError) feedback?.show(favoriteResult)
+                            },
                         )
                         if (favoriteError) {
                             SupportingText(

@@ -16,6 +16,22 @@ class PlayerSheetDragTest {
     private fun CoroutineScope.drag(gesture: SheetGesture, animated: Boolean = true) =
         PlayerSheetDrag(gesture, Density(2f), animated, this) { commits.add(it) }
 
+    @Test fun materialProgressUsesTheResistedTravelInEachDirection() = runTest {
+        val up = drag(SheetGesture.Expand)
+        up.move(-46.153847f)
+        assertEquals(.5f, up.previewFraction, .001f)
+        up.reset()
+        assertEquals(0f, up.previewFraction, .001f)
+        val down = drag(SheetGesture.Collapse)
+        down.move(165.51724f)
+        assertEquals(.5f, down.previewFraction, .001f)
+        down.move(500f)
+        assertEquals(1f, down.previewFraction, .001f)
+        val reduced = drag(SheetGesture.Expand, animated = false)
+        reduced.move(-800f)
+        assertEquals(0f, reduced.previewFraction, .001f)
+    }
+
     @Test fun expansionTracksTheFingerAndClampsToTheMiniPlayerPreview() = runTest {
         val drag = drag(SheetGesture.Expand)
         drag.start()

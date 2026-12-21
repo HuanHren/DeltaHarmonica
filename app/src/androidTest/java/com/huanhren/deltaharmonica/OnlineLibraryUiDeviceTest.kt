@@ -26,6 +26,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.swipeUp
+import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -354,6 +355,35 @@ class OnlineLibraryUiDeviceTest {
         compose.onNodeWithText(context.getString(R.string.download_apply)).performClick()
         compose.waitUntil(5000) { compose.onAllNodes(androidx.compose.ui.test.hasText(current)).fetchSemanticsNodes().isNotEmpty() }
         assertEquals(null, kotlinx.coroutines.runBlocking { songs.downloadDirectory() })
+    }
+
+    @Test fun pullingFromTheTopRefreshesTheSelectedSourceOnce() {
+        val requests = mutableListOf<Boolean>()
+        val release = CompletableDeferred<Unit>()
+        val loader: suspend (CatalogRequest, Boolean) -> OnlineCatalog = { request, force ->
+            assertEquals(null, request.cursor)
+            requests.add(force)
+            if (force) release.await()
+            catalog
+        }
+        setContent {
+            OnlineLibraryContent(
+                source = OnlineSource.GAME, downloaded = emptyMap(), canPrepare = true,
+                loadCatalog = { error("Unexpected catalog load") }, loadPage = loader,
+                loadDetail = { _, _, _ -> error("No prefetch") }, clearCache = {},
+                prepare = { _, _, _, _, _, _, _ -> }, onBack = {}, onPlay = {},
+            )
+        }
+        awaitTag("online/song/score-test")
+        val list = compose.onNodeWithTag("online/catalog-list")
+        list.performTouchInput { swipeDown(durationMillis = 500) }
+        compose.waitUntil(5_000) { requests.size >= 2 }
+        list.performTouchInput { swipeDown(durationMillis = 500) }
+        compose.runOnIdle {
+            assertEquals(listOf(false, true), requests)
+            release.complete(Unit)
+        }
+        awaitTag("online/song/score-test")
     }
 
     @Test fun staticSourceWaitsForScrollAndDoesNotOfferHydraCharts() {

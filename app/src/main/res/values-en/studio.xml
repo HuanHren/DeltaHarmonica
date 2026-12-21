@@ -20,7 +20,7 @@
     <string name="blur_live">Live backdrop blur</string>
     <string name="blur_scope">Softens page content behind the bottom navigation</string>
     <string name="glass_effect">Liquid glass</string>
-    <string name="glass_scope">Adds a highlight and rim to the bottom navigation and game controls</string>
+    <string name="glass_scope">Adds a sheen to floating navigation and game controls, and highlights buttons where you press</string>
     <string name="reduced_effects">Reduce visual effects</string>
     <string name="visual_fallback">This device uses simplified surfaces.</string>
     <string name="home_layout">Home layout</string>

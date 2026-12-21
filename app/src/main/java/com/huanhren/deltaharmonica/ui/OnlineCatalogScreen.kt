@@ -4,6 +4,8 @@ import com.huanhren.deltaharmonica.message.*
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Arrangement
@@ -36,6 +38,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
@@ -65,6 +69,7 @@ import com.huanhren.deltaharmonica.ui.theme.StudioFilterChip
 import com.huanhren.deltaharmonica.ui.theme.StudioTheme
 import com.huanhren.deltaharmonica.ui.theme.SupportingText
 import com.huanhren.deltaharmonica.ui.theme.hyperPress
+import com.huanhren.deltaharmonica.ui.theme.studioMotionEnabled
 import com.huanhren.deltaharmonica.ui.theme.onSurfaceVariant
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
@@ -113,6 +118,10 @@ internal fun OnlineCatalogScreen(
     val query = searchText.text
     val chart = feed?.window != null
     val canLoadMore = !favoritesOnly && !chart && catalog?.nextCursor != null
+    val pull: (() -> Unit)? = if (favoritesOnly) null else {
+        { if (!loading && !menuOpen && !listState.canScrollBackward) onRefresh() }
+    }
+    val refreshing = loading && !appending && catalog != null
     if (canLoadMore) {
         val requestMore by androidx.compose.runtime.rememberUpdatedState(onNextPage)
         LaunchedEffect(listState) {
@@ -134,6 +143,9 @@ internal fun OnlineCatalogScreen(
         title = stringResource(R.string.online_library_title),
         onBack = onBack,
         expandTitle = true,
+        pullRefresh = pull,
+        refreshing = refreshing,
+        refreshFailed = error != null || catalog?.stale == true,
         actions = {
             OnlineIconButton(ProductIcon.More, stringResource(R.string.online_catalog_options),
                 { onMenuChange(true) }, Modifier.testTag("online/options"))
@@ -142,7 +154,9 @@ internal fun OnlineCatalogScreen(
         // A header-only loading pass would clamp the restored song index to the top.
         val loadingList = remember { LazyListState() }
         val waiting = results == null || (!favoritesOnly && catalog == null)
-        LazyColumn(page.testTag("online/catalog-list"), state = if (waiting) loadingList else listState, contentPadding = padding) {
+        val still = !studioMotionEnabled()
+        val fallback = if (still && pull != null) Modifier.staticPull(listState, pull) else Modifier
+        LazyColumn(page.then(fallback).testTag("online/catalog-list"), state = if (waiting) loadingList else listState, contentPadding = padding) {
             if (onSource != null && !favoritesOnly) item(key = "source") {
                 val sources = OnlineSource.entries
                 val names = sources.map { stringResource(it.label) }
@@ -227,7 +241,7 @@ internal fun OnlineCatalogScreen(
                     HorizontalDivider(thickness = Dp.Hairline)
                 }
             }
-            if (!appending && (loading || results == null)) item(key = "loading") {
+            if (!appending && (loading || results == null) && (!refreshing || still)) item(key = "loading") {
                 val label = if (loading) R.string.online_loading_catalog else R.string.online_searching_catalog
                 OnlineTransfer(stringResource(label), null, Modifier.testTag("online/loading"))
             }
@@ -311,7 +325,7 @@ internal fun OnlineCatalogScreen(
                 }
                 HorizontalDivider(thickness = Dp.Hairline, modifier = Modifier.padding(vertical = Spacing.small))
             }
-            BasicComponent(title = stringResource(R.string.online_refresh), enabled = menuOpen && !loading,
+            if (!favoritesOnly) BasicComponent(title = stringResource(R.string.online_refresh), enabled = menuOpen && !loading,
                 modifier = Modifier.onlineRow(), role = Role.Button,
                 insideMargin = PaddingValues(horizontal = Spacing.item, vertical = Spacing.small),
                 onClick = { if (menuOpen && !loading) { onMenuChange(false); onRefresh() } })
@@ -319,6 +333,28 @@ internal fun OnlineCatalogScreen(
                 modifier = Modifier.onlineRow(), role = Role.Button,
                 insideMargin = PaddingValues(horizontal = Spacing.item, vertical = Spacing.small),
                 onClick = { if (menuOpen && !loading) { onMenuChange(false); onClear() } })
+        }
+    }
+}
+
+// Reduced motion keeps the gesture without the elastic header or a spinning indicator.
+@Composable
+private fun Modifier.staticPull(list: LazyListState, onRefresh: () -> Unit): Modifier {
+    val refresh by androidx.compose.runtime.rememberUpdatedState(onRefresh)
+    return pointerInput(list) {
+        awaitEachGesture {
+            val first = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            if (list.canScrollBackward) return@awaitEachGesture
+            while (true) {
+                val next = awaitPointerEvent(PointerEventPass.Initial).changes.singleOrNull() ?: break
+                if (next.id != first.id || next.isConsumed) break
+                val delta = next.position - first.position
+                if (delta.y < -viewConfiguration.touchSlop || kotlin.math.abs(delta.x) > 48.dp.toPx()) break
+                if (!next.pressed) {
+                    if (delta.y >= 88.dp.toPx() && !list.canScrollBackward) refresh()
+                    break
+                }
+            }
         }
     }
 }

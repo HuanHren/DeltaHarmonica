@@ -214,6 +214,7 @@ fun PrimaryButton(label: String, onClick: () -> Unit, modifier: Modifier = Modif
         minWidth = Spacing.touchTarget,
         minHeight = Spacing.touchTarget,
         colors = ButtonDefaults.buttonColorsPrimary(),
+        indication = studioPressIndication(StudioTheme.colorScheme.onPrimary),
     ) {
         Text(label, style = MiuixTheme.textStyles.button)
     }

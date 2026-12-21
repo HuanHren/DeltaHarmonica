@@ -14,6 +14,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -49,10 +50,13 @@ internal fun effectiveSurfaceEffects(): SurfaceEffects {
 }
 
 @Composable
-internal fun Modifier.studioSurface(shape: RoundedCornerShape, backdrop: Backdrop? = LocalStudioBackdrop.current): Modifier {
+internal fun Modifier.studioSurface(
+    shape: RoundedCornerShape,
+    backdrop: Backdrop? = LocalStudioBackdrop.current,
+    fill: Color = StudioTheme.colorScheme.surface,
+): Modifier {
     val effects = effectiveSurfaceEffects()
     val palette = StudioTheme.colorScheme
-    val fill = palette.surface
     val dark = palette.background.luminance() < .2f
     val solid = Modifier.background(fill, shape)
         .border(1.dp, palette.onSurface.copy(alpha = .12f), shape)
@@ -74,7 +78,7 @@ internal fun Modifier.studioSurface(shape: RoundedCornerShape, backdrop: Backdro
             material = material,
             stroke = GlassFloatingToolbarDefaults.stroke(),
             shadow = null,
-            shading = false,
+            shading = true,
             fallback = solid,
         )
     }

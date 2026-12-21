@@ -31,6 +31,7 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.SubcomposeLayout
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -207,6 +208,8 @@ fun AppNavigation(model: AppViewModel, activity: Activity) {
     val landscapePlayer = route == StudioTab.PLAYER.route &&
         LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     val showNavigation = primary != null && !landscapePlayer && WindowInsets.ime.getBottom(density) == 0
+    val wide = useStudioRail(rememberViewportWidthDp(), rememberViewportHeightDp())
+    val showBottomBar = showNavigation && !wide
     val animate = studioMotionEnabled()
     val settingsDirection = if (LocalLayoutDirection.current == LayoutDirection.Rtl) -1 else 1
     val floating = appearance.navigationStyle == NavigationStyle.FLOATING
@@ -221,7 +224,7 @@ fun AppNavigation(model: AppViewModel, activity: Activity) {
         )
     }
     val barOnScreen by remember(hiddenFraction) { derivedStateOf { hiddenFraction.value < 1f } }
-    val captureNavigation = floating && materialReady && showNavigation && barOnScreen
+    val captureNavigation = floating && materialReady && showBottomBar && barOnScreen
     val backdrop = if (captureNavigation && (effects.blur || effects.glass)) {
         rememberLayerBackdrop(backgroundColor = canvas)
     } else null
@@ -300,7 +303,7 @@ fun AppNavigation(model: AppViewModel, activity: Activity) {
         }
     }
     val bottomBar: @Composable () -> Unit = {
-        if (showNavigation) {
+        if (showBottomBar) {
             CompositionLocalProvider(LocalStudioBackdrop provides backdrop) {
                 StudioBottomBar(appearance.tabs, primary, appearance.showLabels, barHeight,
                     appearance.navigationStyle, onSelect = ::tab)
@@ -308,18 +311,28 @@ fun AppNavigation(model: AppViewModel, activity: Activity) {
         }
     }
     val modalIsolated = LocalModalPresence.current?.hasActiveModal == true
+    val feedback = remember(entry?.id) { StudioFeedback() }
     Scaffold(containerColor = StudioTheme.colorScheme.background, contentWindowInsets = WindowInsets(0, 0, 0, 0)) {
         CompositionLocalProvider(
             LocalModalViewportIsolated provides true,
             LocalPlayerSheetHandoff provides sheetHandoff,
+            LocalStudioFeedback provides feedback,
         ) {
-        Box(Modifier.fillMaxSize().background(canvas)
+        Row(Modifier.fillMaxSize().background(canvas)
             .then(if (immersive) Modifier else Modifier.safeDrawingPadding())
             .then(if (modalIsolated) Modifier.clearAndSetSemantics {}.focusProperties { canFocus = false } else Modifier)) {
-            NavigationViewport(bottomBar, hiddenFraction) {
+            AnimatedVisibility(
+                visible = wide && showNavigation,
+                enter = if (animate) expandHorizontally(tween(300), expandFrom = Alignment.Start) +
+                    fadeIn(MusicMotion.tabFadeSpring()) else EnterTransition.None,
+                exit = ExitTransition.None,
+            ) {
+                StudioRail(primary, appearance.showLabels, ::tab)
+            }
+            NavigationViewport(bottomBar, hiddenFraction, feedback.takeUnless { modalIsolated || immersive }) {
                 Box(Modifier.fillMaxSize()
                     .then(if (backdrop == null) Modifier else Modifier.layerBackdrop(backdrop))
-                    .then(if (showNavigation && appearance.hideOnScroll) Modifier.nestedScroll(scroll)
+                    .then(if (showBottomBar && appearance.hideOnScroll) Modifier.nestedScroll(scroll)
                         .pointerInput(gesture) {
                             awaitEachGesture {
                                 awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
@@ -574,6 +587,7 @@ fun AppNavigation(model: AppViewModel, activity: Activity) {
 private fun NavigationViewport(
     bottomBar: @Composable () -> Unit,
     hiddenFraction: State<Float>,
+    feedback: StudioFeedback?,
     content: @Composable () -> Unit,
 ) {
     // Keep the host and the bar measured at their resting sizes throughout the slide.
@@ -585,7 +599,14 @@ private fun NavigationViewport(
             val space = remember(bar.height, density, hiddenFraction) {
                 NavigationBarSpace(bar.height, density, hiddenFraction)
             }
-            CompositionLocalProvider(LocalNavigationBarSpace provides space, content = content)
+            CompositionLocalProvider(LocalNavigationBarSpace provides space) {
+                Box(Modifier.fillMaxSize()) {
+                    content()
+                    if (feedback != null) {
+                        StudioSnackbarHost(feedback, Modifier.align(Alignment.BottomCenter).padding(space.visible))
+                    }
+                }
+            }
         }.single().measure(bounds)
         layout(screen.width, screen.height) {
             screen.placeRelative(0, 0)
@@ -607,27 +628,43 @@ private fun WithPlayerDock(
     val gutters = LocalStudioGutters.current
     val workspace = model.midiWorkspace
     val animate = studioMotionEnabled()
-    Column(Modifier.fillMaxSize().padding(gutters).padding(LocalNavigationBarSpace.current.visible), horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(Modifier.weight(1f).fillMaxWidth()) {
-            CompositionLocalProvider(LocalStudioGutters provides PaddingValues(), content = content)
+    val visible = workspace.songId != null && workspace.report != null
+    val glass = effectiveSurfaceEffects().glass
+    val canvas = StudioTheme.colorScheme.background
+    var dockHeight by remember { mutableIntStateOf(0) }
+    val underlay = if (glass && (visible || dockHeight > 0)) rememberLayerBackdrop(backgroundColor = canvas) else null
+    val inset = with(LocalDensity.current) { dockHeight.toDp() }
+    Box(Modifier.fillMaxSize().padding(gutters).padding(LocalNavigationBarSpace.current.visible)) {
+        // Capture just the scrolling content. The dock samples this sibling layer, never itself.
+        Box(Modifier.fillMaxSize().then(
+            if (underlay == null) Modifier.padding(bottom = inset) else Modifier.layerBackdrop(underlay)
+        )) {
+            val tail = if (underlay == null) 0.dp else inset
+            CompositionLocalProvider(LocalStudioGutters provides PaddingValues(bottom = tail), content = content)
         }
-        AnimatedVisibility(
-            workspace.songId != null && workspace.report != null,
-            enter = if (animate) fadeIn(MusicMotion.tabFadeSpring()) + expandVertically(MusicMotion.dockSizeSpring()) else EnterTransition.None,
-            exit = if (animate) fadeOut(MusicMotion.capsuleFadeSpring()) + shrinkVertically(MusicMotion.dockSizeSpring()) else ExitTransition.None,
-        ) {
-            val runtime by PlaybackPreparation.runtimeState.collectAsStateWithLifecycle()
-            val importing by model.imports.state.collectAsStateWithLifecycle()
-            val busy by model.libraryBusy.collectAsStateWithLifecycle()
-            MiniPlayer(
-                workspace, onOpen, Modifier.widthIn(max = 620.dp).fillMaxWidth(),
-                allowStart = model.rootUiAllowed && !state.loading && !state.playbackInputUnavailable() &&
-                    !importing.active && !busy,
-                title = currentSongTitle(model),
-                readyHint = playerReadyHint(state, model.rootUiAllowed, overlayGranted, runtime.syncStatus == SyncStatus.USER_CONFIRMED),
-                isActiveRoute = isActiveRoute,
-            )
+        val feedback = LocalStudioFeedback.current
+        // Measure outside AnimatedVisibility so removing the dock also reports zero height.
+        Box(Modifier.align(Alignment.BottomCenter).onSizeChanged { dockHeight = it.height }) {
+            androidx.compose.animation.AnimatedVisibility(
+                visible,
+                enter = if (animate) fadeIn(MusicMotion.tabFadeSpring()) + expandVertically(MusicMotion.dockSizeSpring()) else EnterTransition.None,
+                exit = if (animate) fadeOut(MusicMotion.capsuleFadeSpring()) + shrinkVertically(MusicMotion.dockSizeSpring()) else ExitTransition.None,
+            ) {
+                val runtime by PlaybackPreparation.runtimeState.collectAsStateWithLifecycle()
+                val importing by model.imports.state.collectAsStateWithLifecycle()
+                val busy by model.libraryBusy.collectAsStateWithLifecycle()
+                MiniPlayer(
+                    workspace, onOpen, Modifier.widthIn(max = 620.dp).fillMaxWidth(),
+                    backdrop = underlay,
+                    allowStart = model.rootUiAllowed && !state.loading && !state.playbackInputUnavailable() &&
+                        !importing.active && !busy,
+                    title = currentSongTitle(model),
+                    readyHint = playerReadyHint(state, model.rootUiAllowed, overlayGranted, runtime.syncStatus == SyncStatus.USER_CONFIRMED),
+                    isActiveRoute = isActiveRoute,
+                )
+            }
         }
+        if (isActiveRoute && feedback != null) SideEffect { feedback.dockHeightPx = dockHeight }
     }
 }
 

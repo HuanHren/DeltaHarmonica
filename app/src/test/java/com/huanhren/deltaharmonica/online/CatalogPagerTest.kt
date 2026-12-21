@@ -16,6 +16,32 @@ class CatalogPagerTest {
         return OnlineCatalog(entries, false, OnlineIndex(1, entries.size, 0, emptyMap()), nextCursor = cursor)
     }
 
+    @Test fun duplicatePullDoesNotCancelARefreshOrAPageInFlight() = runTest {
+        val requests = mutableListOf<Pair<String?, Boolean>>()
+        val gate = CompletableDeferred<Unit>()
+        val pager = CatalogPager(this) { request, force ->
+            requests += request.cursor to force
+            if (request.cursor != null || force) gate.await()
+            page(1..5, "next")
+        }
+        pager.select(HydraFeed.LATEST, "piano")
+        advanceUntilIdle()
+        pager.more()
+        runCurrent()
+        pager.select(HydraFeed.LATEST, "piano", force = true)
+        runCurrent()
+        assertTrue(pager.state.value.appending)
+        pager.clear()
+        pager.select(HydraFeed.LATEST, "piano", force = true)
+        runCurrent()
+        pager.select(HydraFeed.LATEST, "piano", force = true)
+        runCurrent()
+        gate.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(listOf(null to false, "next" to false, null to true), requests)
+        assertEquals("piano", pager.state.value.request.query)
+    }
+
     @Test fun oneGestureOnePageWithOverlapAndNoUnsolicitedFetch() = runTest {
         val calls = mutableListOf<CatalogRequest>()
         val blocked = CompletableDeferred<Unit>()

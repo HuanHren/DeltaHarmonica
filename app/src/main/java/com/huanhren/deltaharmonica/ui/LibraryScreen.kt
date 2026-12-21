@@ -4,10 +4,9 @@ import com.huanhren.deltaharmonica.message.*
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -81,6 +80,7 @@ internal fun LibraryScreen(
     val playbackIdle = rememberLibraryPlaybackIdle()
     val recent = model.preferences?.recent?.collectAsStateWithLifecycle()?.value.orEmpty()
     val context = LocalContext.current
+    val feedback = LocalStudioFeedback.current
     val musicPreferences = model.musicPreferences ?: remember(context) { MusicCenterPreferences(context) }
     val onlineFavorites by musicPreferences.favoriteEntries.collectAsStateWithLifecycle()
     val workspace = model.midiWorkspace
@@ -139,6 +139,11 @@ internal fun LibraryScreen(
         searchText.setTextAndPlaceCursorAtEnd("")
         searching = false
         keyboard?.hide()
+    }
+    fun showActions(item: SongLibraryItem) {
+        focusManager.clearFocus()
+        keyboard?.hide()
+        actionsId = item.id
     }
     fun select(item: SongLibraryItem, origin: String) {
         keyboard?.hide()
@@ -222,7 +227,7 @@ internal fun LibraryScreen(
                 start = Spacing.page,
                 end = Spacing.page,
                 top = 4.dp,
-                bottom = if (compactLandscape) 8.dp else 16.dp,
+                bottom = LocalStudioGutters.current.calculateBottomPadding() + if (compactLandscape) 8.dp else 16.dp,
             ),
         ) {
             item(key = "start") { Spacer(Modifier.height(1.dp)) }
@@ -291,11 +296,13 @@ internal fun LibraryScreen(
                                         .clip(cardShape)
                                         .background(cardFill, cardShape)
                                         .border(1.dp, cardBorder, cardShape)
-                                        .clickable(
+                                        .combinedClickable(
                                             interactionSource = interaction,
-                                            indication = LocalIndication.current,
+                                            indication = studioPressIndication(),
                                             enabled = recentEnabled,
                                             role = Role.Button,
+                                            onLongClickLabel = stringResource(R.string.library_track_actions, item.displayTitle()),
+                                            onLongClick = { showActions(item) },
                                         ) { select(item, "recent") }
                                         .semantics { selected = current }
                                         .padding(horizontal = Spacing.small, vertical = 6.dp),
@@ -434,11 +441,7 @@ internal fun LibraryScreen(
                     unavailable = item.id in problems,
                     editable = canEdit,
                     onSelect = { select(item, "list") },
-                    onActions = {
-                        focusManager.clearFocus()
-                        keyboard?.hide()
-                        actionsId = item.id
-                    },
+                    onActions = { showActions(item) },
                 )
             }
             item(key = "navigation-tail") {
@@ -512,14 +515,19 @@ internal fun LibraryScreen(
                         select(item, "list")
                     },
                 )
+                val favorite = isFavorite(item)
+                val favoriteResult = stringResource(if (favorite) R.string.library_unfavorited else R.string.library_favorited)
                 ArrowPreference(
-                    title = stringResource(if (isFavorite(item)) R.string.game_music_unfavorite else R.string.game_music_favorite),
+                    title = stringResource(if (favorite) R.string.game_music_unfavorite else R.string.game_music_favorite),
                     enabled = show && canEdit,
                     onClick = {
                         if (!show || !canEdit) return@ArrowPreference
                         actionsId = null
                         error = null
-                        model.toggleSongFavorite(item, musicPreferences) { error = it }
+                        model.toggleSongFavorite(item, musicPreferences) {
+                            error = it
+                            if (it == null) feedback?.show(favoriteResult)
+                        }
                     },
                 )
                 ArrowPreference(
@@ -654,11 +662,13 @@ private fun LibraryRow(
             Modifier.weight(1f).heightIn(min = maxOf(62.dp, Spacing.touchTarget))
                 .hyperPress(rowInteraction, enabled = rowEnabled, pressedScale = 0.985f)
                 .clip(rowShape)
-                .clickable(
+                .combinedClickable(
                     interactionSource = rowInteraction,
-                    indication = LocalIndication.current,
+                    indication = studioPressIndication(),
                     enabled = rowEnabled,
                     role = Role.Button,
+                    onLongClickLabel = stringResource(R.string.library_track_actions, title),
+                    onLongClick = onActions,
                     onClick = onSelect,
                 )
                 .semantics { selected = current }

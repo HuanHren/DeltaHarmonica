@@ -25,6 +25,7 @@ import android.widget.ProgressBar
 import android.widget.SeekBar
 import android.widget.TextView
 import androidx.activity.BackEventCompat
+import androidx.activity.compose.setContent
 import androidx.annotation.StringRes
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
@@ -63,6 +64,10 @@ import com.huanhren.deltaharmonica.ui.LauncherStyle
 import com.huanhren.deltaharmonica.ui.NavigationStyle
 import com.huanhren.deltaharmonica.ui.PlayerPreferences
 import com.huanhren.deltaharmonica.ui.StudioAppearance
+import com.huanhren.deltaharmonica.ui.StudioFeedback
+import com.huanhren.deltaharmonica.ui.StudioRail
+import com.huanhren.deltaharmonica.ui.StudioSnackbarHost
+import com.huanhren.deltaharmonica.ui.theme.DeltaTheme
 import com.huanhren.deltaharmonica.ui.StudioLanguage
 import com.huanhren.deltaharmonica.ui.StudioSeed
 import com.huanhren.deltaharmonica.ui.StudioTab
@@ -326,6 +331,50 @@ class StudioUiDeviceTest {
         compose.onNodeWithTag("nav/player").assertIsDisplayed()
         compose.onNodeWithTag("nav/settings").assertIsDisplayed()
         compose.onNodeWithTag("studio/menu").assertDoesNotExist()
+        val floating = compose.onNodeWithTag("studio/capsule")
+        val left = floating.fetchSemanticsNode().boundsInRoot.left
+        val start = home.fetchSemanticsNode().boundsInRoot.center.x - left
+        val end = player.fetchSemanticsNode().boundsInRoot.center.x - left
+        floating.performTouchInput {
+            down(Offset(start, centerY))
+            moveTo(Offset(end, centerY))
+            cancel()
+        }
+        home.assertIsSelected()
+        assertEquals(start + left, indicator.fetchSemanticsNode().boundsInRoot.center.x, 2f)
+        floating.performTouchInput { swipe(Offset(start, centerY), Offset(end, centerY), durationMillis = 320) }
+        player.assertIsSelected()
+    }
+
+    @Test fun railPreservesFourAccessibleDestinationsWithoutLabels() {
+        val selected = androidx.compose.runtime.mutableStateOf(StudioTab.HOME)
+        onActivity {
+            setContent { DeltaTheme { StudioRail(selected.value, showLabels = false) { selected.value = it } } }
+        }
+        compose.waitForTag("studio/rail", displayed = true)
+        StudioTab.entries.forEach { tab ->
+            val node = compose.onNodeWithTag("nav/${tab.route}")
+            node.assertContentDescriptionEquals(activityString(tab.labelRes())).performClick().assertIsSelected()
+        }
+    }
+
+    @Test fun snackbarReturnsOnCancelAndSupportsSwipeAndAccessibleDismiss() {
+        val feedback = StudioFeedback()
+        onActivity {
+            feedback.show("First")
+            setContent { DeltaTheme { StudioSnackbarHost(feedback) } }
+        }
+        val notice = compose.waitForTag("studio/snackbar", displayed = true)
+        notice.performTouchInput {
+            down(center)
+            moveTo(Offset(0f, centerY))
+            cancel()
+        }
+        notice.assertIsDisplayed().performTouchInput { swipeLeft() }
+        notice.assertDoesNotExist()
+        compose.runOnIdle { feedback.show("Second") }
+        compose.waitForTag("studio/snackbar", displayed = true).performSemanticsAction(SemanticsActions.Dismiss)
+        notice.assertDoesNotExist()
     }
 
     @Test fun capsuleHidesDuringVerticalScrollAndReturnsWhenIdle() {

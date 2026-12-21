@@ -20,7 +20,7 @@
     <string name="blur_live">实时背景模糊</string>
     <string name="blur_scope">模糊底部导航后方的页面内容</string>
     <string name="glass_effect">液态玻璃</string>
-    <string name="glass_scope">为底部导航和游戏悬浮窗增加光泽与描边</string>
+    <string name="glass_scope">为浮动底栏和游戏悬浮窗增加光泽，按下按钮时显示触点高光</string>
     <string name="reduced_effects">简化效果</string>
     <string name="visual_fallback">此设备使用简化表面。</string>
     <string name="home_layout">首页布局</string>

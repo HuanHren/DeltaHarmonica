@@ -55,6 +55,7 @@ internal class PlayerSheetDrag(
     private var distance by mutableFloatStateOf(0f)
     private var rebound: Job? = null
     val offsetPx: Float get() = if (animated) distance * gesture.direction else 0f
+    val previewFraction: Float get() = if (animated) (distance / limit).coerceIn(0f, 1f) else 0f
 
     fun start() {
         rebound?.cancel()

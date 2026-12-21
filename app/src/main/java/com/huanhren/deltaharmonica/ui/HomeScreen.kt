@@ -85,6 +85,7 @@ fun HomeScreen(
             item = featured,
             selected = current || featured != null,
             current = current,
+            playing = current && progress.phase == PlaybackStatus.PLAYING,
             sourceFormat = workspace.sourceFormat.takeIf { current && it.isNotBlank() },
             status = if (current && progress.phase != PlaybackStatus.READY) stringResource(sessionStatus(progress)) else null,
             showOverlayAction = model.rootUiAllowed,
@@ -225,6 +226,7 @@ private fun HomeStageCard(
     item: SongLibraryItem?,
     selected: Boolean,
     current: Boolean,
+    playing: Boolean,
     sourceFormat: String?,
     status: String?,
     showOverlayAction: Boolean,
@@ -243,6 +245,7 @@ private fun HomeStageCard(
         Modifier.fillMaxWidth()
             .clip(shape)
             .background(tinted, shape)
+            .ambientLight(coverId, playing)
             .padding(Spacing.card),
         verticalArrangement = Arrangement.spacedBy(Spacing.item),
     ) {

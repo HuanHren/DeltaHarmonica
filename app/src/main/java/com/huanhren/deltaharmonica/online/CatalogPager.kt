@@ -46,7 +46,7 @@ internal class CatalogPager(
         val request = CatalogRequest(feed, if (feed == HydraFeed.LATEST) query.trim() else "")
         val old = current.value
         val same = old.request.copy(cursor = null) == request
-        if (same && !force && (old.loading || old.catalog != null || old.error != null)) return
+        if (same && (old.loading || !force && (old.catalog != null || old.error != null))) return
         fetch(request, if (same) old.catalog else null, force, debounce)
     }
 

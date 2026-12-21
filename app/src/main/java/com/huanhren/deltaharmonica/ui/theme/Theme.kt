@@ -114,7 +114,7 @@ fun DeltaTheme(appearance: StudioAppearance, content: @Composable () -> Unit) {
     ) {
         MiuixTheme(controller = controller) {
             val indication = if (appearance.reducedEffects || !ValueAnimator.areAnimatorsEnabled()) {
-                ImmediateIndication(MiuixTheme.colorScheme.onSurface.copy(alpha = .12f))
+                StudioIndication(MiuixTheme.colorScheme.onSurface, radial = false)
             } else LocalIndication.current
             // Keep navigation in the same composition when switching the motion preference.
             CompositionLocalProvider(LocalIndication provides indication, content = content)

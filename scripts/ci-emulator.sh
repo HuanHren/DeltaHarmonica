@@ -28,4 +28,4 @@ adb shell am instrument --user 0 -w -r -e class "$base.IsolatedStorageDeviceTest
 if grep -Eq 'FAILURES!!!|INSTRUMENTATION_FAILED|Process crashed|INSTRUMENTATION_STATUS_CODE: -[1-4]' build/emulator-tests.txt; then
     exit 1
 fi
-grep -Eq '^OK \(14 tests\)[[:space:]]*$' build/emulator-tests.txt
+grep -Eq '^OK \(15 tests\)[[:space:]]*$' build/emulator-tests.txt

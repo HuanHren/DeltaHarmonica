@@ -181,6 +181,12 @@ class ProductUiDeviceTest {
         compose.onNodeWithText("雨后的站台").assertExists()
         compose.onNodeWithText("UI-fixture-18").assertDoesNotExist()
         captureStudioFrame(compose, "library-search-light", includeSystemUi = true)
+        compose.onNode(hasText("雨后的站台") and hasAnyAncestor(hasTestTag("library/list")) and hasClickAction())
+            .performTouchInput { longClick() }
+        compose.onNodeWithTag("library/action-open", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithTag("player/start").assertDoesNotExist()
+        instrumentation.runOnMainSync { resumedIsolatedActivity().onBackPressedDispatcher.onBackPressed() }
+        compose.waitForIdle()
         compose.onNodeWithTag("library/actions/${items.last().id}").performClick()
         compose.onNodeWithText(app.getString(R.string.library_rename)).assertExists()
         captureStudioFrame(compose, "library-track-actions")

@@ -90,6 +90,7 @@ internal fun PlayerTransport(
             minHeight = target,
             insideMargin = margin,
             colors = ButtonDefaults.buttonColorsPrimary(),
+            indication = studioPressIndication(StudioTheme.colorScheme.onPrimary),
         ) {
             PlayerButtonLabel(if (showPause) ProductIcon.Pause else ProductIcon.Play, action)
         }
@@ -97,6 +98,7 @@ internal fun PlayerTransport(
             onClick = onStop,
             modifier = Modifier.weight(1f, fill = true).testTag("player/stop"),
             enabled = canStop,
+            indication = studioPressIndication(StudioTheme.colorScheme.error),
             minWidth = maxOf(104.dp, Spacing.touchTarget),
             minHeight = target,
             insideMargin = margin,
