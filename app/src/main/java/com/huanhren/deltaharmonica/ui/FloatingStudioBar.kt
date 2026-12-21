@@ -23,12 +23,10 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.center
 import androidx.compose.ui.geometry.isSpecified
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
@@ -47,6 +45,8 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.huanhren.deltaharmonica.ui.theme.*
+import top.yukonga.miuix.kmp.blur.layerBackdrop
+import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
 import top.yukonga.miuix.kmp.basic.NavigationBar
 import top.yukonga.miuix.kmp.basic.Text
 
@@ -85,12 +85,17 @@ internal fun StudioBottomBar(
                 }
             }
         } else {
-            val shape = RoundedCornerShape(26.dp)
+            val shape = ShapeTokens.pill
+            val effects = effectiveSurfaceEffects()
+            val page = LocalStudioBackdrop.current
+            val liquid = effects.glass && page != null
+            val margin = ((minOf(maxWidth, floatingWidth) - Spacing.touchTarget * tabs.size - 8.dp) / 2)
+                .coerceIn(8.dp, 28.dp)
             Box(
                 Modifier.widthIn(max = floatingWidth)
                     .fillMaxWidth()
-                    .padding(horizontal = Spacing.small)
-                    .padding(bottom = Spacing.small)
+                    .padding(horizontal = margin)
+                    .padding(bottom = 12.dp)
                     .testTag("studio/bar-floating"),
             ) {
                 StudioTabRow(
@@ -98,10 +103,9 @@ internal fun StudioBottomBar(
                     selected,
                     showLabels,
                     height,
-                    modifier = Modifier.studioSurface(shape).clip(shape)
-                        .gravityRim(effectiveSurfaceEffects().glass, 26.dp),
+                    modifier = if (liquid) Modifier else Modifier.studioSurface(shape).clip(shape),
                     floating = true,
-                    sideInset = 6.dp,
+                    sideInset = 4.dp,
                     onSelect = onSelect,
                 )
             }
@@ -162,33 +166,52 @@ private fun StudioTabRow(
     val dark = palette.background.luminance() < 0.2f
     val animate = studioMotionEnabled()
     val effects = effectiveSurfaceEffects()
-    val liquid = floating && effects.glass
+    val page = LocalStudioBackdrop.current
+    val liquid = floating && effects.glass && page != null
+    val icons = if (liquid) rememberLayerBackdrop() else null
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val select by rememberUpdatedState(onSelect)
     val activeIndex = tabs.indexOf(selected)
     var dragSlot by remember(tabs) { mutableIntStateOf(-1) }
     var dragProgress by remember(tabs) { mutableFloatStateOf(Float.NaN) }
     var light by remember { mutableStateOf(Offset(.5f, .5f)) }
-    var touching by remember { mutableStateOf(false) }
+    var pressedIndex by remember { mutableIntStateOf(-1) }
+    var lastDown by remember { mutableLongStateOf(0L) }
+    var expanded by remember { mutableStateOf(false) }
+    // A quick tap may start and finish in a single frame. Let it lift the lens once,
+    // without delaying the destination change or holding it open after a long drag.
+    LaunchedEffect(lastDown, pressedIndex, liquid) {
+        if (lastDown == 0L || !liquid) {
+            expanded = false
+            return@LaunchedEffect
+        }
+        expanded = true
+        if (pressedIndex < 0) {
+            val remaining = 100L - (android.os.SystemClock.uptimeMillis() - lastDown)
+            if (remaining > 0L) kotlinx.coroutines.delay(remaining)
+            expanded = false
+        }
+    }
     var speed by remember { mutableFloatStateOf(0f) }
     // A cancelled swipe can begin and end before Compose observes a dragging frame.
     var releaseCount by remember(tabs) { mutableIntStateOf(0) }
     val dragging = dragSlot >= 0
     val indicator = if (dragging) dragSlot else activeIndex
     val track = remember(tabs) { Animatable(activeIndex.coerceAtLeast(0).toFloat()) }
-    LaunchedEffect(track, activeIndex, dragging, releaseCount, animate) {
+    val preview = if (liquid && pressedIndex >= 0) pressedIndex else activeIndex
+    LaunchedEffect(track, preview, dragging, releaseCount, animate, liquid) {
         if (dragging) return@LaunchedEffect
         // Retain the finger position until the spring can take over without a jump.
         if (dragProgress.isFinite()) {
             track.snapTo(dragProgress)
             dragProgress = Float.NaN
         }
-        val target = activeIndex.coerceAtLeast(0).toFloat()
+        val target = preview.coerceAtLeast(0).toFloat()
         if (liquid) track.animateTo(target, spring(1f, 1000f, .001f))
         else if (animate) track.animateTo(target, MusicMotion.tabTrackSpring())
         else track.snapTo(target)
     }
-    val pressTarget = if (touching && liquid) 1.3928572f else 1f
+    val pressTarget = if (expanded && liquid) 78f / 56f else 1f
     val pillStretch by animateFloatAsState(
         targetValue = if (liquid) pressTarget else if (dragging && animate) 1.05f else 1f,
         animationSpec = if (liquid) spring(.6f, 250f, .001f) else if (animate) MusicMotion.pressSpring(dragging) else snap(),
@@ -198,7 +221,7 @@ private fun StudioTabRow(
         if (liquid) spring(.7f, 250f, .001f) else snap(), label = "studio-tab-height")
     val tension by animateFloatAsState(if (liquid && dragging) speed else 0f,
         if (liquid) spring(.5f, 300f, .01f) else snap(), label = "studio-tab-tension")
-    val shine by animateFloatAsState(if (liquid && touching) 1f else 0f,
+    val shine by animateFloatAsState(if (liquid && expanded) 1f else 0f,
         if (liquid) spring(1f, 1000f, .001f) else snap(), label = "studio-tab-light")
     val pillShape = if (showLabels) RoundedCornerShape(18.dp) else ShapeTokens.pill
     BoxWithConstraints(
@@ -209,7 +232,8 @@ private fun StudioTabRow(
                     val inset = sideInset.toPx().coerceAtMost((size.width - 1) / 2f)
                     val trackWidth = (size.width - 2 * inset).coerceAtLeast(1f)
                     fun lightAt(p: Offset) = Offset((p.x - inset) / trackWidth, p.y / size.height.coerceAtLeast(1))
-                    touching = true
+                    lastDown = android.os.SystemClock.uptimeMillis()
+                    pressedIndex = studioTabAt(down.position.x - inset, trackWidth, tabs.size, rtl)
                     light = lightAt(down.position)
                     var committed: StudioTab? = null
                     try {
@@ -245,7 +269,7 @@ private fun StudioTabRow(
                             change.consume()
                         }
                     } finally {
-                        touching = false
+                        pressedIndex = -1
                         speed = 0f
                         if (dragSlot >= 0) {
                             dragSlot = -1
@@ -259,18 +283,27 @@ private fun StudioTabRow(
             .padding(horizontal = sideInset),
     ) {
         val slotWidth = maxWidth / tabs.size
-        if (indicator >= 0) {
+        fun position() = if (dragProgress.isFinite()) dragProgress else track.value
+        fun visualCenter(): Float {
+            val fraction = (position() + .5f) / tabs.size
+            return if (rtl) 1f - fraction else fraction
+        }
+        val scale = lensScale(pillStretch, pillHeightScale, tension)
+        val lensWidth = slotWidth * scale.x
+        val lensHeight = (height - 8.dp) * scale.y
+        if (liquid) {
+            Box(Modifier.align(Alignment.Center).requiredSize(maxWidth + sideInset * 2, height)
+                .liquidBarBackground(page, effects.blur))
+        }
+        if (indicator >= 0 && !liquid) {
             Box(
                 Modifier.offset {
-                    val position = if (dragProgress.isFinite()) dragProgress else track.value
-                    IntOffset((slotWidth * position).roundToPx(), 0)
+                    IntOffset((slotWidth * position()).roundToPx(), 0)
                 }.width(slotWidth).height(height).testTag("studio/indicator"),
                 contentAlignment = Alignment.Center,
             ) {
-                val pillWidth = if (liquid) (slotWidth / 1.36f).coerceIn(32.dp, 70.dp)
-                    else (slotWidth - 12.dp).coerceIn(44.dp, if (showLabels) 74.dp else 56.dp)
-                val pillHeight = if (liquid) (height / 1.43f).coerceAtMost(48.dp)
-                    else (height - 10.dp).coerceIn(32.dp, if (showLabels) 48.dp else 40.dp)
+                val pillWidth = (slotWidth - 12.dp).coerceIn(44.dp, if (showLabels) 74.dp else 56.dp)
+                val pillHeight = (height - 10.dp).coerceIn(32.dp, if (showLabels) 48.dp else 40.dp)
                 Box(
                     Modifier.size(pillWidth, pillHeight)
                         .graphicsLayer {
@@ -278,41 +311,32 @@ private fun StudioTabRow(
                             scaleX = scale.x
                             scaleY = scale.y
                         }
-                        .then(if (liquid) Modifier.studioSurface(pillShape, fill = palette.primaryContainer)
-                            else Modifier.background(palette.primaryContainer.copy(alpha = if (dark) .78f else .88f), pillShape))
-                        .clip(pillShape)
-                        .drawBehind {
-                            if (!floating || !effects.glass || size.minDimension <= 0f) return@drawBehind
-                            val intensity = shine.coerceIn(0f, 1f)
-                            if (intensity == 0f) return@drawBehind
-                            val center = highlightCenter(Offset(light.x * size.width, light.y * size.height), size)
-                            drawRect(Brush.radialGradient(
-                                listOf(Color.White.copy(alpha = if (dark) .16f else .40f), Color.Transparent),
-                                center = center, radius = size.maxDimension * .7f,
-                            ), alpha = intensity)
-                        }
+                        .background(palette.primaryContainer.copy(alpha = if (dark) .78f else .88f), pillShape)
                         .border(1.dp, palette.primary.copy(alpha = if (dark) 0.28f else 0.16f), pillShape),
                 )
             }
         }
-        Row(Modifier.fillMaxWidth()) {
+        val inkLayer = if (icons != null && indicator >= 0) {
+            Modifier.outsideLens(lensWidth, lensHeight, ::visualCenter).layerBackdrop(icons)
+        } else Modifier
+        Row(Modifier.fillMaxWidth().then(inkLayer)) {
             tabs.forEachIndexed { index, tab ->
                 val isSelected = index == indicator
                 val label = stringResource(tab.labelRes())
                 val interaction = remember { MutableInteractionSource() }
                 val pressed by interaction.collectIsPressedAsState()
                 val pressScale by animateFloatAsState(
-                    targetValue = if (pressed && animate) 0.93f else 1f,
+                    targetValue = if (pressed && animate && !liquid) 0.93f else 1f,
                     animationSpec = if (animate) MusicMotion.pressSpring(pressed) else snap(),
                     label = "studio-press",
                 )
                 val activeLift by animateFloatAsState(
-                    targetValue = if (isSelected && animate) 1.04f else 1f,
+                    targetValue = if (isSelected && animate && !liquid) 1.04f else 1f,
                     animationSpec = if (animate) MusicMotion.pressSpring(false) else snap(),
                     label = "studio-lift",
                 )
                 val tint by animateColorAsState(
-                    targetValue = if (isSelected) palette.primary else palette.onSurfaceSecondary,
+                    targetValue = if (liquid) palette.onSurface else if (isSelected) palette.primary else palette.onSurfaceSecondary,
                     animationSpec = if (animate) MusicMotion.tabColorSpring() else snap(),
                     label = "studio-tab-color",
                 )
@@ -336,11 +360,11 @@ private fun StudioTabRow(
                     ProductGlyph(
                         tab.icon,
                         tint,
-                        Modifier.size(22.dp).graphicsLayer {
+                        Modifier.size(if (liquid) 24.dp else 22.dp).graphicsLayer {
                             scaleX = activeLift
                             scaleY = activeLift
                         },
-                        weight = if (isSelected) 600f else 410f,
+                        weight = if (isSelected || liquid) 600f else 410f,
                     )
                     if (showLabels) {
                         Text(
@@ -351,6 +375,22 @@ private fun StudioTabRow(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
+                    }
+                }
+            }
+        }
+        if (indicator >= 0 && icons != null && page != null) {
+            Box(
+                Modifier.offset { IntOffset((slotWidth * position()).roundToPx(), 0) }
+                    .width(slotWidth).height(height).testTag("studio/indicator"),
+                contentAlignment = Alignment.Center,
+            ) {
+                val density = androidx.compose.ui.platform.LocalDensity.current
+                val trackWidth = slotWidth * tabs.size
+                NavigationLens(page, icons, lensWidth, lensHeight, shine) {
+                    with(density) {
+                        Offset((light.x - visualCenter()) * trackWidth.toPx() + lensWidth.toPx() / 2,
+                            (light.y - .5f) * height.toPx() + lensHeight.toPx() / 2)
                     }
                 }
             }

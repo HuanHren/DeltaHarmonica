@@ -278,7 +278,7 @@ fun PlayerScreen(
                 // Keep the cover size fixed while the scroll viewport gains or loses space.
                 val viewportHeight = (maxHeight - navigation.height).coerceAtLeast(0.dp)
                 Column(
-                    Modifier.widthIn(max = 940.dp).fillMaxWidth().padding(navigation.visible)
+                    Modifier.widthIn(max = 940.dp).fillMaxWidth().padding(navigation.viewport)
                         .testTag("player/scroll")
                         .verticalScroll(key(visual) { rememberScrollState() }, overscrollEffect = null)
                         .padding(navigation.hidden)

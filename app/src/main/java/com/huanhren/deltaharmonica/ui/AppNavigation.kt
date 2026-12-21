@@ -213,7 +213,8 @@ fun AppNavigation(model: AppViewModel, activity: Activity) {
     val animate = studioMotionEnabled()
     val settingsDirection = if (LocalLayoutDirection.current == LayoutDirection.Rtl) -1 else 1
     val floating = appearance.navigationStyle == NavigationStyle.FLOATING
-    val navLabelSpace = if (appearance.showLabels) 18.dp * density.fontScale.coerceAtLeast(1f) else 4.dp
+    val labelHeight = if (floating) 16.dp else 18.dp
+    val navLabelSpace = if (appearance.showLabels) labelHeight * density.fontScale.coerceAtLeast(1f) else 4.dp
     val barHeight = Spacing.touchTarget + navLabelSpace
     val canvas = StudioTheme.colorScheme.background
     val hiddenFraction = key(capsuleScroll) {
@@ -259,8 +260,7 @@ fun AppNavigation(model: AppViewModel, activity: Activity) {
             }
             tabDirection() != 0 -> {
                 val dir = tabDirection()
-                fadeIn(MusicMotion.tabFadeSpring()) +
-                    slideInHorizontally(MusicMotion.tabOffsetSpring()) { dir * it / 16 }
+                slideInHorizontally(MusicMotion.tabOffsetSpring()) { dir * it }
             }
             else -> fadeIn(MusicMotion.tabFadeSpring())
         }
@@ -273,8 +273,7 @@ fun AppNavigation(model: AppViewModel, activity: Activity) {
             targetState.openedFromSong() -> songExit
             tabDirection() != 0 -> {
                 val dir = tabDirection()
-                fadeOut(MusicMotion.tabFadeSpring()) +
-                    slideOutHorizontally(MusicMotion.tabOffsetSpring()) { -dir * it / 20 }
+                slideOutHorizontally(MusicMotion.tabOffsetSpring()) { -dir * it }
             }
             else -> fadeOut(MusicMotion.tabFadeSpring())
         }
@@ -329,7 +328,7 @@ fun AppNavigation(model: AppViewModel, activity: Activity) {
             ) {
                 StudioRail(primary, appearance.showLabels, ::tab)
             }
-            NavigationViewport(bottomBar, hiddenFraction, feedback.takeUnless { modalIsolated || immersive }) {
+            NavigationViewport(bottomBar, hiddenFraction, floating && effects.glass, feedback.takeUnless { modalIsolated || immersive }) {
                 Box(Modifier.fillMaxSize()
                     .then(if (backdrop == null) Modifier else Modifier.layerBackdrop(backdrop))
                     .then(if (showBottomBar && appearance.hideOnScroll) Modifier.nestedScroll(scroll)
@@ -587,6 +586,7 @@ fun AppNavigation(model: AppViewModel, activity: Activity) {
 private fun NavigationViewport(
     bottomBar: @Composable () -> Unit,
     hiddenFraction: State<Float>,
+    overlay: Boolean,
     feedback: StudioFeedback?,
     content: @Composable () -> Unit,
 ) {
@@ -596,8 +596,8 @@ private fun NavigationViewport(
             .single().measure(bounds.copy(minHeight = 0))
         val screen = subcompose("content") {
             val density = LocalDensity.current
-            val space = remember(bar.height, density, hiddenFraction) {
-                NavigationBarSpace(bar.height, density, hiddenFraction)
+            val space = remember(bar.height, density, hiddenFraction, overlay) {
+                NavigationBarSpace(bar.height, density, hiddenFraction, overlay)
             }
             CompositionLocalProvider(LocalNavigationBarSpace provides space) {
                 Box(Modifier.fillMaxSize()) {
@@ -634,7 +634,7 @@ private fun WithPlayerDock(
     var dockHeight by remember { mutableIntStateOf(0) }
     val underlay = if (glass && (visible || dockHeight > 0)) rememberLayerBackdrop(backgroundColor = canvas) else null
     val inset = with(LocalDensity.current) { dockHeight.toDp() }
-    Box(Modifier.fillMaxSize().padding(gutters).padding(LocalNavigationBarSpace.current.visible)) {
+    Box(Modifier.fillMaxSize().padding(gutters).padding(LocalNavigationBarSpace.current.viewport)) {
         // Capture just the scrolling content. The dock samples this sibling layer, never itself.
         Box(Modifier.fillMaxSize().then(
             if (underlay == null) Modifier.padding(bottom = inset) else Modifier.layerBackdrop(underlay)
@@ -644,7 +644,9 @@ private fun WithPlayerDock(
         }
         val feedback = LocalStudioFeedback.current
         // Measure outside AnimatedVisibility so removing the dock also reports zero height.
-        Box(Modifier.align(Alignment.BottomCenter).onSizeChanged { dockHeight = it.height }) {
+        Box(Modifier.align(Alignment.BottomCenter)
+            .padding(LocalNavigationBarSpace.current.dock)
+            .onSizeChanged { dockHeight = it.height }) {
             androidx.compose.animation.AnimatedVisibility(
                 visible,
                 enter = if (animate) fadeIn(MusicMotion.tabFadeSpring()) + expandVertically(MusicMotion.dockSizeSpring()) else EnterTransition.None,

@@ -1132,8 +1132,10 @@ private fun captureIsolatedFrame(name: String, includeSystemUi: Boolean = false)
         image = Bitmap.createBitmap(window.decorView.width, window.decorView.height, Bitmap.Config.ARGB_8888)
         PixelCopy.request(window, image, { result -> status = result; finished.countDown() }, Handler(Looper.getMainLooper()))
     }
+    // Timeout does not cancel PixelCopy. Never recycle a bitmap still owned by RenderThread.
+    check(finished.await(15, TimeUnit.SECONDS)) { "Window capture timed out ($name)" }
     try {
-        check(finished.await(5, TimeUnit.SECONDS) && status == PixelCopy.SUCCESS) { "Window capture failed ($status)" }
+        check(status == PixelCopy.SUCCESS) { "Window capture failed ($status)" }
         saveFrame(image, folder.resolve("$name.png"), app)
     } finally {
         image.recycle()

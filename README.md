@@ -6,21 +6,23 @@
 
 《三角洲行动》Android 口琴演奏助手。支持在线搜谱、MIDI 导入、可视化试听、游戏内悬浮窗校准与自动演奏，可备份和迁移个人曲库。
 
-**[下载 v2.8.0 正式版 APK](https://github.com/HuanHren/DeltaHarmonica/releases/download/v2.8.0/DeltaHarmonica-v2.8.0-release.apk)** · [文件校验值](https://github.com/HuanHren/DeltaHarmonica/releases/download/v2.8.0/SHA256SUMS.txt) · [更新日志](CHANGELOG.md)
+**[下载 v2.8.1 正式版 APK](https://github.com/HuanHren/DeltaHarmonica/releases/download/v2.8.1/DeltaHarmonica-v2.8.1-release.apk)** · [文件校验值](https://github.com/HuanHren/DeltaHarmonica/releases/download/v2.8.1/SHA256SUMS.txt) · [更新日志](CHANGELOG.md)
 
 ## 安装与升级
 
 支持 Android 8.0 及以上版本。最新版也可从 [GitHub Releases](https://github.com/HuanHren/DeltaHarmonica/releases/latest) 下载，请选择以 `-release.apk` 结尾的文件。
 
-- **已安装 GitHub v2.5.1 至 v2.7.0**　直接打开新 APK，确认更新即可。保留原应用和数据。
+- **已安装 GitHub v2.5.1 至 v2.8.0**　直接打开新 APK，确认更新即可。保留原应用和数据。
 - **仍在使用 v2.5.0**　旧版签名不同。先导出曲谱、确认文件可用并记录校准和偏好，再卸载旧版、安装新版。卸载会删除应用私有数据。
 - **提示签名冲突**　先停止安装并核对来源。不要为绕过提示清除数据。
 
-## v2.8.0 界面与手势
+## v2.8.1 界面与手势
 
 在「设置 → 外观与主题」选择「浮动底栏」，打开「液态玻璃」和「实时背景模糊」。实时玻璃需要 Android 13 或以上版本、非低内存设备且系统动画已开启。勾选「简化效果」可关闭动效。宽度至少 840dp 且高度至少 480dp 的窗口会自动使用侧栏。
 
-在在线曲库顶部下拉可刷新当前目录。长按本地曲目或最近播放卡片可打开操作菜单。上滑迷你播放器展开演奏页，下滑收起。
+按住浮动底栏并左右拖动，可看到透镜放大并折射图标和文字。长按曲目或最近播放卡片，操作菜单会从手指附近展开。也可以点曲目右侧的「更多」打开菜单。
+
+在在线曲库顶部下拉可刷新当前目录。上滑迷你播放器展开演奏页，下滑收起。
 
 ## 第一次使用
 

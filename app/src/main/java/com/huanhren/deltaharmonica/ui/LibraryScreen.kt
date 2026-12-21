@@ -26,7 +26,21 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.platform.LocalLayoutDirection
+import top.yukonga.miuix.kmp.blur.layerBackdrop
+import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
+import top.yukonga.miuix.kmp.glass.GlassPopup
+import top.yukonga.miuix.kmp.glass.GlassPopupItem
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -93,7 +107,9 @@ internal fun LibraryScreen(
     var source by rememberSaveable { mutableStateOf<SongSourceType?>(null) }
     var favoritesOnly by rememberSaveable { mutableStateOf(false) }
     var filters by rememberSaveable { mutableStateOf(false) }
-    var actionsId by rememberSaveable { mutableStateOf<String?>(null) }
+    var actionsId by remember { mutableStateOf<String?>(null) }
+    var menuPoint by remember { mutableStateOf(Offset.Zero) }
+    var menuOpen by remember { mutableStateOf(false) }
     var renameId by rememberSaveable { mutableStateOf<String?>(null) }
     var deleteId by rememberSaveable { mutableStateOf<String?>(null) }
     val renameText = rememberTextFieldState()
@@ -140,10 +156,14 @@ internal fun LibraryScreen(
         searching = false
         keyboard?.hide()
     }
-    fun showActions(item: SongLibraryItem) {
+    fun showActions(item: SongLibraryItem, point: Offset) {
         focusManager.clearFocus()
         keyboard?.hide()
+        // A notice sits above the page and would intercept presses on the new menu.
+        feedback?.let { host -> host.current?.let(host::dismiss) }
         actionsId = item.id
+        menuPoint = point
+        menuOpen = true
     }
     fun select(item: SongLibraryItem, origin: String) {
         keyboard?.hide()
@@ -159,8 +179,16 @@ internal fun LibraryScreen(
         snapshotFlow { searchText.text.toString() }.drop(1).collect { searchList.requestScrollToItem(0) }
     }
     val headerScroll = if (searching || header == null) Modifier else Modifier.nestedScroll(header.nestedScrollConnection)
+    val effects = effectiveSurfaceEffects()
+    val menuBackdrop = if (effects.glass && effects.blur && actionsId != null) {
+        rememberLayerBackdrop(backgroundColor = colors.background)
+    } else null
+    LaunchedEffect(isCurrentEntry, actionsId in byId) {
+        if (!isCurrentEntry || actionsId !in byId) menuOpen = false
+    }
     Column(
-        Modifier.fillMaxSize().background(colors.background).then(headerScroll),
+        Modifier.fillMaxSize().then(if (menuBackdrop == null) Modifier else Modifier.layerBackdrop(menuBackdrop))
+            .background(colors.background).then(headerScroll),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         if (searching) {
@@ -286,12 +314,13 @@ internal fun LibraryScreen(
                             items(history, key = SongLibraryItem::id) { item ->
                                 val current = workspace.songId == item.id
                                 val interaction = remember { MutableInteractionSource() }
+                                val anchor = remember { TrackMenuAnchor() }
                                 val recentEnabled = (canEdit || current) && item.id !in problems
                                 val cardShape = RoundedCornerShape(14.dp)
                                 val cardFill = if (current) lerp(colors.surface, colors.primaryContainer, 0.45f) else colors.surface
                                 val cardBorder = if (current) colors.primary.copy(alpha = 0.42f) else colors.outline.copy(alpha = 0.22f)
                                 Row(
-                                    Modifier.width(recentWidth).heightIn(min = Spacing.touchTarget)
+                                    Modifier.width(recentWidth).heightIn(min = Spacing.touchTarget).then(anchor.modifier)
                                         .hyperPress(interaction, enabled = recentEnabled, pressedScale = 0.96f)
                                         .clip(cardShape)
                                         .background(cardFill, cardShape)
@@ -302,7 +331,7 @@ internal fun LibraryScreen(
                                             enabled = recentEnabled,
                                             role = Role.Button,
                                             onLongClickLabel = stringResource(R.string.library_track_actions, item.displayTitle()),
-                                            onLongClick = { showActions(item) },
+                                            onLongClick = { showActions(item, anchor.point()) },
                                         ) { select(item, "recent") }
                                         .semantics { selected = current }
                                         .padding(horizontal = Spacing.small, vertical = 6.dp),
@@ -441,12 +470,77 @@ internal fun LibraryScreen(
                     unavailable = item.id in problems,
                     editable = canEdit,
                     onSelect = { select(item, "list") },
-                    onActions = { showActions(item) },
+                    onActions = { showActions(item, it) },
                 )
             }
             item(key = "navigation-tail") {
                 Spacer(Modifier.padding(LocalNavigationBarSpace.current.hidden))
             }
+        }
+    }
+    val target = byId[actionsId]
+    val show = menuOpen && isCurrentEntry && target != null
+    val left = menuPoint.x < LocalWindowInfo.current.containerSize.width / 2f
+    val start = left == (LocalLayoutDirection.current == LayoutDirection.Ltr)
+    // Keep the host composed across both edges so the spring can return to the touch.
+    Box(Modifier.fillMaxSize().padding(LocalNavigationBarSpace.current.dock).padding(LocalStudioGutters.current)) {
+        GlassPopup(
+            show = show,
+            onDismissRequest = { menuOpen = false },
+            anchorBounds = Rect(menuPoint, menuPoint),
+            backdrop = menuBackdrop,
+            horizontalAlignment = if (start) Alignment.Start else Alignment.End,
+            modifier = Modifier.testTag("library/track-popup"),
+        ) {
+            val item = target ?: return@GlassPopup
+            val open by rememberUpdatedState(menuOpen)
+            DisposableEffect(item.id) {
+                onDispose { if (!open && actionsId == item.id) actionsId = null }
+            }
+            GlassPopupItem(
+                text = stringResource(R.string.nav_player),
+                modifier = Modifier.testTag("library/action-open"),
+                enabled = show && item.id !in problems && (canEdit || workspace.songId == item.id),
+                onClick = {
+                    if (!show) return@GlassPopupItem
+                    menuOpen = false
+                    select(item, "list")
+                },
+            )
+            val favorite = isFavorite(item)
+            val favoriteResult = stringResource(if (favorite) R.string.library_unfavorited else R.string.library_favorited)
+            GlassPopupItem(
+                text = stringResource(if (favorite) R.string.game_music_unfavorite else R.string.game_music_favorite),
+                enabled = show && canEdit,
+                onClick = {
+                    if (!show || !canEdit) return@GlassPopupItem
+                    menuOpen = false
+                    error = null
+                    model.toggleSongFavorite(item, musicPreferences) {
+                        error = it
+                        if (it == null && !menuOpen) feedback?.show(favoriteResult)
+                    }
+                },
+            )
+            GlassPopupItem(
+                text = stringResource(R.string.library_rename),
+                enabled = show && canEdit,
+                onClick = {
+                    if (!show || !canEdit) return@GlassPopupItem
+                    menuOpen = false
+                    renameText.setTextAndPlaceCursorAtEnd(item.displayName)
+                    renameId = item.id
+                },
+            )
+            GlassPopupItem(
+                text = stringResource(R.string.library_delete_track),
+                enabled = show && canEdit,
+                onClick = {
+                    if (!show || !canEdit) return@GlassPopupItem
+                    menuOpen = false
+                    deleteId = item.id
+                },
+            )
         }
     }
     ProductSheet(stringResource(R.string.library_filters), { filters = false }, show = filters) {
@@ -486,79 +580,6 @@ internal fun LibraryScreen(
                 enabled = filters,
                 onSelectedIndexChange = { if (filters) sort = SongSort.entries[it] },
             )
-        }
-    }
-    var pendingTrackModal by remember { mutableStateOf<(() -> Unit)?>(null) }
-    ModalSlot(byId[actionsId]) { item, show, onDismissFinished ->
-        ProductSheet(
-            item.displayTitle(),
-            { actionsId = null },
-            show = show,
-            onDismissFinished = {
-                onDismissFinished()
-                val nextModal = pendingTrackModal
-                pendingTrackModal = null
-                nextModal?.invoke()
-            },
-        ) {
-            Column(
-                Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(Spacing.small),
-            ) {
-                ArrowPreference(
-                    title = stringResource(R.string.nav_player),
-                    modifier = Modifier.testTag("library/action-open"),
-                    enabled = show && item.id !in problems && (canEdit || workspace.songId == item.id),
-                    onClick = {
-                        if (!show) return@ArrowPreference
-                        actionsId = null
-                        select(item, "list")
-                    },
-                )
-                val favorite = isFavorite(item)
-                val favoriteResult = stringResource(if (favorite) R.string.library_unfavorited else R.string.library_favorited)
-                ArrowPreference(
-                    title = stringResource(if (favorite) R.string.game_music_unfavorite else R.string.game_music_favorite),
-                    enabled = show && canEdit,
-                    onClick = {
-                        if (!show || !canEdit) return@ArrowPreference
-                        actionsId = null
-                        error = null
-                        model.toggleSongFavorite(item, musicPreferences) {
-                            error = it
-                            if (it == null) feedback?.show(favoriteResult)
-                        }
-                    },
-                )
-                ArrowPreference(
-                    title = stringResource(R.string.library_rename),
-                    enabled = show && canEdit,
-                    onClick = {
-                        if (!show || !canEdit) return@ArrowPreference
-                        val targetId = item.id
-                        val initialName = item.displayName
-                        pendingTrackModal = {
-                            if (targetId in byId) {
-                                renameId = targetId
-                                renameText.setTextAndPlaceCursorAtEnd(initialName)
-                            }
-                        }
-                        actionsId = null
-                    },
-                )
-                ArrowPreference(
-                    title = stringResource(R.string.library_delete_track),
-                    enabled = show && canEdit,
-                    onClick = {
-                        if (!show || !canEdit) return@ArrowPreference
-                        val targetId = item.id
-                        pendingTrackModal = {
-                            if (targetId in byId) deleteId = targetId
-                        }
-                        actionsId = null
-                    },
-                )
-            }
         }
     }
     ModalSlot(byId[renameId]) { item, show, onDismissFinished ->
@@ -642,12 +663,14 @@ private fun LibraryRow(
     unavailable: Boolean,
     editable: Boolean,
     onSelect: () -> Unit,
-    onActions: () -> Unit,
+    onActions: (Offset) -> Unit,
 ) {
     val colors = StudioTheme.colorScheme
     val title = item.displayTitle()
     val rowShape = RoundedCornerShape(12.dp)
     val rowInteraction = remember { MutableInteractionSource() }
+    val anchor = remember { TrackMenuAnchor() }
+    val more = remember { TrackMenuAnchor() }
     val rowEnabled = (editable || current) && !unavailable
     Row(
         Modifier.fillMaxWidth()
@@ -660,6 +683,7 @@ private fun LibraryRow(
     ) {
         Row(
             Modifier.weight(1f).heightIn(min = maxOf(62.dp, Spacing.touchTarget))
+                .then(anchor.modifier)
                 .hyperPress(rowInteraction, enabled = rowEnabled, pressedScale = 0.985f)
                 .clip(rowShape)
                 .combinedClickable(
@@ -668,7 +692,7 @@ private fun LibraryRow(
                     enabled = rowEnabled,
                     role = Role.Button,
                     onLongClickLabel = stringResource(R.string.library_track_actions, title),
-                    onLongClick = onActions,
+                    onLongClick = { onActions(anchor.point()) },
                     onClick = onSelect,
                 )
                 .semantics { selected = current }
@@ -707,8 +731,8 @@ private fun LibraryRow(
         MusicIconButton(
             ProductIcon.More,
             stringResource(R.string.library_track_actions, title),
-            onActions,
-            Modifier.testTag("library/actions/${item.id}"),
+            { onActions(more.point()) },
+            more.modifier.testTag("library/actions/${item.id}"),
             foreground = colors.onSurfaceSecondary,
         )
     }
@@ -719,4 +743,24 @@ private fun LibraryRow(
 private fun LibraryDivider() {
     val pixel = with(LocalDensity.current) { 1.toDp() }
     HorizontalDivider(thickness = pixel)
+}
+
+// Observe the press without taking slop, cancellation or haptics from combinedClickable.
+private class TrackMenuAnchor {
+    private var layout: LayoutCoordinates? = null
+    private var down: Offset? = null
+    val modifier = Modifier.onGloballyPositioned { layout = it }.pointerInput(this) {
+        awaitEachGesture {
+            val press = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            down = layout?.takeIf { it.isAttached }?.localToWindow(press.position)
+        }
+    }
+
+    fun point(): Offset {
+        val touch = down
+        down = null
+        if (touch != null) return touch
+        val node = layout?.takeIf { it.isAttached } ?: return Offset.Zero
+        return node.localToWindow(Offset(node.size.width / 2f, node.size.height / 2f))
+    }
 }

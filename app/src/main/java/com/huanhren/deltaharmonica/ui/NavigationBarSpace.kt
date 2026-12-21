@@ -18,6 +18,7 @@ internal class NavigationBarSpace(
     private val heightPx: Int,
     private val density: Density,
     private val hiddenFraction: State<Float>,
+    private val overlay: Boolean = false,
 ) {
     val height = with(density) { heightPx.toDp() }
     private val visiblePx get() = visibleNavigationPixels(heightPx, hiddenFraction.value)
@@ -25,8 +26,11 @@ internal class NavigationBarSpace(
     val visible: PaddingValues = object : PaddingValues by PaddingValues() {
         override fun calculateBottomPadding(): Dp = with(density) { visiblePx.toDp() }
     }
+    // A floating bar samples real scrolling content all the way to the screen edge.
+    val viewport: PaddingValues = if (overlay) PaddingValues() else visible
+    val dock: PaddingValues = if (overlay) visible else PaddingValues()
     val hidden: PaddingValues = object : PaddingValues by PaddingValues() {
-        override fun calculateBottomPadding(): Dp = with(density) { (heightPx - visiblePx).toDp() }
+        override fun calculateBottomPadding(): Dp = with(density) { (if (overlay) heightPx else heightPx - visiblePx).toDp() }
     }
 }
 

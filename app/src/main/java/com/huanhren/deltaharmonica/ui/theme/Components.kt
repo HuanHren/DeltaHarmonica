@@ -167,7 +167,7 @@ fun Page(
             Column(
                 modifier.fillMaxSize()
                     .padding(padding)
-                    .padding(navigation.visible)
+                    .padding(navigation.viewport)
                     .then(headerScroll)
                     .verticalScroll(rememberScrollState())
                     .padding(navigation.hidden)

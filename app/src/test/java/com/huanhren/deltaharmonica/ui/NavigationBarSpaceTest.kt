@@ -6,6 +6,21 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class NavigationBarSpaceTest {
+    @Test fun floatingGlassKeepsTheScrollingViewportBehindTheEntireBar() {
+        val density = Density(2.625f)
+        val fraction = mutableFloatStateOf(0f)
+        val space = NavigationBarSpace(188, density, fraction, overlay = true)
+        with(density) {
+            for (step in 0..20) {
+                fraction.floatValue = step / 20f
+                assertEquals(0, space.viewport.calculateBottomPadding().roundToPx())
+                assertEquals(188, space.hidden.calculateBottomPadding().roundToPx())
+                assertEquals(visibleNavigationPixels(188, fraction.floatValue),
+                    space.visible.calculateBottomPadding().roundToPx())
+            }
+        }
+    }
+
     @Test fun draggingAndReversingKeepTheSameLastScrollPosition() {
         val density = Density(2.625f)
         val fraction = mutableFloatStateOf(0f)

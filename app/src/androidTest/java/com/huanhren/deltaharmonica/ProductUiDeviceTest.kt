@@ -37,6 +37,7 @@ import com.huanhren.deltaharmonica.ui.AppViewModel
 import com.huanhren.deltaharmonica.ui.MidiWorkspace
 import com.huanhren.deltaharmonica.ui.MiniPlayer
 import com.huanhren.deltaharmonica.ui.PlayerProgress
+import com.huanhren.deltaharmonica.ui.NavigationStyle
 import com.huanhren.deltaharmonica.ui.StudioAppearance
 import com.huanhren.deltaharmonica.ui.theme.DeltaTheme
 import com.huanhren.deltaharmonica.ui.theme.ThemeMode
@@ -93,10 +94,18 @@ class ProductUiDeviceTest {
         compose.onNodeWithTag("nav/player").assertIsSelected()
     }
 
-    @Test fun libraryScrollsAndFiltersManySongs() {
+    @Test fun libraryScrollsAndFiltersManySongs() = exerciseLibrary(false)
+
+    @Test fun floatingLensAndTouchMenus() = exerciseLibrary(true)
+
+    private fun exerciseLibrary(floating: Boolean) {
+        if (floating) instrumentation.runOnMainSync {
+            app.preferences.updateAppearance { StudioAppearance(theme = ThemeMode.LIGHT, navigationStyle = NavigationStyle.FLOATING) }
+        }
         startIsolatedMainActivity()
         val isolated = app as IsolatedTestApplication
-        val songs = SongLibraryRepository(isolated.newTestDirectory("product-library"))
+        val fixture = if (floating) "product-glass-library" else "product-library"
+        val songs = SongLibraryRepository(isolated.newTestDirectory(fixture))
         val store = ViewModelStore()
         lateinit var model: AppViewModel
         try {
@@ -118,6 +127,12 @@ class ProductUiDeviceTest {
             compose.onNodeWithTag("nav/home").assertIsDisplayed()
             compose.onNodeWithTag("studio/menu").assertDoesNotExist()
             compose.waitUntil(5000) { !model.libraryLoading.value }
+            if (floating) {
+                compose.onNodeWithTag("nav/library").performClick()
+                compose.waitForTag("library/list", displayed = true)
+                populateAndCheckLibrary(songs, captureGlass = true)
+                return
+            }
             captureStudioFrame(compose, "home-first-use")
             compose.onNodeWithTag("nav/library").performClick()
             val emptyLibrary = app.getString(R.string.library_empty)
@@ -143,7 +158,7 @@ class ProductUiDeviceTest {
         }
     }
 
-    private fun populateAndCheckLibrary(songs: SongLibraryRepository): String {
+    private fun populateAndCheckLibrary(songs: SongLibraryRepository, captureGlass: Boolean = false): String {
         fun script(index: Int) = PerformanceScript(1, "profile", "fingerprint", "fixture-$index", 0,
             MonophonyPolicy.HIGHEST_NOTE, false, List(32) { event ->
                 ScriptEvent(event * 630L, 260, 60, "NOTE_1", Region.NATURAL, false)
@@ -163,6 +178,40 @@ class ProductUiDeviceTest {
             }
         }
         compose.onNodeWithTag("library/list").performScrollToIndex(0)
+        if (captureGlass) {
+            val capsule = compose.waitForTag("studio/capsule", displayed = true)
+            val label = compose.onNodeWithTag("nav/library")
+            val x = label.fetchSemanticsNode().boundsInRoot.center.x - capsule.fetchSemanticsNode().boundsInRoot.left
+            captureStudioFrame(compose, "glass-rest")
+            capsule.performTouchInput { down(Offset(x, centerY)) }
+            captureStudioFrame(compose, "glass-pressed")
+            capsule.performTouchInput { moveTo(Offset(centerX, centerY), delayMillis = 120) }
+            captureStudioFrame(compose, "glass-drag")
+            capsule.performTouchInput { cancel() }
+            label.assertIsSelected()
+            assertEquals(label.fetchSemanticsNode().boundsInRoot.center.x,
+                compose.onNodeWithTag("studio/indicator").fetchSemanticsNode().boundsInRoot.center.x, 2f)
+            val entry = compose.onNodeWithTag("library/actions/${items.last().id}")
+            entry.performClick()
+            val menu = compose.waitForTag("library/track-popup", displayed = true)
+            val bounds = compose.onNodeWithTag("library/action-open", useUnmergedTree = true)
+                .fetchSemanticsNode().boundsInRoot
+            assertTrue(bounds.width < compose.onRoot().fetchSemanticsNode().boundsInRoot.width * .85f)
+            assertTrue(bounds.center.x < entry.fetchSemanticsNode().boundsInRoot.center.x)
+            captureStudioFrame(compose, "glass-menu")
+            instrumentation.runOnMainSync { resumedIsolatedActivity().onBackPressedDispatcher.onBackPressed() }
+            compose.waitForIdle()
+            menu.assertDoesNotExist()
+            compose.onNode(hasText("窗边晨光") and hasClickAction() and
+                hasAnySibling(hasTestTag("library/actions/${items[52].id}")))
+                .performTouchInput { longClick(Offset(width * .15f, centerY)) }
+            compose.waitForTag("library/track-popup", displayed = true)
+            val leftMenu = compose.onNodeWithTag("library/action-open", useUnmergedTree = true)
+                .fetchSemanticsNode().boundsInRoot
+            assertTrue(leftMenu.center.x < bounds.center.x)
+            captureStudioFrame(compose, "glass-long-press")
+            return items.last().id
+        }
         compose.onNodeWithText(app.getString(R.string.library_sort_recent)).assertIsDisplayed()
         captureStudioFrame(compose, "library-recent-light")
         compose.onNodeWithTag("library/filters").assert(hasText(app.getString(R.string.library_filters))).performClick()
@@ -341,8 +390,12 @@ class ProductUiDeviceTest {
         compose.waitUntil(5000) { songs.items.value.any { it.id == id && it.favorite } }
         compose.waitForTag(actions, displayed = true).performClick()
         compose.onNodeWithText(app.getString(R.string.game_music_unfavorite)).assertExists()
-        compose.onNodeWithText(app.getString(R.string.library_rename)).performClick()
-        compose.onNodeWithTag("library/rename-input").performTextReplacement("雨后的站台（改名）")
+        val rename = compose.onNodeWithText(app.getString(R.string.library_rename))
+        compose.waitUntil(5_000) { SemanticsProperties.Disabled !in rename.fetchSemanticsNode().config }
+        captureStudioFrame(compose, "glass-before-rename")
+        rename.assertIsEnabled().performClick()
+        captureStudioFrame(compose, "glass-after-rename")
+        compose.waitForTag("library/rename-input", displayed = true).performTextReplacement("雨后的站台（改名）")
         compose.onNodeWithText(app.getString(R.string.action_save)).performClick()
         compose.waitUntil(5000) { songs.items.value.any { it.id == id && it.displayName == "雨后的站台（改名）" } }
         assertEquals(true, songs.items.value.find { it.id == id }?.favorite)

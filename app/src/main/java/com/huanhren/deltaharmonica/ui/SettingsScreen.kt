@@ -151,7 +151,7 @@ internal fun SettingsScreen(
             },
         ) { padding ->
             val navigation = LocalNavigationBarSpace.current
-            Column(Modifier.fillMaxSize().padding(padding).padding(navigation.visible).testTag("studio/settings-scroll")
+            Column(Modifier.fillMaxSize().padding(padding).padding(navigation.viewport).testTag("studio/settings-scroll")
                 .then(if (expanded) Modifier.nestedScroll(header.nestedScrollConnection) else Modifier)
                 .verticalScroll(scroll, overscrollEffect = null).padding(navigation.hidden)
                 .padding(horizontal = Spacing.page)
