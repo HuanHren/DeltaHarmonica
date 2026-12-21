@@ -32,6 +32,7 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.huanhren.deltaharmonica.online.OnlineCatalog
+import com.huanhren.deltaharmonica.online.OnlineLibraryException
 import com.huanhren.deltaharmonica.online.ChartPosition
 import com.huanhren.deltaharmonica.online.HydraFeed
 import com.huanhren.deltaharmonica.online.CatalogRequest
@@ -209,6 +210,31 @@ class OnlineLibraryUiDeviceTest {
                 if (fixture.id in overlayPreferences.favorites) overlayPreferences.toggleFavorite(fixture)
             }
         }
+    }
+
+    @Test fun reconnectOnlyRetriesWhileCatalogHasFailed() {
+        val opening = mutableStateOf(1L)
+        var attempts = 0
+        val loader: suspend (CatalogRequest, Boolean) -> OnlineCatalog = { _, _ ->
+            if (++attempts <= 2) throw OnlineLibraryException(
+                OnlineLibraryException.Kind.UNAUTHORIZED, "expired", reconnectHydra = true)
+            catalog
+        }
+        setContent {
+            OnlineLibraryContent(
+                downloaded = emptyMap(), canPrepare = true,
+                loadCatalog = { error("unexpected") }, loadPage = loader,
+                loadDetail = { _, _, _ -> error("unexpected") }, clearCache = {},
+                prepare = { _, _, _, _, _, _, _ -> }, onBack = {}, onPlay = {},
+                appOpening = opening.value,
+            )
+        }
+        awaitTag("online/retry-catalog")
+        compose.onNodeWithTag("online/retry-catalog").performClick()
+        compose.runOnIdle { assertEquals(2, attempts); opening.value++ }
+        awaitTag("online/song/score-test")
+        compose.runOnIdle { opening.value++ }
+        compose.runOnIdle { assertEquals(3, attempts) }
     }
 
     @Test fun searchSelectDownloadRetryAndPlay() {

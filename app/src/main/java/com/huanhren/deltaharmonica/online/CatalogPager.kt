@@ -30,6 +30,8 @@ internal data class CatalogState(
     val error: Exception? = null,
 ) {
     val appending get() = request.cursor != null && (loading || error != null)
+    val reconnectFailure get() = if (loading) null else
+        ((error as? OnlineLibraryException) ?: catalog?.reconnectFailure)?.takeIf { it.reconnectHydra }
 }
 
 /** Both UI surfaces call this on the main thread. Only a user action can advance a cursor. */
@@ -55,6 +57,13 @@ internal class CatalogPager(
         val cursor = old.catalog?.nextCursor ?: return
         if (old.loading || old.request.feed != HydraFeed.LATEST || (old.error != null && !retry)) return
         fetch(old.request.copy(cursor = cursor), old.catalog, false, false)
+    }
+
+    fun retryAfterReopen() {
+        val old = current.value
+        if (old.reconnectFailure == null) return
+        if (old.appending) more(retry = true)
+        else select(old.request.feed, old.request.query, force = true)
     }
 
     fun clear() {

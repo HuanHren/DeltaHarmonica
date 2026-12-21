@@ -18,14 +18,62 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
 internal interface InstallationStore {
+    val needsRepair: Boolean get() = false
     /** Missing or unusable records return null. Temporary failures must leave the record alone. */
     fun read(): String?
     fun write(token: String)
 }
 
-/** Only the anonymous installation is persistent. Access tokens stay in memory. */
-internal class DrHydraInstallation(private val file: File) : InstallationStore {
-    private val alias = "dr-hydra-installation-v1"
+/** Both records refer to the same installation. DrHydraApi serializes reads and repairs. */
+internal class MirroredInstallationStore(
+    primary: InstallationStore,
+    secondary: InstallationStore,
+) : InstallationStore {
+    private val copies = listOf(primary, secondary)
+    private val pending = mutableSetOf<InstallationStore>()
+    override val needsRepair get() = pending.isNotEmpty()
+
+    override fun read(): String? {
+        pending.clear()
+        var failure: OnlineLibraryException? = null
+        var identity: String? = null
+        for (copy in copies) {
+            val value = try {
+                copy.read()
+            } catch (error: OnlineLibraryException) {
+                if (error.kind != OnlineLibraryException.Kind.INSTALLATION_STORAGE) throw error
+                failure = error
+                continue // Never overwrite a temporarily inaccessible copy.
+            }
+            if (identity == null) identity = value
+            if (value == null || value != identity) pending.add(copy)
+        }
+        if (identity == null && failure != null) throw failure
+        return identity
+    }
+
+    override fun write(token: String) {
+        if (pending.isEmpty()) pending.addAll(copies)
+        var failure: OnlineLibraryException? = null
+        for (copy in pending.toList()) {
+            try {
+                copy.write(token)
+                pending.remove(copy)
+            } catch (error: OnlineLibraryException) {
+                if (error.kind != OnlineLibraryException.Kind.INSTALLATION_STORAGE) throw error
+                failure = error
+            }
+        }
+        failure?.let { throw it }
+    }
+}
+
+internal class DrHydraInstallation(file: File) : InstallationStore by MirroredInstallationStore(
+    EncryptedInstallationFile(file, "dr-hydra-installation-v1"),
+    EncryptedInstallationFile(File(file.parentFile, file.name + ".secondary"), "dr-hydra-installation-backup-v1"),
+)
+
+private class EncryptedInstallationFile(private val file: File, private val alias: String) : InstallationStore {
 
     private fun existingKey(): SecretKey? {
         val keys = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }

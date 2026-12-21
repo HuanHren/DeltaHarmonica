@@ -16,6 +16,30 @@ class CatalogPagerTest {
         return OnlineCatalog(entries, false, OnlineIndex(1, entries.size, 0, emptyMap()), nextCursor = cursor)
     }
 
+    @Test fun reopeningOnlyRetriesFailedPageWithSameQueryAndCursor() = runTest {
+        val calls = mutableListOf<CatalogRequest>()
+        val pager = CatalogPager(this) { request, _ ->
+            calls += request
+            when (calls.size) {
+                1 -> page(1..50, "next")
+                2 -> throw OnlineLibraryException(OnlineLibraryException.Kind.NETWORK, "offline", reconnectHydra = true)
+                else -> page(51..100, "last")
+            }
+        }
+        pager.select(HydraFeed.LATEST, "piano")
+        advanceUntilIdle()
+        pager.more()
+        advanceUntilIdle()
+        assertEquals(50, pager.state.value.catalog?.entries?.size)
+        repeat(2) { pager.retryAfterReopen() }
+        advanceUntilIdle()
+        pager.retryAfterReopen()
+        advanceUntilIdle()
+        val first = CatalogRequest(query = "piano")
+        assertEquals(listOf(first, first.copy(cursor = "next"), first.copy(cursor = "next")), calls)
+        assertEquals(100, pager.state.value.catalog?.entries?.size)
+    }
+
     @Test fun duplicatePullDoesNotCancelARefreshOrAPageInFlight() = runTest {
         val requests = mutableListOf<Pair<String?, Boolean>>()
         val gate = CompletableDeferred<Unit>()

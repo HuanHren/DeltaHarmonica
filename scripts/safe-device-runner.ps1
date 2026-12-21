@@ -197,9 +197,10 @@ try {
             Confirm-InstalledApk $apk.expected.applicationId $apk.digest
         }
         $classes = @('IsolatedStorageDeviceTest','DocumentTransferDeviceTest','ImportLifecycleDeviceTest','MidiImportDeviceTest','WorkspaceProtectionDeviceTest','StageOneDeviceTest#rtlCanvasKeepsPhysicalScreenCoordinates','StageOneDeviceTest#dragSaveRecreateAndReload','ProductUiDeviceTest','StudioUiDeviceTest','OnlineLibraryUiDeviceTest',
+            'DrHydraInstallationDeviceTest#unreadableRecordCanBeReplacedAndReopened',
             'VisualPreviewDeviceTest#skipSwitchRetunesEveryNoteAndRestoresTheOriginalPitch',
             'VisualPreviewDeviceTest#playerOpensRollSeeksAndRestoresFullRange')
-        $expectedCount = 41
+        $expectedCount = 49
         $rootTestCount = 8
         $liveArguments = @()
         if ($LiveOnlineLibrary) {

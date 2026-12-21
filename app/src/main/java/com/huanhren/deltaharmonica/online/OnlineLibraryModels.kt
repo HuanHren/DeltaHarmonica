@@ -38,6 +38,7 @@ data class OnlineCatalog(
     val staleReason: String? = null,
     val nextCursor: String? = null,
     val chart: Map<String, ChartPosition> = emptyMap(),
+    val reconnectFailure: OnlineLibraryException? = null,
 ) {
     fun search(query: String, tag: String? = null, sort: OnlineSort = OnlineSort.NEWEST): List<OnlineEntry> =
         searchOnlineEntries(entries, query, tag, sort)
@@ -86,8 +87,13 @@ class OnlineLibraryException(
     val kind: Kind,
     message: String,
     cause: Throwable? = null,
+    val reconnectHydra: Boolean = false,
 ) : Exception(message, cause), HasAppError {
-    override val error: AppError get() = failure(when (kind) {
+    override val error: AppError get() = if (reconnectHydra) {
+        AppError.Context(MessageCode.HYDRA_RECONNECT_HINT, reason)
+    } else reason
+
+    private val reason: AppError get() = failure(when (kind) {
         Kind.INVALID_ID -> MessageCode.ONLINE_ERROR_INVALID_ID
         Kind.NOT_FOUND -> MessageCode.ONLINE_ERROR_GONE
         Kind.REFUSED -> MessageCode.ONLINE_ERROR_REFUSED

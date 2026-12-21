@@ -23,6 +23,11 @@ class MainActivity : ComponentActivity() {
         super.attachBaseContext(if (Build.VERSION.SDK_INT >= 33) newBase else newBase.withStudioLocale())
     }
 
+    override fun onRestart() {
+        super.onRestart()
+        (application as DeltaHarmonicaApp).onlineLibrary.onAppOpened()
+    }
+
     override fun onStop() {
         if (!isChangingConfigurations) (application as DeltaHarmonicaApp).model.midiWorkspace.preview.pause()
         super.onStop()
@@ -31,6 +36,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val app = application as DeltaHarmonicaApp
+        if (savedInstanceState == null) app.onlineLibrary.onAppOpened()
         val model = app.model
         enableEdgeToEdge()
         setContent {

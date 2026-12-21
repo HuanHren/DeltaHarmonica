@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="hydra_reconnect_hint">%1$s\nClose and reopen the app or try again. The next connection will request a new access token.</string>
+    <string name="hydra_reconnect">Reconnect</string>
     <string name="hydra_latest">Latest</string>
     <string name="hydra_day">Daily</string>
     <string name="hydra_week">Weekly</string>

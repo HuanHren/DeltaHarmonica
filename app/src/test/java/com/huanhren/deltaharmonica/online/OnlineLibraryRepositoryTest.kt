@@ -83,6 +83,126 @@ class OnlineLibraryRepositoryTest {
         }
     }
 
+    @Test fun openingAppReusesHealthySessionWithoutRegisteringAgain() = runBlocking {
+        val exchanges = AtomicInteger()
+        val installs = AtomicInteger()
+        server.createContext("/v1/installations") {
+            installs.incrementAndGet()
+            it.reply("""{"installationToken":"stable"}""")
+        }
+        server.createContext("/v1/sessions/exchange") {
+            if (it.requestBody.reader().readText() != """{"installationToken":"stable"}""") it.reply("", 400)
+            else it.reply("""{"accessToken":"fresh-${exchanges.incrementAndGet()}"}""")
+        }
+        val received = java.util.concurrent.ConcurrentLinkedQueue<String>()
+        server.createContext("/v1/scores") {
+            received.add(it.requestHeaders.getFirst("Authorization"))
+            it.reply("""{"scores":[]}""")
+        }
+        val repo = repository(config.copy(legacyJsonp = false, baseUrl = "http://127.0.0.1:${server.address.port}/v1"))
+        repo.onAppOpened()
+        assertEquals(0, installs.get())
+        repo.catalog(true)
+        repo.catalog(true)
+        repo.onAppOpened()
+        assertEquals(1, exchanges.get())
+        List(3) { i -> async { repo.hydraPage(CatalogRequest(query = "test$i"), true) } }.forEach { it.await() }
+        assertEquals(1, installs.get())
+        assertEquals(1, exchanges.get())
+        assertEquals(List(5) { "Bearer fresh-1" }, received.toList())
+    }
+
+    @Test fun restoreEitherCopyAfterExchangeAndRegisterOnceOnlyWhenBothLost() = runBlocking {
+        val installs = AtomicInteger()
+        server.createContext("/v1/installations") {
+            installs.incrementAndGet()
+            it.reply("""{"installationToken":"new"}""")
+        }
+        var reject = true
+        server.createContext("/v1/sessions/exchange") {
+            if (reject) it.reply("", 401) else it.reply("""{"accessToken":"access"}""")
+        }
+        server.createContext("/v1/scores") { it.reply("""{"scores":[]}""") }
+        val primary = MemoryStore("old")
+        val secondary = MemoryStore()
+        fun reopen() = hydra(MirroredInstallationStore(primary, secondary))
+        assertEquals(OnlineLibraryException.Kind.UNAUTHORIZED, error { reopen().catalog(true) }.kind)
+        assertEquals(0, secondary.writes)
+        reject = false
+        reopen().catalog(true)
+        assertEquals("old", secondary.saved)
+        assertEquals(0, primary.writes)
+        primary.saved = null
+        reopen().catalog(true)
+        assertEquals("old", primary.saved)
+        assertEquals(1, secondary.writes)
+        assertEquals(0, installs.get())
+        primary.saved = null
+        secondary.saved = null
+        secondary.writeBlocked = true
+        val api = reopen()
+        api.catalog(true)
+        assertEquals("new", primary.saved)
+        secondary.writeBlocked = false
+        List(4) { async { api.catalog(true) } }.forEach { it.await() }
+        assertEquals("new", secondary.saved)
+        assertEquals(2, primary.writes)
+        reopen().catalog(true)
+        assertEquals(1, installs.get())
+    }
+
+    @Test fun temporarilyInaccessibleCopyNeverCausesReplacementOrSignup() = runBlocking {
+        val installs = AtomicInteger()
+        server.createContext("/v1/installations") { installs.incrementAndGet(); it.reply("", 403) }
+        server.createContext("/v1/sessions/exchange") { it.reply("""{"accessToken":"access"}""") }
+        server.createContext("/v1/scores") { it.reply("""{"scores":[]}""") }
+        val primary = MemoryStore("old").apply { readBlocked = true }
+        val secondary = MemoryStore()
+        val api = hydra(MirroredInstallationStore(primary, secondary))
+        assertEquals(OnlineLibraryException.Kind.INSTALLATION_STORAGE, error { api.catalog(true) }.kind)
+        secondary.saved = "old"
+        api.catalog(true)
+        assertEquals(0, primary.writes)
+        assertEquals(0, installs.get())
+    }
+
+    @Test fun rejectedRetryIsDiscardedAndManualReconnectUsesNewAccess() = runBlocking {
+        val exchanges = AtomicInteger()
+        val store = MemoryStore("existing")
+        server.createContext("/v1/sessions/exchange") {
+            it.reply("""{"accessToken":"access-${exchanges.incrementAndGet()}"}""")
+        }
+        val reads = AtomicInteger()
+        server.createContext("/v1/scores") {
+            reads.incrementAndGet()
+            if (it.requestHeaders.getFirst("Authorization") == "Bearer access-3") it.reply("""{"scores":[]}""")
+            else it.reply("", 401)
+        }
+        val api = hydra(store)
+        val failure = error { api.catalog(true) }
+        assertTrue(failure.reconnectHydra)
+        assertEquals(2, reads.get())
+        api.catalog(true)
+        assertEquals(3, reads.get())
+        assertEquals(0, store.writes)
+    }
+
+    @Test fun rateLimitDoesNotSuggestChangingIdentityOrStartAnotherSession() = runBlocking {
+        val exchanges = AtomicInteger()
+        server.createContext("/v1/sessions/exchange") {
+            exchanges.incrementAndGet()
+            it.reply("""{"accessToken":"same"}""")
+        }
+        server.createContext("/v1/scores") { it.reply("", 429, retryAfter = "600") }
+        val api = hydra(MemoryStore("existing"))
+        repeat(2) {
+            val failure = error { api.catalog(true) }
+            assertEquals(OnlineLibraryException.Kind.RATE_LIMITED, failure.kind)
+            assertFalse(failure.reconnectHydra)
+        }
+        assertEquals(1, exchanges.get())
+    }
+
     @Test fun concurrentRecoveryCommitsOnlyAfterExchangeAndReusesAcrossRestarts() = runBlocking {
         val store = MemoryStore()
         val installs = AtomicInteger()

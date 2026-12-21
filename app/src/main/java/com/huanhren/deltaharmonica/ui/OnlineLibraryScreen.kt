@@ -166,8 +166,10 @@ internal fun OnlineLibraryScreen(
         }
     }
     val source by musicPreferences.source.collectAsStateWithLifecycle()
+    val appOpening by model.onlineLibrary.appOpenings.collectAsStateWithLifecycle()
     key(source) {
         OnlineLibraryContent(
+            appOpening = appOpening,
             source = source,
             onSource = musicPreferences::selectSource,
             downloaded = downloaded,
@@ -213,6 +215,7 @@ internal fun OnlineLibraryContent(
     source: OnlineSource = OnlineSource.ORIGINAL,
     onSource: ((OnlineSource) -> Unit)? = null,
     loadPage: (suspend (CatalogRequest, Boolean) -> OnlineCatalog)? = null,
+    appOpening: Long = 0L,
 ) {
     val scope = rememberCoroutineScope()
     val pager = remember(scope, loadPage) { loadPage?.let { CatalogPager(scope, it) } }
@@ -244,6 +247,13 @@ internal fun OnlineLibraryContent(
     val localQuery = if (activeFeed == HydraFeed.LATEST) "" else needle
     LaunchedEffect(pager, paged, activeFeed, remoteQuery) {
         if (paged) pager.select(activeFeed ?: HydraFeed.LATEST, remoteQuery, debounce = remoteQuery.isNotEmpty())
+    }
+    var lastOpening by remember { mutableStateOf(appOpening) }
+    LaunchedEffect(appOpening) {
+        if (lastOpening != appOpening && activeFeed != null && detail == null && isCurrentEntry) {
+            pager?.retryAfterReopen()
+        }
+        lastOpening = appOpening
     }
     val visibleSort = when {
         chart -> OnlineSort.NEWEST

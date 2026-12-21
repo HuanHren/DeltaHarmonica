@@ -57,6 +57,7 @@ import com.huanhren.deltaharmonica.online.ChartPosition
 import com.huanhren.deltaharmonica.online.HydraFeed
 import com.huanhren.deltaharmonica.online.OnlineCatalog
 import com.huanhren.deltaharmonica.online.OnlineEntry
+import com.huanhren.deltaharmonica.online.OnlineLibraryException
 import com.huanhren.deltaharmonica.online.OnlineSort
 import com.huanhren.deltaharmonica.online.OnlineSource
 import com.huanhren.deltaharmonica.ui.theme.ProductSheet
@@ -115,6 +116,7 @@ internal fun OnlineCatalogScreen(
     onBack: () -> Unit,
 ) {
     val rows = results.orEmpty()
+    val reconnect = (error as? OnlineLibraryException)?.reconnectHydra == true
     val query = searchText.text
     val chart = feed?.window != null
     val canLoadMore = !favoritesOnly && !chart && catalog?.nextCursor != null
@@ -247,16 +249,21 @@ internal fun OnlineCatalogScreen(
             }
             if (catalog?.stale == true) item(key = "cached") {
                 OnlineNotice(stringResource(R.string.online_cached),
-                    catalog.staleReason ?: stringResource(R.string.online_cached_hint), Modifier.testTag("online/cached")) {
-                    SecondaryAction(onRefresh, enabled = !loading) { Text(stringResource(R.string.online_refresh)) }
+                    catalog.reconnectFailure?.let { onlineErrorMessage(it) }
+                        ?: catalog.staleReason ?: stringResource(R.string.online_cached_hint), Modifier.testTag("online/cached")) {
+                    SecondaryAction(onRefresh, enabled = !loading) {
+                        Text(stringResource(if (catalog.reconnectFailure != null) R.string.hydra_reconnect else R.string.online_refresh))
+                    }
                 }
             }
             if (error != null && !appending) item(key = "catalog-error") {
-                val hint = if (onSource != null) {
+                val hint = if (onSource != null && !reconnect) {
                     onlineErrorMessage(error) + "\n" + stringResource(R.string.online_switch_hint)
                 } else onlineErrorMessage(error)
                 OnlineNotice(stringResource(R.string.online_catalog_error), hint, error = true) {
-                    SecondaryAction(onRefresh) { Text(stringResource(R.string.retry)) }
+                    SecondaryAction(onRefresh, Modifier.testTag("online/retry-catalog")) {
+                        Text(stringResource(if (reconnect) R.string.hydra_reconnect else R.string.retry))
+                    }
                 }
             }
             if (!loading && error == null && results?.isEmpty() == true) item(key = "empty") {
@@ -285,9 +292,14 @@ internal fun OnlineCatalogScreen(
                 if (appending && loading) {
                     OnlineTransfer(stringResource(R.string.online_loading_catalog), null, Modifier.testTag("online/appending"))
                 } else {
+                    if (reconnect) SupportingText(onlineErrorMessage(error), error = true)
                     SecondaryAction({ onNextPage(true) }, Modifier.fillMaxWidth().padding(top = Spacing.small)
                         .testTag("online/next-page"), enabled = !loading) {
-                        Text(stringResource(if (error != null) R.string.hydra_more_failed else R.string.hydra_more))
+                        Text(stringResource(when {
+                            reconnect -> R.string.hydra_reconnect
+                            error != null -> R.string.hydra_more_failed
+                            else -> R.string.hydra_more
+                        }))
                     }
                 }
             }

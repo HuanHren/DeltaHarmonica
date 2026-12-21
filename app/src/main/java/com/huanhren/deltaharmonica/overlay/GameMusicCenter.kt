@@ -561,7 +561,11 @@ internal class GameMusicCenter(
                     list.setSelection(0)
                     render()
                 }
-                tools.action(label(if (catalogFailure != null) R.string.retry else R.string.online_refresh),
+                tools.action(label(when {
+                    hydra && paging.reconnectFailure != null -> R.string.hydra_reconnect
+                    catalogFailure != null -> R.string.retry
+                    else -> R.string.online_refresh
+                }),
                     enabled = catalogJob?.isActive != true && !paging.loading) {
                     if (paged && paging.appending) pager.more(retry = true) else reload(true)
                 }
@@ -613,6 +617,8 @@ internal class GameMusicCenter(
         status.text = when {
             tab == Tab.ONLINE && choosingSource -> label(R.string.online_source)
             hydra && choosingFeed -> ""
+            hydra && paging.reconnectFailure != null ->
+                context.resources.messageText(requireNotNull(paging.reconnectFailure).error)
             paged && paging.appending -> (catalog?.entries?.size ?: 0).let { context.resources.getQuantityString(R.plurals.hydra_loaded, it, it) }
             paged && paging.loading -> label(R.string.studio_library_wait)
             tab == Tab.ONLINE && catalogFailure != null -> label(R.string.online_switch_hint)

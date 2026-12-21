@@ -11,6 +11,9 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -29,6 +32,10 @@ class OnlineLibraryRepository internal constructor(
 
     private val cache = OnlineLibraryCache(cacheDirectory)
     private val client = OnlineLibraryClient(config, now)
+    private val openings = MutableStateFlow(0L)
+    internal val appOpenings = openings.asStateFlow()
+    // Only a failed catalog needs to retry when the app returns to the foreground.
+    internal fun onAppOpened() = openings.update { it + 1 }
     private val api = if (config.legacyJsonp) null else DrHydraApi(config, client)
     private val requests = CoroutineScope(Dispatchers.IO + SupervisorJob())
     private val catalogFlights = Flights<Long, OnlineCatalog>(requests)
@@ -158,7 +165,8 @@ class OnlineLibraryRepository internal constructor(
             return snapshot.toCatalog()
         } catch (error: OnlineLibraryException) {
             currentCoroutineContext().ensureActive()
-            return previous?.toCatalog(reason = error.message) ?: throw error
+            return previous?.toCatalog(reason = error.message)
+                ?.copy(reconnectFailure = error.takeIf { it.reconnectHydra }) ?: throw error
         }
     }
 

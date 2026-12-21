@@ -27,7 +27,8 @@ internal class DrHydraApi(
     private val auth = Mutex()
     private var installation: String? = null
     private var pendingSave = false
-    private var access: String? = null
+    private class Access(val token: String)
+    private var access: Access? = null
 
     private suspend fun post(path: String, body: String, closeConnection: Boolean = false): JsonObject {
         val result = client.readUrl("$base/$path", "session", 32 * 1024, 0, true,
@@ -62,18 +63,21 @@ internal class DrHydraApi(
         }
     }
 
-    private suspend fun session(rejected: String? = null): String = auth.withLock {
-        access?.takeIf { it != rejected }?.let {
+    private suspend fun session(rejected: Access? = null): Access = auth.withLock {
+        access?.takeIf { it !== rejected }?.let {
             saveAcceptedIdentity()
             return@withLock it
         }
         access = null
-        val identity = installation ?: store?.read() ?: run {
+        // A verified in-memory identity can still repair both files during this process.
+        val saved = if (store == null || pendingSave) installation else store.read()
+        val identity = saved ?: installation ?: run {
             val response = post("installations", "{}")
             parse { response.token("installationToken") }.also { pendingSave = store != null }
         }
         installation = identity
-        exchange(identity).also {
+        if (store?.needsRepair == true) pendingSave = true
+        Access(exchange(identity)).also {
             access = it
             saveAcceptedIdentity()
         }
@@ -93,12 +97,29 @@ internal class DrHydraApi(
                 "Accept" to if (content) "application/octet-stream" else "application/json",
             ),
         )
-        val token = session()
-        return try {
-            read(token)
+        var used: Access? = null
+        try {
+            val first = session()
+            used = first
+            return try {
+                read(first.token)
+            } catch (error: OnlineLibraryException) {
+                if (error.kind != OnlineLibraryException.Kind.UNAUTHORIZED) throw error
+                val refreshed = session(rejected = first)
+                used = refreshed
+                read(refreshed.token)
+            }
         } catch (error: OnlineLibraryException) {
-            if (error.kind != OnlineLibraryException.Kind.UNAUTHORIZED) throw error
-            read(session(rejected = token))
+            when (error.kind) {
+                OnlineLibraryException.Kind.UNAUTHORIZED, OnlineLibraryException.Kind.INSTALLATION_STORAGE,
+                OnlineLibraryException.Kind.TIMEOUT, OnlineLibraryException.Kind.NETWORK,
+                OnlineLibraryException.Kind.SERVER -> {
+                    // A late failure must not evict a newer session shared by other requests.
+                    auth.withLock { if (access === used) access = null }
+                    throw OnlineLibraryException(error.kind, error.message.orEmpty(), error, reconnectHydra = true)
+                }
+                else -> throw error
+            }
         }
     }
 
