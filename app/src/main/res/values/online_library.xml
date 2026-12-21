@@ -90,4 +90,5 @@
     <string name="online_sky_adaptation">未标时值的音符按 500 毫秒处理。</string>
     <string name="online_error_refused">当前曲库拒绝了访问请求（HTTP 418）。</string>
     <string name="online_error_unauthorized">曲库身份验证失败，请稍后刷新。</string>
+    <string name="online_error_installation_storage">暂时无法访问设备安全存储，请解锁设备后重试。无需清除应用数据。</string>
 </resources>

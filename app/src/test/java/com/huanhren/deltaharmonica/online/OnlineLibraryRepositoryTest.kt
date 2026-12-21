@@ -57,6 +57,112 @@ class OnlineLibraryRepositoryTest {
     private fun repository(settings: OnlineLibraryConfig = config) =
         OnlineLibraryRepository(cache, settings) { now }
 
+    private fun hydra(store: InstallationStore): DrHydraApi {
+        val settings = config.copy(baseUrl = "http://127.0.0.1:${server.address.port}/v1", legacyJsonp = false)
+        return DrHydraApi(settings, OnlineLibraryClient(settings) { now }, store)
+    }
+
+    private class MemoryStore(var saved: String? = null) : InstallationStore {
+        var reads = 0
+        var writes = 0
+        var readBlocked = false
+        var writeBlocked = false
+        private fun blocked(): Nothing =
+            throw OnlineLibraryException(OnlineLibraryException.Kind.INSTALLATION_STORAGE, "storage unavailable")
+
+        override fun read(): String? {
+            reads++
+            if (readBlocked) blocked()
+            return saved
+        }
+
+        override fun write(token: String) {
+            writes++
+            if (writeBlocked) blocked()
+            saved = token
+        }
+    }
+
+    @Test fun concurrentRecoveryCommitsOnlyAfterExchangeAndReusesAcrossRestarts() = runBlocking {
+        val store = MemoryStore()
+        val installs = AtomicInteger()
+        val exchanges = AtomicInteger()
+        server.createContext("/v1/installations") {
+            installs.incrementAndGet()
+            it.reply("""{"installationToken":"fresh"}""")
+        }
+        server.createContext("/v1/sessions/exchange") {
+            if (exchanges.incrementAndGet() == 1) it.reply("", 503)
+            else it.reply("""{"accessToken":"access"}""")
+        }
+        server.createContext("/v1/scores") { it.reply("""{"scores":[]}""") }
+        val api = hydra(store)
+        assertEquals(OnlineLibraryException.Kind.SERVER, error { api.catalog(true) }.kind)
+        assertEquals(0, store.writes)
+        List(4) { async { api.catalog(true) } }.forEach { it.await() }
+        assertEquals("fresh", store.saved)
+        hydra(store).catalog(true)
+        assertEquals(1, installs.get())
+        assertEquals(1, store.writes)
+        assertEquals(3, exchanges.get())
+    }
+
+    @Test fun failedEncryptedSaveDoesNotBlockCatalogOrCauseRepeatedRegistrations() = runBlocking {
+        val store = MemoryStore().apply { writeBlocked = true }
+        val installs = AtomicInteger()
+        server.createContext("/v1/installations") {
+            installs.incrementAndGet()
+            it.reply("""{"installationToken":"fresh"}""")
+        }
+        server.createContext("/v1/sessions/exchange") { it.reply("""{"accessToken":"access"}""") }
+        server.createContext("/v1/scores") { it.reply("""{"scores":[]}""") }
+        val api = hydra(store)
+        api.catalog(true)
+        assertEquals(null, store.saved)
+        store.writeBlocked = false
+        api.catalog(true)
+        assertEquals("fresh", store.saved)
+        assertEquals(1, installs.get())
+        assertEquals(2, store.writes)
+    }
+
+    @Test fun timedOutExchangeRetriesOnceWithSameInstallationAndNoExtraSignup() = runBlocking {
+        val store = MemoryStore()
+        val installs = AtomicInteger()
+        val exchanges = AtomicInteger()
+        server.createContext("/v1/installations") {
+            installs.incrementAndGet()
+            it.reply("""{"installationToken":"fresh"}""")
+        }
+        server.createContext("/v1/sessions/exchange") {
+            val body = it.requestBody.reader().readText()
+            if (body != """{"installationToken":"fresh"}""") it.reply("", 400)
+            else if (exchanges.incrementAndGet() == 1) {
+                Thread.sleep(850)
+                it.close()
+            } else it.reply("""{"accessToken":"access"}""")
+        }
+        server.createContext("/v1/scores") { it.reply("""{"scores":[]}""") }
+        hydra(store).catalog(true)
+        assertEquals(1, installs.get())
+        assertEquals(2, exchanges.get())
+        assertEquals("fresh", store.saved)
+    }
+
+    @Test fun temporaryReadErrorAndServerRejectionDoNotReplaceExistingIdentity() = runBlocking {
+        val store = MemoryStore("existing").apply { readBlocked = true }
+        val installs = AtomicInteger()
+        server.createContext("/v1/installations") { installs.incrementAndGet(); it.reply("", 403) }
+        server.createContext("/v1/sessions/exchange") { it.reply("", 401) }
+        val api = hydra(store)
+        assertEquals(OnlineLibraryException.Kind.INSTALLATION_STORAGE, error { api.catalog(true) }.kind)
+        store.readBlocked = false
+        assertEquals(OnlineLibraryException.Kind.UNAUTHORIZED, error { api.catalog(true) }.kind)
+        assertEquals(0, installs.get())
+        assertEquals(0, store.writes)
+        assertEquals("existing", store.saved)
+    }
+
     @Test
     fun originalUsesAuthenticatedPagesAndBinaryScoreWhenLegacyIndexReturns418() = runBlocking {
         server.createContext("/v1/index.js") { it.reply("", 418) }

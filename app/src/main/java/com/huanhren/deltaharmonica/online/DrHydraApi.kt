@@ -2,6 +2,7 @@ package com.huanhren.deltaharmonica.online
 
 import java.net.URLEncoder
 import java.util.Base64
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.Json
@@ -20,31 +21,62 @@ import kotlinx.serialization.json.put
 internal class DrHydraApi(
     private val config: OnlineLibraryConfig,
     private val client: OnlineLibraryClient,
+    private val store: InstallationStore? = config.installationFile?.let(::DrHydraInstallation),
 ) {
     private val base = config.baseUrl.trimEnd('/')
-    private val store = config.installationFile?.let(::DrHydraInstallation)
     private val auth = Mutex()
     private var installation: String? = null
+    private var pendingSave = false
     private var access: String? = null
 
-    private suspend fun post(path: String, body: String): JsonObject {
+    private suspend fun post(path: String, body: String, closeConnection: Boolean = false): JsonObject {
         val result = client.readUrl("$base/$path", "session", 32 * 1024, 0, true,
-            attempts = 1, jsonBody = body)
+            attempts = 1, jsonBody = body,
+            headers = if (closeConnection) mapOf("Connection" to "close") else emptyMap())
         return parse { Json.parseToJsonElement(result.text).jsonObject }
     }
 
+    private suspend fun exchange(identity: String): String {
+        val body = buildJsonObject { put("installationToken", identity) }.toString()
+        // An exchange can be repeated for the same installation. Never replay registration.
+        val result = try {
+            post("sessions/exchange", body)
+        } catch (e: OnlineLibraryException) {
+            if (e.kind != OnlineLibraryException.Kind.TIMEOUT && e.kind != OnlineLibraryException.Kind.NETWORK) throw e
+            delay(config.retryDelayMs)
+            post("sessions/exchange", body, closeConnection = true)
+        }
+        return parse { result.token("accessToken") }
+    }
+
+    // Called under auth only after the service accepted this identity. Keep the previous
+    // file until then. A failed encrypted write must not break an otherwise usable session.
+    private fun saveAcceptedIdentity() {
+        if (!pendingSave || store == null) return
+        try {
+            store.write(checkNotNull(installation))
+            pendingSave = false
+        } catch (e: OnlineLibraryException) {
+            if (e.kind != OnlineLibraryException.Kind.INSTALLATION_STORAGE) throw e
+            // Keep it in memory only and retry on a later request. Never write plaintext.
+        }
+    }
+
     private suspend fun session(rejected: String? = null): String = auth.withLock {
-        access?.takeIf { it != rejected }?.let { return@withLock it }
+        access?.takeIf { it != rejected }?.let {
+            saveAcceptedIdentity()
+            return@withLock it
+        }
         access = null
         val identity = installation ?: store?.read() ?: run {
             val response = post("installations", "{}")
-            val token = parse { response.token("installationToken") }
-            store?.write(token)
-            token
+            parse { response.token("installationToken") }.also { pendingSave = store != null }
         }
         installation = identity
-        val result = post("sessions/exchange", buildJsonObject { put("installationToken", identity) }.toString())
-        parse { result.token("accessToken") }.also { access = it }
+        exchange(identity).also {
+            access = it
+            saveAcceptedIdentity()
+        }
     }
 
     private suspend fun get(
