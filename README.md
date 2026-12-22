@@ -6,17 +6,21 @@
 
 《三角洲行动》Android 口琴演奏助手。支持在线搜谱、MIDI 导入、可视化试听、游戏内悬浮窗校准与自动演奏，可备份和迁移个人曲库。
 
-**[下载 v2.8.1 正式版 APK](https://github.com/HuanHren/DeltaHarmonica/releases/download/v2.8.1/DeltaHarmonica-v2.8.1-release.apk)** · [文件校验值](https://github.com/HuanHren/DeltaHarmonica/releases/download/v2.8.1/SHA256SUMS.txt) · [更新日志](CHANGELOG.md)
+**[下载 v2.8.4 正式版 APK](https://github.com/HuanHren/DeltaHarmonica/releases/download/v2.8.4/DeltaHarmonica-v2.8.4-release.apk)** · [文件校验值](https://github.com/HuanHren/DeltaHarmonica/releases/download/v2.8.4/SHA256SUMS.txt) · [更新日志](CHANGELOG.md)
 
 ## 安装与升级
 
 支持 Android 8.0 及以上版本。最新版也可从 [GitHub Releases](https://github.com/HuanHren/DeltaHarmonica/releases/latest) 下载，请选择以 `-release.apk` 结尾的文件。
 
-- **已安装 GitHub v2.5.1 至 v2.8.0**　直接打开新 APK，确认更新即可。保留原应用和数据。
+- **已安装 GitHub v2.5.1 至 v2.8.1，或同签名的 v2.8.2、v2.8.3**　直接打开新 APK，确认更新即可。保留原应用和数据。
 - **仍在使用 v2.5.0**　旧版签名不同。先导出曲谱、确认文件可用并记录校准和偏好，再卸载旧版、安装新版。卸载会删除应用私有数据。
 - **提示签名冲突**　先停止安装并核对来源。不要为绕过提示清除数据。
 
-## v2.8.1 界面与手势
+## v2.8.4 在线曲库更新
+
+Dr-hydra 会保存已浏览的目录页。再次打开时直接读取本机记录，最新发布、日榜和周榜均需手动下拉刷新才能看到更新。浏览详情不会预下载曲谱。连接失败时可点「重新连接」，也可在右上角菜单查看最近的网络请求耗时。
+
+## 界面与手势
 
 在「设置 → 外观与主题」选择「浮动底栏」，打开「液态玻璃」和「实时背景模糊」。实时玻璃需要 Android 13 或以上版本、非低内存设备且系统动画已开启。勾选「简化效果」可关闭动效。宽度至少 840dp 且高度至少 480dp 的窗口会自动使用侧栏。
 
