@@ -235,6 +235,8 @@ class OnlineLibraryUiDeviceTest {
         awaitTag("online/song/score-test")
         compose.runOnIdle { opening.value++ }
         compose.runOnIdle { assertEquals(3, attempts) }
+        compose.onNodeWithTag("online/options").performClick()
+        awaitTag("online/network")
     }
 
     @Test fun searchSelectDownloadRetryAndPlay() {

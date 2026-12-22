@@ -1,6 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="hydra_reconnect_hint">%1$s\n请退出并重新打开应用，或直接重试。下次连接时会刷新访问凭证。</string>
+    <string name="hydra_reconnect_hint">%1$s\n请直接重试，或退出并重新打开应用。访问凭证失效时会自动刷新。</string>
+    <string name="hydra_network">最近的网络请求</string>
+    <string name="hydra_directory_hint">已浏览的目录保存在本机，下拉可更新。这里显示本次运行中最近 6 次请求的耗时，单位为毫秒。</string>
+    <string name="hydra_install">注册安装凭证</string>
+    <string name="hydra_session">获取访问令牌</string>
+    <string name="hydra_no_response">未收到响应</string>
+    <string name="hydra_reused">复用连接</string>
+    <string name="hydra_connection">DNS %1$d · 连接 %2$d · TLS %3$d</string>
+    <string name="hydra_timing">%1$s · %2$s · 共 %3$d 毫秒\n%4$s · 等待 %5$d · 下载 %6$d</string>
     <string name="hydra_reconnect">重新连接</string>
     <string name="online_search_loaded">搜索已加载的曲谱</string>
     <string name="hydra_latest">最新发布</string>

@@ -15,6 +15,8 @@ import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
@@ -69,6 +71,10 @@ internal class OnlineLibraryClient(
     }
 
     private val requests = Semaphore(OnlineLibraryConfig.MAX_CONCURRENT_REQUESTS)
+    private val samples = MutableStateFlow<List<HydraTiming>>(emptyList())
+    val timings = samples.asStateFlow()
+    private val hydra by lazy { HydraHttp(config, samples) }
+    fun nowMs() = now()
 
     suspend fun read(
         key: String,
@@ -88,6 +94,7 @@ internal class OnlineLibraryClient(
         attempts: Int = MAX_ATTEMPTS,
         headers: Map<String, String> = emptyMap(),
         jsonBody: String? = null,
+        stage: HydraStage? = null,
     ): Response {
         require(attempts in 1..MAX_ATTEMPTS)
         // Never replay a registration POST after a lost response.
@@ -97,6 +104,10 @@ internal class OnlineLibraryClient(
         repeat(attempts) { attempt ->
             try {
                 return requests.withPermit {
+                    if (stage != null) return@withPermit hydra.request(
+                        stage, address, headers, jsonBody, force, maxBytes, onProgress,
+                        { code, retry -> statusFailure(key, code, retry) }, { oversizedBody(key) },
+                    )
                     withTimeoutOrNull(
                         (config.connectTimeoutMs.toLong() + config.readTimeoutMs) * 2,
                     ) { request(uri, key, maxBytes, appTtlMs, force, onProgress, headers, jsonBody) }
@@ -106,6 +117,9 @@ internal class OnlineLibraryClient(
                 val retry = error.kind == OnlineLibraryException.Kind.SERVER ||
                     error.kind == OnlineLibraryException.Kind.RATE_LIMITED
                 val wait = error.retryAfterMs ?: retryDelay(attempt)
+                if (stage != null && (error.kind == OnlineLibraryException.Kind.RATE_LIMITED || wait > 1_000)) {
+                    throw OnlineLibraryException(error.kind, error.message)
+                }
                 if (!retry || attempt == attempts - 1 || wait > MAX_RETRY_AFTER_MS) {
                     throw OnlineLibraryException(error.kind, error.message)
                 }
@@ -171,7 +185,9 @@ internal class OnlineLibraryClient(
                 val status = connection.responseCode
                 val range = headers["Range"]
                 val partial = status == HttpURLConnection.HTTP_PARTIAL && range != null
-                if (!partial && status != HttpURLConnection.HTTP_OK) throw statusFailure(key, status, connection)
+                if (!partial && status != HttpURLConnection.HTTP_OK) {
+                    throw statusFailure(key, status, connection.getHeaderField("Retry-After"))
+                }
                 if (range != null && !partial && !range.startsWith("bytes=0-")) {
                     throw OnlineLibraryException(OnlineLibraryException.Kind.PROTOCOL, "曲库不支持续读，请刷新")
                 }
@@ -219,8 +235,8 @@ internal class OnlineLibraryClient(
         if (key.startsWith("score/")) "曲谱文件过大" else "曲库目录过大",
     )
 
-    private fun statusFailure(key: String, status: Int, connection: HttpURLConnection): HttpFailure {
-        val retryAfter = retryAfter(connection.getHeaderField("Retry-After"))
+    private fun statusFailure(key: String, status: Int, retryHeader: String?): HttpFailure {
+        val retryAfter = retryAfter(retryHeader)
         return when (status) {
             401 -> HttpFailure(OnlineLibraryException.Kind.UNAUTHORIZED, "曲库身份验证失败，请稍后刷新", null)
             404, 410 -> HttpFailure(

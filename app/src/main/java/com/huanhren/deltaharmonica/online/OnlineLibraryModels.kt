@@ -29,6 +29,7 @@ data class OnlineIndex(
 
 enum class OnlineSort { NEWEST, TITLE, DIFFICULTY }
 
+@Serializable
 data class ChartPosition(val rank: Int, val points: Double)
 
 data class OnlineCatalog(

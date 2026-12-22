@@ -55,6 +55,8 @@ import androidx.compose.ui.unit.dp
 import com.huanhren.deltaharmonica.R
 import com.huanhren.deltaharmonica.online.ChartPosition
 import com.huanhren.deltaharmonica.online.HydraFeed
+import com.huanhren.deltaharmonica.online.HydraStage
+import com.huanhren.deltaharmonica.online.HydraTiming
 import com.huanhren.deltaharmonica.online.OnlineCatalog
 import com.huanhren.deltaharmonica.online.OnlineEntry
 import com.huanhren.deltaharmonica.online.OnlineLibraryException
@@ -85,6 +87,7 @@ import top.yukonga.miuix.kmp.preference.RadioButtonPreference
 
 @Composable
 internal fun OnlineCatalogScreen(
+    timings: List<HydraTiming> = emptyList(),
     menuOpen: Boolean,
     onMenuChange: (Boolean) -> Unit,
     source: OnlineSource,
@@ -345,6 +348,28 @@ internal fun OnlineCatalogScreen(
                 modifier = Modifier.onlineRow(), role = Role.Button,
                 insideMargin = PaddingValues(horizontal = Spacing.item, vertical = Spacing.small),
                 onClick = { if (menuOpen && !loading) { onMenuChange(false); onClear() } })
+            if (source == OnlineSource.ORIGINAL && menuOpen) {
+                SectionTitle(stringResource(R.string.hydra_network))
+                Column(Modifier.fillMaxWidth().padding(horizontal = Spacing.item).testTag("online/network"),
+                    verticalArrangement = Arrangement.spacedBy(Spacing.small)) {
+                    SupportingText(stringResource(R.string.hydra_directory_hint))
+                    for (sample in timings.asReversed()) {
+                        val label = stringResource(when (sample.stage) {
+                            HydraStage.INSTALLATION -> R.string.hydra_install
+                            HydraStage.SESSION -> R.string.hydra_session
+                            HydraStage.CATALOG -> R.string.online_library_title
+                            HydraStage.DETAIL -> R.string.online_score_details
+                            HydraStage.CONTENT -> R.string.online_downloading
+                        })
+                        val status = if (sample.status == 0) stringResource(R.string.hydra_no_response)
+                            else "${sample.protocol} · ${sample.status}"
+                        val connection = if (sample.reused) stringResource(R.string.hydra_reused)
+                            else stringResource(R.string.hydra_connection, sample.dnsMs, sample.connectMs, sample.tlsMs)
+                        SupportingText(stringResource(R.string.hydra_timing, label, status, sample.totalMs,
+                            connection, sample.waitMs, sample.downloadMs))
+                    }
+                }
+            }
         }
     }
 }

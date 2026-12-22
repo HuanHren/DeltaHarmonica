@@ -83,6 +83,76 @@ class OnlineLibraryRepositoryTest {
         }
     }
 
+    @Test fun reopeningSavedDirectoryUsesNoNetworkUntilRefreshOrNewPage() = runBlocking {
+        val settings = config.copy(legacyJsonp = false, baseUrl = "http://127.0.0.1:${server.address.port}/v1")
+        val calls = AtomicInteger()
+        server.createContext("/v1/installations") { it.reply("""{"installationToken":"private-install"}""") }
+        server.createContext("/v1/sessions/exchange") { it.reply("""{"accessToken":"private-session"}""") }
+        server.createContext("/v1/scores") {
+            val id = calls.incrementAndGet()
+            it.reply("""{"scores":[{"id":"song_$id","title":"Moon","composer":"","uploader":"artist","avatar":"","tags":[],"difficulty":1,"bpm":115,"durationMs":1120,"noteCount":12,"updatedAt":10}],"nextCursor":"page-$id"}""", noStore = true)
+        }
+        val repo = repository(settings)
+        val first = repo.page(OnlineSource.ORIGINAL, CatalogRequest(), false)
+        val next = CatalogRequest(cursor = first.nextCursor)
+        repo.page(OnlineSource.ORIGINAL, next, false)
+        repeat(2) { repo.page(OnlineSource.ORIGINAL, CatalogRequest(query = "private-search"), false) }
+        val reopened = repository(settings)
+        val preview = reopened.page(OnlineSource.ORIGINAL, CatalogRequest(), false)
+        assertEquals("song_1", preview.entries.single().id)
+        assertEquals(first.nextCursor, preview.nextCursor)
+        assertEquals("song_2", reopened.page(OnlineSource.ORIGINAL, next, false).entries.single().id)
+        assertEquals(3, calls.get())
+        assertTrue(reopened.timings.value.isEmpty())
+        assertFalse(cache.listFiles()!!.any { it.readText().contains("private-") })
+        assertFalse(repo.timings.value.toString().contains("private-"))
+        assertEquals(HydraStage.CATALOG, repo.timings.value.last().stage)
+        reopened.page(OnlineSource.ORIGINAL, CatalogRequest(), true)
+        assertEquals(4, calls.get())
+        reopened.page(OnlineSource.ORIGINAL, next, false)
+        assertEquals(5, calls.get())
+        reopened.clearCache()
+        assertTrue(cache.listFiles()!!.isEmpty())
+        reopened.page(OnlineSource.ORIGINAL, CatalogRequest(), false)
+        assertEquals(6, calls.get())
+    }
+
+    @Test fun failedRefreshKeepsReadableRowsAndClearingDuringLoadDoesNotRestoreThem() = runBlocking {
+        val directory = HydraDirectory(OnlineLibraryCache(cache))
+        val request = CatalogRequest()
+        val first = OnlineEntry("song_a", "Moon", "", "", emptyList(), 1, 100.0, 1100, 10, 1)
+        val page = OnlineCatalog(listOf(first), false, OnlineIndex(1, 1, 1, emptyMap()))
+        directory.open(request, false, 0) { page }
+        val failure = error {
+            directory.open(request, true, 0) {
+                throw OnlineLibraryException(OnlineLibraryException.Kind.TIMEOUT, "timeout")
+            }
+        }
+        assertEquals(OnlineLibraryException.Kind.TIMEOUT, failure.kind)
+        assertEquals(page, directory.open(request, false, 0) { error("unexpected network") })
+        directory.open(request, true, 0) {
+            directory.clear()
+            page
+        }
+        assertTrue(cache.listFiles().orEmpty().isEmpty())
+    }
+
+    @Test fun expiringAccessRefreshesOnceOnDemandEvenWithConcurrentReads() = runBlocking {
+        val exchanges = AtomicInteger()
+        server.createContext("/v1/sessions/exchange") {
+            it.reply("""{"accessToken":"session-${exchanges.incrementAndGet()}","expiresIn":300}""")
+        }
+        server.createContext("/v1/scores") { it.reply("""{"scores":[]}""") }
+        val api = hydra(MemoryStore("existing"))
+        api.catalog(true)
+        now += 200_000
+        api.catalog(true)
+        assertEquals(1, exchanges.get())
+        now += 90_000
+        List(3) { async { api.catalog(true) } }.forEach { it.await() }
+        assertEquals(2, exchanges.get())
+    }
+
     @Test fun openingAppReusesHealthySessionWithoutRegisteringAgain() = runBlocking {
         val exchanges = AtomicInteger()
         val installs = AtomicInteger()

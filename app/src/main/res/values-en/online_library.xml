@@ -1,6 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="hydra_reconnect_hint">%1$s\nClose and reopen the app or try again. The next connection will request a new access token.</string>
+    <string name="hydra_reconnect_hint">%1$s\nTry again or reopen the app. Expired access tokens refresh automatically.</string>
+    <string name="hydra_network">Recent network requests</string>
+    <string name="hydra_directory_hint">Viewed pages are saved on this device. Pull down to refresh. Times for the last 6 requests in this session are in milliseconds.</string>
+    <string name="hydra_install">Registration</string>
+    <string name="hydra_session">Access token</string>
+    <string name="hydra_no_response">No response</string>
+    <string name="hydra_reused">Reused connection</string>
+    <string name="hydra_connection">DNS %1$d · Connect %2$d · TLS %3$d</string>
+    <string name="hydra_timing">%1$s · %2$s · %3$d ms total\n%4$s · Wait %5$d · Download %6$d</string>
     <string name="hydra_reconnect">Reconnect</string>
     <string name="hydra_latest">Latest</string>
     <string name="hydra_day">Daily</string>

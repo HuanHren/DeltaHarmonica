@@ -76,6 +76,7 @@ import com.huanhren.deltaharmonica.midi.SongCompatibility
 import com.huanhren.deltaharmonica.midi.SongCompatibilityReport
 import com.huanhren.deltaharmonica.model.InstrumentLayout
 import com.huanhren.deltaharmonica.online.HydraFeed
+import com.huanhren.deltaharmonica.online.HydraTiming
 import com.huanhren.deltaharmonica.online.CatalogPager
 import com.huanhren.deltaharmonica.online.CatalogRequest
 import com.huanhren.deltaharmonica.online.OnlineCatalog
@@ -167,9 +168,11 @@ internal fun OnlineLibraryScreen(
     }
     val source by musicPreferences.source.collectAsStateWithLifecycle()
     val appOpening by model.onlineLibrary.appOpenings.collectAsStateWithLifecycle()
+    val timings by model.onlineLibrary.timings.collectAsStateWithLifecycle()
     key(source) {
         OnlineLibraryContent(
             appOpening = appOpening,
+            timings = timings,
             source = source,
             onSource = musicPreferences::selectSource,
             downloaded = downloaded,
@@ -216,6 +219,7 @@ internal fun OnlineLibraryContent(
     onSource: ((OnlineSource) -> Unit)? = null,
     loadPage: (suspend (CatalogRequest, Boolean) -> OnlineCatalog)? = null,
     appOpening: Long = 0L,
+    timings: List<HydraTiming> = emptyList(),
 ) {
     val scope = rememberCoroutineScope()
     val pager = remember(scope, loadPage) { loadPage?.let { CatalogPager(scope, it) } }
@@ -341,6 +345,7 @@ internal fun OnlineLibraryContent(
             val focus = LocalFocusManager.current
             var menuOpen by remember(source) { mutableStateOf(false) }
             OnlineCatalogScreen(
+                timings = timings,
                 menuOpen = menuOpen,
                 onMenuChange = { menuOpen = it },
                 source = source,

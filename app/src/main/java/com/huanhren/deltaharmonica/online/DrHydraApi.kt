@@ -1,6 +1,7 @@
 package com.huanhren.deltaharmonica.online
 
 import java.net.URLEncoder
+import java.time.Instant
 import java.util.Base64
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
@@ -27,17 +28,17 @@ internal class DrHydraApi(
     private val auth = Mutex()
     private var installation: String? = null
     private var pendingSave = false
-    private class Access(val token: String)
+    private class Access(val token: String, val refreshAt: Long)
     private var access: Access? = null
 
-    private suspend fun post(path: String, body: String, closeConnection: Boolean = false): JsonObject {
+    private suspend fun post(path: String, body: String): JsonObject {
         val result = client.readUrl("$base/$path", "session", 32 * 1024, 0, true,
             attempts = 1, jsonBody = body,
-            headers = if (closeConnection) mapOf("Connection" to "close") else emptyMap())
+            stage = if (path == "installations") HydraStage.INSTALLATION else HydraStage.SESSION)
         return parse { Json.parseToJsonElement(result.text).jsonObject }
     }
 
-    private suspend fun exchange(identity: String): String {
+    private suspend fun exchange(identity: String): Access {
         val body = buildJsonObject { put("installationToken", identity) }.toString()
         // An exchange can be repeated for the same installation. Never replay registration.
         val result = try {
@@ -45,9 +46,25 @@ internal class DrHydraApi(
         } catch (e: OnlineLibraryException) {
             if (e.kind != OnlineLibraryException.Kind.TIMEOUT && e.kind != OnlineLibraryException.Kind.NETWORK) throw e
             delay(config.retryDelayMs)
-            post("sessions/exchange", body, closeConnection = true)
+            post("sessions/exchange", body)
         }
-        return parse { result.token("accessToken") }
+        return parse { Access(result.token("accessToken"), refreshAt(result)) }
+    }
+
+    // Refresh on the next real request only. Opaque tokens with no expiry still use the 401 path.
+    private fun refreshAt(result: JsonObject): Long {
+        val now = client.nowMs()
+        fun field(key: String) = (result[key] as? kotlinx.serialization.json.JsonPrimitive)?.content
+        val seconds = (field("expiresIn") ?: field("expiresInSeconds"))?.toLongOrNull()
+        val absolute = field("expiresAt") ?: field("accessTokenExpiresAt") ?: field("expiresAtMs")
+        val expiry = when {
+            seconds != null && seconds in 1..31_536_000 -> now + seconds * 1000
+            absolute != null -> absolute.toLongOrNull()?.let { if (it in 1..9_999_999_999) it * 1000 else it }
+                ?: runCatching { Instant.parse(absolute).toEpochMilli() }.getOrNull()
+            else -> null
+        } ?: return Long.MAX_VALUE
+        if (expiry <= now) return Long.MAX_VALUE
+        return expiry - minOf(30_000L, (expiry - now) / 10)
     }
 
     // Called under auth only after the service accepted this identity. Keep the previous
@@ -64,7 +81,7 @@ internal class DrHydraApi(
     }
 
     private suspend fun session(rejected: Access? = null): Access = auth.withLock {
-        access?.takeIf { it !== rejected }?.let {
+        access?.takeIf { it !== rejected && client.nowMs() < it.refreshAt }?.let {
             saveAcceptedIdentity()
             return@withLock it
         }
@@ -77,7 +94,7 @@ internal class DrHydraApi(
         }
         installation = identity
         if (store?.needsRepair == true) pendingSave = true
-        Access(exchange(identity)).also {
+        exchange(identity).also {
             access = it
             saveAcceptedIdentity()
         }
@@ -92,7 +109,13 @@ internal class DrHydraApi(
         suspend fun read(token: String) = client.readUrl(
             "$base/$path", if (content) "score/content" else "catalog",
             if (content) OnlineLibraryProtocol.MAX_PAYLOAD_CHARS * 3 / 4 else 512 * 1024,
-            0, force, progress, headers = mapOf(
+            0, force, progress, attempts = 2,
+            stage = when {
+                content -> HydraStage.CONTENT
+                path.startsWith("scores/") -> HydraStage.DETAIL
+                else -> HydraStage.CATALOG
+            },
+            headers = mapOf(
                 "Authorization" to "Bearer $token",
                 "Accept" to if (content) "application/octet-stream" else "application/json",
             ),
@@ -115,7 +138,9 @@ internal class DrHydraApi(
                 OnlineLibraryException.Kind.TIMEOUT, OnlineLibraryException.Kind.NETWORK,
                 OnlineLibraryException.Kind.SERVER -> {
                     // A late failure must not evict a newer session shared by other requests.
-                    auth.withLock { if (access === used) access = null }
+                    if (error.kind == OnlineLibraryException.Kind.UNAUTHORIZED) {
+                        auth.withLock { if (access === used) access = null }
+                    }
                     throw OnlineLibraryException(error.kind, error.message.orEmpty(), error, reconnectHydra = true)
                 }
                 else -> throw error

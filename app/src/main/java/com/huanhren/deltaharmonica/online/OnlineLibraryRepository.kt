@@ -32,6 +32,7 @@ class OnlineLibraryRepository internal constructor(
 
     private val cache = OnlineLibraryCache(cacheDirectory)
     private val client = OnlineLibraryClient(config, now)
+    internal val timings = client.timings
     private val openings = MutableStateFlow(0L)
     internal val appOpenings = openings.asStateFlow()
     // Only a failed catalog needs to retry when the app returns to the foreground.
@@ -53,13 +54,20 @@ class OnlineLibraryRepository internal constructor(
     private val staticFlights = Flights<Triple<Long, OnlineSource, String?>, OnlineCatalog>(requests)
 
     internal suspend fun page(source: OnlineSource, request: CatalogRequest, force: Boolean): OnlineCatalog {
-        if (source == OnlineSource.ORIGINAL) return hydraPage(request, force)
+        if (source == OnlineSource.ORIGINAL) {
+            val epoch = cache.generation()
+            return directoryFlights.await(epoch to request, force) {
+                directory.open(request, force, epoch) { hydraPage(request, force) }
+            }
+        }
         val reader = staticCatalogs.getValue(source)
         val epoch = cache.generation()
         return staticFlights.await(Triple(epoch, source, request.cursor), force) {
             reader.page(request.cursor, force, epoch)
         }
     }
+    private val directory = HydraDirectory(cache)
+    private val directoryFlights = Flights<Pair<Long, CatalogRequest>, OnlineCatalog>(requests)
     private val communityFlights = Flights<Pair<Long, OnlineSource>, CommunityLibrary.Result>(requests)
     private val detailFlights = Flights<Pair<Long, String>, OnlineScore>(requests)
 
@@ -122,7 +130,7 @@ class OnlineLibraryRepository internal constructor(
         }
     }
 
-    suspend fun clearCache() = withContext(Dispatchers.IO) { cache.clear() }
+    suspend fun clearCache() = withContext(Dispatchers.IO) { directory.clear() }
 
     private suspend fun fetchCatalog(force: Boolean, epoch: Long): OnlineCatalog {
         val cached = cache.read(CATALOG_FILE, MAX_CATALOG_BYTES)

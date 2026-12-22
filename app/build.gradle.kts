@@ -35,8 +35,8 @@ android {
         applicationId = "com.huanhren.deltaharmonica"
         minSdk = 26
         targetSdk = 35
-        versionCode = 24
-        versionName = "2.8.3"
+        versionCode = 25
+        versionName = "2.8.4"
 
         testInstrumentationRunner =
             "com.huanhren.deltaharmonica.AccessibilityTestRunner"
@@ -118,6 +118,7 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.11.1")
     implementation("androidx.datastore:datastore-preferences:1.1.4")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.8.0")
+    implementation("com.squareup.okhttp3:okhttp:5.3.2")
     implementation("dev.atsushieno:ktmidi-jvm:0.9.2") { exclude(group = "org.jetbrains.kotlin", module = "kotlin-stdlib-jdk7"); exclude(group = "org.jetbrains.kotlin", module = "kotlin-stdlib-jdk8") }
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.1")
     testImplementation("junit:junit:4.13.2")

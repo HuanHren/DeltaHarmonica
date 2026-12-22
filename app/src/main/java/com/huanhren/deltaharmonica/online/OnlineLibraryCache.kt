@@ -108,7 +108,13 @@ internal class OnlineLibraryCache(private val root: File) {
                 val prefix = "page-${source.key}-"
                 name.startsWith(prefix) && name.endsWith(".cache") &&
                     name.removePrefix(prefix).removeSuffix(".cache").toIntOrNull() in 0..500
-            } || isDetailFile(name) || PENDING_FILE.matches(name)
+            } || HYDRA_PAGE.matches(name) || isDetailFile(name) || PENDING_FILE.matches(name)
+
+    @Synchronized
+    fun clearHydraPages(epoch: Long) {
+        if (generation != epoch) return
+        root.listFiles().orEmpty().filter { HYDRA_PAGE.matches(it.name) }.forEach { it.delete() }
+    }
 
     private fun isDetailFile(name: String): Boolean =
         name.startsWith("score-") && name.endsWith(".cache") &&
@@ -125,6 +131,7 @@ internal class OnlineLibraryCache(private val root: File) {
         const val HEADER_BYTES = Int.SIZE_BYTES + Long.SIZE_BYTES + Int.SIZE_BYTES + DIGEST_BYTES
         const val FORMAT_VERSION = 1
         const val MAX_CACHED_DETAILS = 24
+        val HYDRA_PAGE = Regex("hydra-[a-f0-9]{64}[.]cache")
         val PENDING_FILE = Regex("\\.pending-[a-f0-9-]{36}")
     }
 }
