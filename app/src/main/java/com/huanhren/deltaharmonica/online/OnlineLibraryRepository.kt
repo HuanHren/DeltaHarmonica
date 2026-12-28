@@ -38,6 +38,7 @@ class OnlineLibraryRepository internal constructor(
     internal val appOpenings = openings.asStateFlow()
     // Only a failed catalog needs to retry when the app returns to the foreground.
     internal fun onAppOpened() = openings.update { it + 1 }
+    internal val azure by lazy { AzureApi(config, now) }
     private val api = if (config.legacyJsonp) null else DrHydraApi(config, client)
     private val requests = CoroutineScope(Dispatchers.IO + SupervisorJob())
     init { requests.launch { cache.retireOldProviders() } }
@@ -56,6 +57,7 @@ class OnlineLibraryRepository internal constructor(
     private val staticFlights = Flights<Triple<Long, OnlineSource, String?>, OnlineCatalog>(requests)
 
     internal suspend fun page(source: OnlineSource, request: CatalogRequest, force: Boolean): OnlineCatalog {
+        if (source == OnlineSource.AZURE) return azure.page(request, force)
         if (source == OnlineSource.ORIGINAL) {
             val epoch = cache.generation()
             return directoryFlights.await(epoch to request, force) {
@@ -79,6 +81,7 @@ class OnlineLibraryRepository internal constructor(
     }
 
     suspend fun catalog(source: OnlineSource, force: Boolean = false): OnlineCatalog {
+        if (source == OnlineSource.AZURE) return page(source, CatalogRequest(), force)
         if (source == OnlineSource.ORIGINAL) return catalog(force)
         if (source in staticCatalogs) return page(source, CatalogRequest(), force)
         val epoch = cache.generation()
@@ -110,6 +113,7 @@ class OnlineLibraryRepository internal constructor(
         }
         val epoch = cache.generation()
         // Register before dispatching. The shared worker owns all disk and network I/O.
+        if (source == OnlineSource.AZURE) return detailFlights.await(-1L to id, false) { azure.download(id, onProgress) }
         return detailFlights.await(epoch to id, force) {
             if (source == OnlineSource.ORIGINAL) fetchDetail(id, force, onProgress, epoch)
             else community.detail(id, source, force, onProgress, epoch) {
@@ -125,7 +129,7 @@ class OnlineLibraryRepository internal constructor(
         }
     }
 
-    suspend fun clearCache() = withContext(Dispatchers.IO) { directory.clear() }
+    suspend fun clearCache() = withContext(Dispatchers.IO) { directory.clear(); azure.clear() }
 
     private suspend fun fetchCatalog(force: Boolean, epoch: Long): OnlineCatalog {
         val cached = cache.read(CATALOG_FILE, MAX_CATALOG_BYTES)

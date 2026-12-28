@@ -73,6 +73,11 @@ internal class DrHydraInstallation(file: File) : InstallationStore by MirroredIn
     EncryptedInstallationFile(File(file.parentFile, file.name + ".secondary"), "dr-hydra-installation-backup-v1"),
 )
 
+internal class AzureInstallation(file: File) : InstallationStore by MirroredInstallationStore(
+    EncryptedInstallationFile(file, "azure-installation-v1"),
+    EncryptedInstallationFile(File(file.parentFile, file.name + ".secondary"), "azure-installation-backup-v1"),
+)
+
 private class EncryptedInstallationFile(private val file: File, private val alias: String) : InstallationStore {
 
     private fun existingKey(): SecretKey? {

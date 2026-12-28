@@ -30,7 +30,7 @@ data class OnlineIndex(
 enum class OnlineSort { NEWEST, TITLE, DIFFICULTY }
 
 @Serializable
-data class ChartPosition(val rank: Int, val points: Double)
+data class ChartPosition(val rank: Int, val points: Double, val count: Long? = null)
 
 data class OnlineCatalog(
     val entries: List<OnlineEntry>,
@@ -89,12 +89,15 @@ class OnlineLibraryException(
     message: String,
     cause: Throwable? = null,
     val reconnectHydra: Boolean = false,
+    val retryAfter: String? = null,
+    val quota: DownloadQuota? = null,
 ) : Exception(message, cause), HasAppError {
     override val error: AppError get() = if (reconnectHydra) {
         AppError.Context(MessageCode.HYDRA_RECONNECT_HINT, reason)
-    } else reason
+    } else quota?.let { failure(MessageCode.AZURE_QUOTA, it.used, it.limit, java.text.DateFormat.getDateTimeInstance().format(java.util.Date(it.resetAt))) } ?: reason
 
     private val reason: AppError get() = failure(when (kind) {
+        Kind.AZURE_UNAVAILABLE -> MessageCode.AZURE_UNAVAILABLE
         Kind.INVALID_ID -> MessageCode.ONLINE_ERROR_INVALID_ID
         Kind.NOT_FOUND -> MessageCode.ONLINE_ERROR_GONE
         Kind.REFUSED -> MessageCode.ONLINE_ERROR_REFUSED
@@ -106,5 +109,5 @@ class OnlineLibraryException(
         Kind.TIMEOUT -> MessageCode.ONLINE_ERROR_TIMEOUT
         Kind.PROTOCOL -> MessageCode.ONLINE_ERROR_PROTOCOL
     })
-    enum class Kind { INVALID_ID, NOT_FOUND, REFUSED, UNAUTHORIZED, INSTALLATION_STORAGE, RATE_LIMITED, SERVER, NETWORK, TIMEOUT, PROTOCOL }
+    enum class Kind { AZURE_UNAVAILABLE, INVALID_ID, NOT_FOUND, REFUSED, UNAUTHORIZED, INSTALLATION_STORAGE, RATE_LIMITED, SERVER, NETWORK, TIMEOUT, PROTOCOL }
 }

@@ -32,6 +32,7 @@ internal data class OnlineLibraryConfig(
     val detailTtlMs: Long = 300_000,
     val legacyJsonp: Boolean = false,
     val installationFile: java.io.File? = null,
+    val azureBaseUrl: String = AZURE_BASE_URL,
 ) {
     init {
         val uri = URI(baseUrl)

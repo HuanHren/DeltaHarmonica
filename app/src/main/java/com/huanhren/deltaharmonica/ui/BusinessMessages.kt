@@ -93,6 +93,8 @@ internal fun Resources.messageText(value: AppMessage): String {
         MessageCode.ONLINE_ERROR_UNAUTHORIZED -> R.string.online_error_unauthorized
         MessageCode.ONLINE_ERROR_INSTALLATION_STORAGE -> R.string.online_error_installation_storage
         MessageCode.HYDRA_RECONNECT_HINT -> R.string.hydra_reconnect_hint
+        MessageCode.AZURE_QUOTA -> R.string.azure_quota
+        MessageCode.AZURE_UNAVAILABLE -> R.string.azure_unavailable
         MessageCode.ONLINE_ERROR_RATE_LIMIT -> R.string.online_error_rate_limit
         MessageCode.ONLINE_ERROR_SERVER -> R.string.online_error_server
         MessageCode.ONLINE_ERROR_NETWORK -> R.string.online_error_network

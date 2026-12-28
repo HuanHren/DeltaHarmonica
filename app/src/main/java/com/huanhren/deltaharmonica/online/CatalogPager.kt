@@ -11,10 +11,24 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
-internal enum class HydraFeed(val label: Int, val window: String?) {
+internal enum class HydraFeed(val label: Int, val window: String?, val type: String? = null, val periodLabel: Int = 0) {
     LATEST(R.string.hydra_latest, null),
     DAY(R.string.hydra_day, "day"),
     WEEK(R.string.hydra_week, "week"),
+    DOWNLOAD_DAY(R.string.azure_download, "day", "download", R.string.azure_day),
+    DOWNLOAD_WEEK(R.string.azure_download, "week", "download", R.string.azure_week),
+    DOWNLOAD_ALL(R.string.azure_download, "all", "download", R.string.azure_all),
+    PLAY_DAY(R.string.azure_play, "day", "play", R.string.azure_day),
+    PLAY_WEEK(R.string.azure_play, "week", "play", R.string.azure_week),
+    PLAY_ALL(R.string.azure_play, "all", "play", R.string.azure_all),
+    LIKE_DAY(R.string.azure_like, "day", "like", R.string.azure_day),
+    LIKE_WEEK(R.string.azure_like, "week", "like", R.string.azure_week),
+    LIKE_ALL(R.string.azure_like, "all", "like", R.string.azure_all),
+
+    ;
+    companion object {
+        fun options(source: OnlineSource) = entries.filter { it == LATEST || (it.type != null) == (source == OnlineSource.AZURE) }
+    }
 }
 
 internal data class CatalogRequest(

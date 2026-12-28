@@ -98,4 +98,20 @@
     <string name="online_error_refused">当前曲库拒绝了访问请求（HTTP 418）。</string>
     <string name="online_error_unauthorized">曲库身份验证失败，请稍后刷新。</string>
     <string name="online_error_installation_storage">暂时无法访问设备安全存储，请解锁设备后重试。无需清除应用数据。</string>
+    <string name="azure_unavailable">Azure 暂未启用安全连接，请切换曲库或使用已下载的曲目。</string>
+    <string name="azure_quota">今日下载配额已用完（%1$d/%2$d），%3$s 恢复。</string>
+    <string name="azure_latest">最新</string>
+    <string name="azure_download">下载榜</string>
+    <string name="azure_play">播放榜</string>
+    <string name="azure_like">点赞榜</string>
+    <string name="azure_day">近 24 小时</string>
+    <string name="azure_week">近 7 天</string>
+    <string name="azure_all">全部</string>
+    <string name="azure_liked">已点赞</string>
+    <string name="azure_like_action">点赞</string>
+    <string name="azure_like_error">更新点赞失败，已保留上次确认的状态</string>
+    <string name="azure_counts">下载 %1$d · 播放 %2$d · 点赞 %3$d</string>
+    <string name="azure_local">Azure 曲目仅在本机加密保存，不支持导出或迁移。演奏开始后会上报播放次数。</string>
+    <string name="azure_excluded">备份将跳过 %1$d 首 Azure 曲目的原谱与脚本，保留收藏。</string>
+    <string name="azure_rank_label">%1$s · %2$s</string>
 </resources>

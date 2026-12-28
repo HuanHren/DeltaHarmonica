@@ -98,4 +98,20 @@
     <string name="online_error_unauthorized">Library authentication failed. Refresh to try again.</string>
     <string name="online_error_installation_storage">Secure storage is temporarily unavailable. Unlock your device and try again. There is no need to clear app data.</string>
     <string name="online_search_loaded">Search loaded songs</string>
+    <string name="azure_unavailable">Azure is waiting for a secure endpoint. Switch sources or play a saved song.</string>
+    <string name="azure_quota">Download quota used (%1$d/%2$d). Resets at %3$s.</string>
+    <string name="azure_latest">Latest</string>
+    <string name="azure_download">Downloads</string>
+    <string name="azure_play">Plays</string>
+    <string name="azure_like">Likes</string>
+    <string name="azure_day">24 hours</string>
+    <string name="azure_week">7 days</string>
+    <string name="azure_all">All time</string>
+    <string name="azure_liked">Liked</string>
+    <string name="azure_like_action">Like</string>
+    <string name="azure_like_error">Could not update like. Last confirmed state retained.</string>
+    <string name="azure_counts">%1$d downloads · %2$d plays · %3$d likes</string>
+    <string name="azure_local">Azure songs are encrypted on this device and excluded from exports and transfers. Playback starts are reported.</string>
+    <string name="azure_excluded">Backup excludes files and scripts for %1$d Azure songs. Favorites are retained.</string>
+    <string name="azure_rank_label">%1$s · %2$s</string>
 </resources>
