@@ -25,6 +25,8 @@ class AzureApiTest {
     private val installs = AtomicInteger()
     private val contents = AtomicInteger()
     private val plays = AtomicInteger()
+    private val likes = AtomicInteger()
+    private val charts = AtomicInteger()
     private val raw = Base64.getUrlDecoder().decode("c3HzCGZ8wMzAyPAglpGBhQXEYLYBAA")
     private val entry = """{"id":"song_1","title":"A","composer":"","uploader":"","avatar":"","tags":[],"difficulty":1,"bpm":120,"durationMs":500,"noteCount":1,"updatedAt":10,"downloadCount":5,"playCount":123,"likeCount":9,"likedByMe":false}"""
     private var mode = ""
@@ -51,7 +53,7 @@ class AzureApiTest {
         val token = "token${publicKeys.size}"
         keys[token] = mac(mac(salt, secret), "dh-library session key v1".toByteArray() + 1.toByte())
         val wire = Base64.getUrlEncoder().withoutPadding().encodeToString(pub)
-        return """{"accessToken":"$token","sessionId":"s-$token","installationId":"inst","expiresIn":3600,"serverPublicKey":"$wire","encryption":"aes-256-gcm-v1","dailyDownloadQuota":50}"""
+        return """{"accessToken":"$token","sessionId":"s-$token","installationId":"${if (mode == "switch") "other" else "inst"}","expiresIn":3600,"serverPublicKey":"$wire","encryption":"aes-256-gcm-v1","dailyDownloadQuota":50}"""
     }
 
     private fun packet(token: String): ByteArray {
@@ -79,13 +81,23 @@ class AzureApiTest {
                     installs.incrementAndGet()
                     send("""{"installationToken":"device"}""")
                 }
-                path == "sessions/exchange" -> send(exchange(call.requestBody.reader().readText()))
+                path == "sessions/exchange" -> {
+                    val result = exchange(call.requestBody.reader().readText())
+                    if (mode == "exchangeCut" && publicKeys.size == 1) call.close() else send(result)
+                }
                 auth == null || auth !in keys -> send("{}", 401)
+                mode == "switch" && auth == "token1" -> send("{}", 401)
                 path == "scores" -> send("""{"scores":[$entry]}""")
+                path == "scores/song_1" && mode == "badLike" && likes.get() > 0 ->
+                    send("""{"score":${entry.replace("false", "true")}}""")
                 path == "scores/song_1" -> send("""{"score":$entry}""")
                 path == "scores/song_1/content" -> {
                     val n = contents.incrementAndGet()
                     when {
+                        mode == "unavailable" -> {
+                            call.responseHeaders.add("Retry-After", "0")
+                            send("{}", 503)
+                        }
                         mode == "quota" -> send("""{"code":"QUOTA_EXCEEDED","limit":50,"used":50,"resetAt":4102444800000}""",429)
                         mode == "double" && n == 1 -> send("{}",401)
                         mode == "double" || (mode == "refresh" && n == 1) -> send("""{"code":"ENCRYPTION_REQUIRED"}""",426)
@@ -100,11 +112,15 @@ class AzureApiTest {
                     }
                 }
                 path == "rankings" -> {
+                    charts.incrementAndGet()
                     val q = call.requestURI.query.split("&").associate { it.substringBefore("=") to it.substringAfter("=") }
                     require(q["limit"] == "50")
                     send("""{"type":"${q["type"]}","period":"${q["period"]}","entries":[{"rank":1,"count":7,"points":99,"score":$entry}]}""")
                 }
-                path == "scores/song_1/like" && call.requestMethod == "POST" -> send("""{"ok":true,"liked":true,"likeCount":45}""")
+                path == "scores/song_1/like" && call.requestMethod == "POST" -> {
+                    likes.incrementAndGet()
+                    if (mode == "badLike") send("{}") else send("""{"ok":true,"liked":true,"likeCount":45}""")
+                }
                 path == "scores/song_1/like" && call.requestMethod == "DELETE" -> send("""{"ok":true,"liked":false,"likeCount":44}""")
                 path == "scores/song_1/plays" && call.requestMethod == "POST" -> {
                     plays.incrementAndGet()
@@ -137,7 +153,7 @@ class AzureApiTest {
     }
 
     @Test fun noImplicitSecondDownload() = runBlocking {
-        for (scenario in listOf("double", "tag", "wrap", "noheader", "cut", "quota")) {
+        for (scenario in listOf("double", "tag", "wrap", "noheader", "cut", "unavailable", "quota")) {
             mode = scenario
             contents.set(0)
             val failure = runCatching { repository.detail("az.song_1") }.exceptionOrNull()
@@ -160,12 +176,91 @@ class AzureApiTest {
         assertEquals(0, contents.get())
     }
 
+    @Test fun exchangeTransportRetryUsesFreshPair() = runBlocking {
+        mode = "exchangeCut"
+        repository.azure.metadata("az.song_1")
+        assertEquals(2, publicKeys.size)
+        assertEquals(1, installs.get())
+    }
+
+    @Test fun unknownLikeResultRefreshesMetadataAndInvalidatesChart() = runBlocking {
+        mode = "badLike"
+        val query = CatalogRequest(HydraFeed.entries.first { it.type == "like" })
+        repository.azure.page(query, false)
+        val id = "az.song_1"
+        assertTrue(runCatching { repository.azure.setLiked(id, true) }.exceptionOrNull() is OnlineLibraryException)
+        assertTrue(repository.azure.stats.value.getValue(id).likedByMe)
+        repository.azure.page(query, false)
+        assertEquals(2, charts.get())
+        assertEquals(1, likes.get())
+    }
+
+    @Test fun changingInstallationDiscardsPersonalState() = runBlocking {
+        val id = "az.song_1"
+        mode = "quota"
+        assertTrue(runCatching { repository.detail(id) }.isFailure)
+        List(5) { async { repository.azure.setLiked(id, true) } }.awaitAll()
+        assertEquals(1, likes.get())
+        assertNotNull(repository.azure.quota.value)
+        mode = "switch"
+        repository.azure.metadata(id)
+        assertEquals(2, publicKeys.size)
+        assertFalse(repository.azure.stats.value.getValue(id).likedByMe)
+        assertNull(repository.azure.quota.value)
+    }
+
     @Test fun playsNeverReplay() = runBlocking {
         repository.azure.reportPlay("az.song_1")
         mode = "expired"
         repository.azure.reportPlay("az.song_1")
         assertEquals(2, plays.get())
         assertEquals(0, contents.get())
+    }
+
+    @Test fun concurrentRejectionAndLateBodyAreBoundToTheOriginalSession() = runBlocking {
+        val sessions = AzureSessionStore(AzureHttp(base), null, System::currentTimeMillis)
+        val first = sessions.acquire()
+        val encrypted = packet(first.token)
+        val rotated = List(10) { async(Dispatchers.IO) { sessions.acquire(first) } }.awaitAll()
+        assertTrue(rotated.all { it === rotated.first() })
+        assertEquals(2, publicKeys.size)
+        assertEquals(1, installs.get())
+        assertArrayEquals(raw, AzureCrypto.open(first, "song_1", encrypted))
+        assertTrue(runCatching { AzureCrypto.open(first, "song_2", encrypted) }.isFailure)
+        assertTrue(runCatching { AzureCrypto.open(rotated.first(), "song_1", encrypted) }.isFailure)
+        for (size in listOf(94, 196703)) {
+            assertThrows(IllegalArgumentException::class.java) {
+                AzureCrypto.open(first, "song_1", encrypted.copyOf(size))
+            }
+        }
+    }
+
+    @Test fun quotaBlocksNewContentButNotCatalogOrLikes() = runBlocking {
+        mode = "quota"
+        repeat(2) {
+            val failure = runCatching { repository.detail("az.song_1") }.exceptionOrNull() as OnlineLibraryException
+            assertEquals(DownloadQuota(50, 50, 4102444800000), failure.quota)
+        }
+        assertEquals(1, contents.get())
+        assertEquals(1, repository.catalog(OnlineSource.AZURE).entries.size)
+        repository.azure.setLiked("az.song_1", true)
+        assertEquals(true, repository.azure.stats.value.getValue("az.song_1").likedByMe)
+    }
+
+    @Test fun blockedInstallationNeverRegisters() = runBlocking {
+        val store = object : InstallationStore {
+            override fun read(): String? = throw OnlineLibraryException(OnlineLibraryException.Kind.INSTALLATION_STORAGE, "busy")
+            override fun write(token: String) = error("unexpected write")
+        }
+        val sessions = AzureSessionStore(AzureHttp(base), store, System::currentTimeMillis)
+        assertTrue(runCatching { sessions.acquire() }.exceptionOrNull() is OnlineLibraryException)
+        assertEquals(0, installs.get())
+    }
+
+    @Test fun publicHttpDisabledBeforeRegistration() = runBlocking {
+        val api = AzureApi(OnlineLibraryConfig(azureBaseUrl = "http://example.invalid/v1"), System::currentTimeMillis)
+        val error = runCatching { api.page(CatalogRequest(), false) }.exceptionOrNull()
+        assertEquals(OnlineLibraryException.Kind.AZURE_UNAVAILABLE, (error as OnlineLibraryException).kind)
     }
 
     @Test fun hkdfMatchesRfc5869() {

@@ -49,6 +49,7 @@ internal fun AzureResponse.checked(): AzureResponse {
 
 internal class AzureSessionStore(
     private val http: AzureHttp, private val store: InstallationStore?, private val now: () -> Long,
+    private val onInstallation: (String) -> Unit = {},
 ) {
     private val lock = Mutex()
     private var current: AzureSession? = null
@@ -72,6 +73,7 @@ internal class AzureSessionStore(
             delay(400)
             exchange(token)
         }
+        onInstallation(session.installationId)
         current = session
         saveIfNeeded()
         session

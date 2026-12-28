@@ -43,8 +43,9 @@ internal object LibraryBackup {
 
     suspend fun write(output: OutputStream, songs: SongLibraryRepository, settings: BackupSettings): Int {
         songs.openIndex()
-        val items = songs.items.value.filterNot { it.protectedSong }
-        require(items.size <= MAX_SONGS && songs.problems.value.keys.none { id -> songs.items.value.none { it.id == id && it.protectedSong } })
+        val (protected, items) = songs.items.value.partition { it.protectedSong }
+        val excluded = protected.mapTo(mutableSetOf()) { it.id }
+        require(items.size <= MAX_SONGS && songs.problems.value.keys.all { it.removePrefix("transaction:") in excluded })
         val digest = MessageDigest.getInstance("SHA-256")
         val stream = DigestOutputStream(output.buffered(), digest)
         val data = DataOutputStream(stream)

@@ -1,7 +1,6 @@
 package com.huanhren.deltaharmonica.online
 
 import java.io.IOException
-import java.io.InterruptedIOException
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -24,7 +23,12 @@ internal class AzureResponse(val status: Int, val encryption: String?, val bytes
 internal class AzureHttp(baseUrl: String) {
     private val base = baseUrl.trimEnd('/').toHttpUrl()
     private val client = OkHttpClient.Builder().followRedirects(false).followSslRedirects(false)
-        .retryOnConnectionFailure(false).callTimeout(12, TimeUnit.SECONDS).build()
+        .retryOnConnectionFailure(false).callTimeout(12, TimeUnit.SECONDS)
+        // OkHttp independently follows 503 + Retry-After: 0, even on quota-consuming GETs.
+        .addNetworkInterceptor { chain ->
+            val response = chain.proceed(chain.request())
+            if (response.code == 503) response.newBuilder().removeHeader("Retry-After").build() else response
+        }.build()
 
     suspend fun request(
         path: String, method: String = "GET", body: String = "{}", token: String? = null,
