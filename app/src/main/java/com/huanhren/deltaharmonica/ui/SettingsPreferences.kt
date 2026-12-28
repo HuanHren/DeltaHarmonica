@@ -1,5 +1,7 @@
 package com.huanhren.deltaharmonica.ui
 
+import com.huanhren.deltaharmonica.data.protectedSong
+
 import android.animation.ValueAnimator
 import android.app.Activity
 import android.content.ActivityNotFoundException
@@ -168,7 +170,10 @@ private fun BackupSection(model: AppViewModel, idle: Boolean) {
     val open = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
     ) { pending = it?.toString() }
+    val songs by model.songs.items.collectAsStateWithLifecycle()
+    val excluded = songs.count { it.protectedSong }
     PreferenceGroup(R.string.backup_title) {
+        if (excluded > 0) SupportingText(stringResource(R.string.azure_excluded, excluded), Modifier.padding(Spacing.card))
         ArrowPreference(stringResource(R.string.backup_save), summary = stringResource(R.string.backup_includes),
             modifier = Modifier.settingsAnchor(SettingsEntry.BACKUP), enabled = allowed, onClick = {
                 save.launch("DeltaHarmonica-${java.time.LocalDate.now()}.dhbackup")

@@ -43,8 +43,8 @@ internal object LibraryBackup {
 
     suspend fun write(output: OutputStream, songs: SongLibraryRepository, settings: BackupSettings): Int {
         songs.openIndex()
-        val items = songs.items.value
-        require(items.size <= MAX_SONGS && songs.problems.value.isEmpty())
+        val items = songs.items.value.filterNot { it.protectedSong }
+        require(items.size <= MAX_SONGS && songs.problems.value.keys.none { id -> songs.items.value.none { it.id == id && it.protectedSong } })
         val digest = MessageDigest.getInstance("SHA-256")
         val stream = DigestOutputStream(output.buffered(), digest)
         val data = DataOutputStream(stream)
@@ -92,6 +92,7 @@ internal object LibraryBackup {
             currentCoroutineContext().ensureActive()
             val metadata = block(MAX_META)
             val item = Json.decodeFromString<SongLibraryItem>(metadata.decodeToString())
+            require(!item.protectedSong && item.online?.remoteId?.startsWith("az.") != true)
             require(UUID.fromString(item.id).toString() == item.id && item.schemaVersion == 1)
             require(item.originalArtifact == "original" && item.playbackScriptArtifact ==
                 (if (item.sourceType == SongSourceType.JSON) "original" else "script.json"))

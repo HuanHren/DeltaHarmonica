@@ -32,6 +32,29 @@ class OnlineSongPersistenceTest {
         MonophonyPolicy.HIGHEST_NOTE, false, listOf(ScriptEvent(0, 500, 60, "NOTE_1", Region.NATURAL, false)))
     private val source = OnlineSongOrigin("public1", 42)
 
+    @Test fun sameBytesDifferentSources() = runBlocking {
+        val az = OnlineSongOrigin("az.public1", 42, source = "azure")
+        for (order in listOf(listOf(source, az), listOf(az, source))) {
+            val dir = temporary.newFolder()
+            val key = javax.crypto.KeyGenerator.getInstance("AES").generateKey()
+            val storage = AzureSongStorage { key }
+            val repo = SongLibraryRepository(dir, protectedFiles = storage)
+            val items = order.map { repo.addOnline("Track", original, script, emptyList(), it) }
+            assertNotEquals(items[0].id, items[1].id)
+            val item = items[order.indexOf(az)]
+            assertFalse(dir.resolve(item.id).resolve("original").readBytes().contentEquals(original))
+            assertFalse(dir.resolve(item.id).resolve("script.json").readText().contains("NOTE_1"))
+            assertEquals(1, LibraryBackup.write(java.io.ByteArrayOutputStream(), repo, BackupSettings()))
+            assertEquals(script, repo.readScript(item.id))
+            val reopened = SongLibraryRepository(dir, protectedFiles = storage)
+            assertArrayEquals(original, reopened.readOriginal(item.id))
+            assertEquals(script, reopened.readScript(item.id))
+            val file = dir.resolve(item.id).resolve("original")
+            file.writeBytes(file.readBytes().apply { this[lastIndex]++ })
+            assertTrue(runCatching { reopened.readOriginal(item.id) }.isFailure)
+        }
+    }
+
     @Test fun schemaBackupIncludesExternalDownloadsFavoritesAndSettingsAndChecksBeforeRestore() = runBlocking {
         val docs = Documents()
         val from = SongLibraryRepository(temporary.newFolder(), documents = docs)

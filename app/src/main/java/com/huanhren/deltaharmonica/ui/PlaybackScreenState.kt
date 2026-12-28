@@ -1,5 +1,7 @@
 package com.huanhren.deltaharmonica.ui
 
+import com.huanhren.deltaharmonica.data.protectedSong
+
 import com.huanhren.deltaharmonica.message.*
 
 import androidx.compose.runtime.getValue
@@ -52,6 +54,7 @@ class MidiWorkspace {
         check(isCurrentActivation(request)) { "选曲请求已过期" }
         action()
     }
+    var protectedSong by mutableStateOf(false)
     var songId by mutableStateOf<String?>(null)
     var candidateName by mutableStateOf("")
     var candidateToken by mutableStateOf<String?>(null)
@@ -164,6 +167,7 @@ internal suspend fun loadLibrarySong(
         PlaybackPreparation.pending = null
         workspace.equivalentOctave = equivalentOctave
         workspace.onlineOptions = options
+        workspace.protectedSong = item.protectedSong
         workspace.songId = id
         workspace.name = item.displayName
         workspace.sourceFormat = when (report.compatibility.format) {
@@ -189,6 +193,7 @@ suspend fun removeLibrarySong(repository: SongLibraryRepository, id: String, wor
         PlaybackPreparation.clearCompletedHistory()
         PlaybackPreparation.pending = null
         workspace.invalidatePreview()
+        workspace.protectedSong = false
         workspace.songId = null
         workspace.report = null
         workspace.dryRun = null

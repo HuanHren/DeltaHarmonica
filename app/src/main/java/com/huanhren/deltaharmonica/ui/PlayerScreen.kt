@@ -118,7 +118,7 @@ fun PlayerScreen(
     }
 
     val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
-        if (uri != null && script != null) scope.launch {
+        if (uri != null && script != null && !workspace.protectedSong) scope.launch {
             exporting = true
             try {
                 DocumentTransfer.writeScript(activity.contentResolver, uri, script)
@@ -459,7 +459,7 @@ fun PlayerScreen(
                             TextAction({ advanced = false }) { Text(stringResource(R.string.player_hide_advanced)) }
                             OctaveSwitch(model, editable)
                             PlaybackDiagnostics(model, progress, editable)
-                            SecondaryAction(enabled = editable && !exporting, onClick = {
+                            if (!workspace.protectedSong) SecondaryAction(enabled = editable && !exporting, onClick = {
                                 if (ScriptConverter.matchesProfile(script, layout?.profile ?: DefaultProfiles.delta(), layout))
                                     export.launch("harmonica-script.json")
                                 else exportNotice = R.string.player_profile_changed
