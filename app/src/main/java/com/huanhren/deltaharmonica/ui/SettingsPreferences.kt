@@ -455,6 +455,7 @@ internal fun AboutPreferences(state: AppUiState, model: AppViewModel) {
     val version = versionSummary()
     val rowInsets = PaddingValues(horizontal = Spacing.card, vertical = Spacing.item)
     var linkError by rememberSaveable { mutableStateOf(false) }
+    var showLicense by rememberSaveable { mutableStateOf(false) }
     fun openProjectLink(url: String) {
         linkError = try {
             context.startActivity(Intent(Intent.ACTION_VIEW, url.toUri()))
@@ -470,11 +471,25 @@ internal fun AboutPreferences(state: AppUiState, model: AppViewModel) {
             openProjectLink("https://github.com/HuanHren/DeltaHarmonica")
         })
         PreferenceRule(Modifier.padding(horizontal = Spacing.card))
+        ArrowPreference(stringResource(R.string.studio_project_license), summary = "Apache License 2.0",
+            insideMargin = rowInsets, onClick = { showLicense = true })
+        PreferenceRule(Modifier.padding(horizontal = Spacing.card))
         ArrowPreference(stringResource(R.string.studio_miuix_license), summary = "Apache 2.0", insideMargin = rowInsets, onClick = {
             openProjectLink("https://github.com/compose-miuix-ui/miuix/blob/main/LICENSE")
         })
         if (linkError) SupportingText(stringResource(R.string.studio_no_browser),
             Modifier.padding(horizontal = Spacing.card).padding(bottom = Spacing.item), error = true)
+    }
+    ProductSheet(stringResource(R.string.studio_project_license), { showLicense = false }, show = showLicense) {
+        val documents = remember(context) {
+            listOf("NOTICE", "LICENSE").joinToString("\n\n") { file ->
+                context.assets.open("DeltaHarmonica/$file").bufferedReader().use { it.readText().trim() }
+            }
+        }
+        SelectionContainer {
+            Text(documents, modifier = Modifier.fillMaxWidth().heightIn(max = rememberViewportHeightDp() * 0.65f)
+                .verticalScroll(rememberScrollState()), style = StudioTypography.bodyMedium)
+        }
     }
     val backend = stringResource(R.string.input_diagnostics_backend, selectedBackendLabel(state, model.rootUiAllowed))
     ExpandablePreferences(R.string.settings_diagnostics, backend, entry = SettingsEntry.DIAGNOSTICS) {

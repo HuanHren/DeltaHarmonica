@@ -7,6 +7,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import android.content.ContentResolver
@@ -325,26 +327,16 @@ class AppViewModel(
             if (runtime.syncStatus != SyncStatus.USER_CONFIRMED) throw BusinessException(failure(PLAYER_ERROR_SYNC))
             val calibratedLayout = layout ?: throw BusinessException(failure(PLAYER_LAYOUT_MISSING))
             val savedLayout = state.value.saved
-            val speed = workspace.speed
-            val skipSemitone = workspace.skipSemitone
-            val minimumTouchMs = workspace.minimumTouchMs
-            val rootTiming = if (rootBackend.preferred) {
-                val candidate = com.huanhren.deltaharmonica.playback.RootPlaybackTiming()
-                candidate.copy(minNoteHoldMs = maxOf(minimumTouchMs, candidate.minNoteHoldMs))
-            } else null
-            val combined = workspace.combinedMode && rootTiming == null
-            val combinedLeadMs = workspace.combinedLeadMs
+            val settings = workspace.performanceSettings(rootBackend.preferred, runtime.pitchRegion, runtime.semitoneEnabled)
             val planStarted = System.nanoTime()
             val plan = withContext(Dispatchers.Default) {
-                PlaybackPlanner.planForPerformance(script, calibratedLayout, runtime.pitchRegion, runtime.semitoneEnabled,
-                    0, count, speed, combined = combined, minimumTouchMs = minimumTouchMs, combinedLeadMs = combinedLeadMs,
-                    rootTiming = rootTiming, skipSemitone = skipSemitone,
-                    checkActive = { ensureActive() })
+                settings.plan(script, calibratedLayout, 0, count) { ensureActive() }
             }
             logScoreTiming("playback_plan", planStarted)
             if (playback.progress.value !== checking) return false
             require(workspace.report?.script === script && state.value.saved === savedLayout &&
-                playback.runtimeState.value == runtime && workspace.skipSemitone == skipSemitone) {
+                playback.runtimeState.value == runtime && workspace.range.count(script.events.size) == count &&
+                workspace.performanceSettings(rootBackend.preferred, runtime.pitchRegion, runtime.semitoneEnabled) == settings) {
                 "曲谱、布局或游戏状态已变化，请重新预检"
             }
             workspace.dryRun = plan
@@ -399,7 +391,7 @@ class AppViewModel(
     fun changePlan(change: MidiWorkspace.() -> Unit) {
         if (!currentPlaybackControls().canStart) return
         midiWorkspace.change()
-        midiWorkspace.preview.speed(midiWorkspace.speed)
+        if (!midiWorkspace.simulatePerformance) midiWorkspace.preview.speed(midiWorkspace.speed)
         midiWorkspace.dryRun = null
         playback.pending = null
     }
@@ -453,20 +445,42 @@ class AppViewModel(
 
     override fun onCleared() { midiWorkspace.preview.release() }
 
+    private data class PreviewRequest(
+        val revision: Long, val skip: Boolean, val range: PlaybackRange = PlaybackRange.ALL,
+        val settings: PerformanceSettings? = null, val layout: InstrumentLayout? = null,
+        val assumed: Boolean = false,
+    )
+
     init {
         viewModelScope.launch {
             val w = midiWorkspace
-            snapshotFlow { w.previewRevision }.collectLatest { revision ->
+            val options = snapshotFlow {
+                if (w.simulatePerformance) PreviewRequest(w.previewRevision, w.skipSemitone, w.range,
+                    w.performanceSettings(root = true, region = null, semi = null))
+                else PreviewRequest(w.previewRevision, w.skipSemitone)
+            }
+            combine(options, state, playback.runtimeState) { request, app, runtime ->
+                val settings = request.settings ?: return@combine request.copy(layout = app.saved)
+                val confirmed = runtime.syncStatus == SyncStatus.USER_CONFIRMED
+                val available = app.selectedBackendStatus?.available == true
+                // With no usable input, simulate the measured Root configuration offline.
+                request.copy(layout = app.saved, assumed = !confirmed || !available, settings = settings.copy(
+                    root = !available || app.selectedBackend == "Root",
+                    region = if (confirmed) runtime.pitchRegion else Region.NATURAL,
+                    semitone = if (confirmed) runtime.semitoneEnabled else false))
+            }.distinctUntilChanged().collectLatest { request ->
                 val script = w.report?.script
-                val skip = w.skipSemitone
-                w.preview.clear()
-                if (script != null) {
-                    val layout = state.value.saved
-                    val score = withContext(Dispatchers.Default) {
-                        PreviewScore.prepare(script, layout, skip) { ensureActive() }
-                    }
-                    if (w.previewRevision == revision) w.preview.load(score, w.speed)
+                if (script == null) {
+                    w.preview.clear()
+                    return@collectLatest
                 }
+                val score = withContext(Dispatchers.Default) {
+                    if (request.settings == null) PreviewScore.prepare(script, request.layout, request.skip) { ensureActive() }
+                    else PreviewScore.performance(script, request.layout, request.settings,
+                        count = request.range.count(script.events.size), assumedSetup = request.assumed) { ensureActive() }
+                }
+                if (w.previewRevision == request.revision && w.report?.script === script)
+                    w.preview.load(score, request.settings?.speed ?: w.speed)
             }
         }
         refreshBackends()

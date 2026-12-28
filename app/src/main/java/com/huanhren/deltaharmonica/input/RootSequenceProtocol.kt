@@ -1,5 +1,6 @@
 package com.huanhren.deltaharmonica.input
 
+import com.huanhren.deltaharmonica.playback.ROOT_STROKE_DISPATCH_MARGIN_MS
 import java.util.UUID
 
 internal data class RootHelperIdentity(val pid: Int, val startTicks: Long)
@@ -12,7 +13,7 @@ internal enum class RootDispatcherFault {
 
 /** Private, versioned text framing shared by the app and the helper from the same APK. */
 internal object RootSequenceProtocol {
-    const val VERSION = 5
+    const val VERSION = 7
     const val MAX_NOTES = 100_000
     const val CHUNK_SIZE = 32
     const val BUFFER_SIZE = 256
@@ -53,7 +54,8 @@ internal object RootSequenceProtocol {
     }
     fun encode(step: RootSequenceStep): String = buildString {
         append("${step.noteAtMs},${step.minGapMs},${step.maxLatenessMs}")
-        step.sourceIndex?.let { append(",$it") }
+        step.sourceIndex?.let { append(",$it,${step.dispatchMarginMs}") }
+        if (step.recoverableHoldMs > 0) append(",${step.recoverableHoldMs}")
         append('|').append(encodeStrokes(step.strokes))
     }
 
@@ -83,8 +85,8 @@ internal object RootSequenceProtocol {
         require(text.length <= CHUNK_SIZE * (MAX_STEP_TEXT + 1))
         text.split('~', limit = CHUNK_SIZE + 1).also { require(it.size <= CHUNK_SIZE) }.map {
             val parts = it.split('|', limit = 2)
-            val fields = parts[0].split(',', limit = 5)
-            require(fields.size in 3..4)
+            val fields = parts[0].split(',', limit = 7)
+            require(fields.size in 3..6)
             val at = fields[0].toLong()
             val gap = fields[1].toLong()
             val lateness = fields[2].toLong()
@@ -96,7 +98,9 @@ internal object RootSequenceProtocol {
                 require(fields.size == 3 && strokes.first().startMs == 0L)
                 require(strokes.zipWithNext().all { (previous, next) -> previous.endMs <= next.startMs })
             }
-            RootSequenceStep(at, strokes, gap, lateness, fields.getOrNull(3)?.toInt())
+            RootSequenceStep(at, strokes, gap, lateness, fields.getOrNull(3)?.toInt(),
+                fields.getOrNull(4)?.toLong() ?: ROOT_STROKE_DISPATCH_MARGIN_MS,
+                fields.getOrNull(5)?.toLong() ?: 0L)
         }
     }.getOrNull()
 }

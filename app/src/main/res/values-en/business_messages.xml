@@ -50,6 +50,10 @@
         <item quantity="one">Testing %2$s in %1$d second. Go back to cancel.</item>
         <item quantity="other">Testing %2$s in %1$d seconds. Go back to cancel.</item>
     </plurals>
+    <plurals name="plan_advanced">
+        <item quantity="one">%1$d note starts up to %2$d ms early before consecutive switches</item>
+        <item quantity="other">%1$d notes start up to %2$d ms early before consecutive switches</item>
+    </plurals>
     <plurals name="plan_delayed">
         <item quantity="one">%1$d event delayed by up to %2$d ms.</item>
         <item quantity="other">%1$d events delayed by up to %2$d ms.</item>

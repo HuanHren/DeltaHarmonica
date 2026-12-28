@@ -24,6 +24,70 @@ import org.junit.runner.RunWith
 class VisualPreviewDeviceTest {
     @get:Rule val compose = createEmptyComposeRule()
 
+    @Test fun performanceSwitchReplansSelectionWithoutPlayingOrInjecting() = withIsolatedActivity {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val app = instrumentation.targetContext.applicationContext as IsolatedTestApplication
+        val w = app.model.midiWorkspace
+        val layout = DefaultLayouts.create()
+        val report = ScriptConverter.convertTrack(List(10) { MidiNote(it * 400L, 400, 62, 90, 0) },
+            "repeat.mid", 0, MonophonyPolicy.HIGHEST_NOTE, 0, layout.profile!!, layout,
+            ScriptTiming(480, emptyList(), emptyList()))
+        val state = w.preview.state
+        val prior = w.report
+        val priorId = w.songId
+        val priorSpeed = w.speed
+        val priorRange = w.range
+        val priorTiming = w.optimizeRoot
+        val priorSimulation = w.simulatePerformance
+        try {
+            instrumentation.runOnMainSync {
+                w.songId = "repeat"
+                w.report = report
+                w.speed = 1.0
+                w.range = PlaybackRange.FIRST_8
+                w.simulatePerformance = false
+                w.optimizeRoot = true
+                w.invalidatePreview()
+            }
+            compose.waitForTag("nav/player").performClick()
+            compose.waitForTag("preview/open").performScrollTo().performClick()
+            compose.waitUntil(5000) { state.value.score?.duration == 4000L }
+            compose.waitForTag("preview/performance").performScrollTo().performClick()
+            compose.waitUntil(5000) { state.value.score?.simulation != null }
+            val score = requireNotNull(state.value.score)
+            assertTrue(score.assumedSetup)
+            assertEquals(8, score.notes.size)
+            assertEquals(350L, score.notes.first().durationMs)
+            compose.waitForTag("preview/roll").performScrollTo().assertIsDisplayed()
+            compose.onNodeWithTag("preview/roll").performSemanticsAction(SemanticsActions.SetProgress) {
+                assertTrue(it(400f))
+            }
+            assertEquals(1, score.plannedAt(state.value.position)?.sourceIndex)
+            instrumentation.runOnMainSync { app.model.changePlan { speed = 2.0 } }
+            compose.waitUntil(5000) { state.value.score?.duration == 1600L }
+            assertEquals(200L, state.value.position)
+            assertEquals(150L, state.value.score!!.notes.first().durationMs)
+            compose.waitForTag("preview/root-timing").performScrollTo().performClick()
+            compose.waitUntil(5000) { state.value.score?.simulation?.optimized == false }
+            assertEquals(146L, state.value.score!!.notes.first().durationMs)
+            assertEquals(PreviewMode.IDLE, state.value.mode)
+            compose.waitForTag("preview/performance").performScrollTo().performClick()
+            compose.waitUntil(5000) { state.value.score?.duration == 4000L }
+            assertEquals(10, state.value.score!!.notes.size)
+            assertNull(app.model.playback.pending)
+        } finally {
+            instrumentation.runOnMainSync {
+                w.songId = priorId
+                w.report = prior
+                w.range = priorRange
+                w.speed = priorSpeed
+                w.simulatePerformance = priorSimulation
+                w.optimizeRoot = priorTiming
+                w.invalidatePreview()
+            }
+        }
+    }
+
     @Test fun skipSwitchRetunesEveryNoteAndRestoresTheOriginalPitch() {
         requireIsolatedTestHost()
         startIsolatedMainActivity()

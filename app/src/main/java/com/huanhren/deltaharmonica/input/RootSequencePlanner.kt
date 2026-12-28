@@ -2,7 +2,6 @@ package com.huanhren.deltaharmonica.input
 
 import com.huanhren.deltaharmonica.model.ScreenPoint
 import com.huanhren.deltaharmonica.playback.PlaybackPlan
-import com.huanhren.deltaharmonica.playback.ROOT_STROKE_DISPATCH_MARGIN_MS
 
 /** Builds the whole input timeline before the first finger goes down. */
 internal object RootSequencePlanner {
@@ -33,9 +32,10 @@ internal object RootSequencePlanner {
             val setup = strokes.last().startMs
             val gap = if (index == 0) 0L else timing.gapBeforeControls(
                 plan.events[index - 1].event.noteKeyId == item.event.noteKeyId,
-                setup - strokes.lastIndex * ROOT_STROKE_DISPATCH_MARGIN_MS,
+                setup - strokes.lastIndex * timing.dispatchMarginMs,
             )
-            RootSequenceStep(item.predictedStartMs, strokes, gap, timing.maxDownLatenessMs, item.sourceIndex).also {
+            RootSequenceStep(item.predictedStartMs, strokes, gap, timing.maxDownLatenessMs, item.sourceIndex,
+                timing.dispatchMarginMs, item.recoverableHoldMs).also {
                 require(RootInputConstraints.accepts(strokes) && RootInputConstraints.follows(it, previous)) {
                     "Root 触控时间线冲突（音符 ${item.sourceIndex + 1}）"
                 }

@@ -10,6 +10,8 @@ import com.huanhren.deltaharmonica.midi.*
 import com.huanhren.deltaharmonica.playback.*
 import com.huanhren.deltaharmonica.data.SongLibraryRepository
 import com.huanhren.deltaharmonica.data.SongSourceType
+import com.huanhren.deltaharmonica.BuildConfig
+import com.huanhren.deltaharmonica.model.Region
 import com.huanhren.deltaharmonica.model.DefaultLayouts
 import com.huanhren.deltaharmonica.model.DefaultProfiles
 import com.huanhren.deltaharmonica.model.InstrumentLayout
@@ -69,6 +71,11 @@ class MidiWorkspace {
     var dryRun by mutableStateOf<PlaybackPlan?>(null)
     var speed by mutableStateOf(1.0)
     var minimumTouchMs by mutableStateOf(1L)
+    internal var simulatePerformance by mutableStateOf(BuildConfig.BUILD_TYPE == "timing")
+    internal var optimizeRoot by mutableStateOf(true)
+
+    internal fun performanceSettings(root: Boolean, region: Region?, semi: Boolean?) =
+        PerformanceSettings(speed, region, semi, root, optimizeRoot, minimumTouchMs, skipSemitone, combinedMode, combinedLeadMs)
     var range by mutableStateOf(PlaybackRange.FIRST_8)
     var equivalentOctave by mutableStateOf(true)
     internal var onlineOptions: OnlineConversionOptions? = null

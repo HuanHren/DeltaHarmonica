@@ -35,8 +35,8 @@ android {
         applicationId = "com.huanhren.deltaharmonica"
         minSdk = 26
         targetSdk = 35
-        versionCode = 25
-        versionName = "2.8.4"
+        versionCode = 26
+        versionName = "2.9.0"
 
         testInstrumentationRunner =
             "com.huanhren.deltaharmonica.AccessibilityTestRunner"
@@ -64,6 +64,13 @@ android {
         }
 
         // 保留原来的测试版本配置
+        create("timing") {
+            initWith(getByName("debug"))
+            applicationIdSuffix = ".timing"
+            versionNameSuffix = "-timing-r4"
+            matchingFallbacks += "debug"
+        }
+
         create("instrumented") {
             initWith(getByName("debug"))
             applicationIdSuffix = ".instrumented"
@@ -80,6 +87,7 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 
     compileOptions {
@@ -92,9 +100,30 @@ android {
     }
 }
 
+// Package the repository copies so the offline About page always matches the release.
+abstract class ProjectLicenseAssets : DefaultTask() {
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.NAME_ONLY)
+    abstract val documents: ConfigurableFileCollection
+    @get:OutputDirectory abstract val outputDirectory: DirectoryProperty
+
+    @TaskAction
+    fun generate() {
+        val folder = outputDirectory.dir("DeltaHarmonica").get().asFile
+        folder.mkdirs()
+        for (document in documents) document.copyTo(folder.resolve(document.name), overwrite = true)
+    }
+}
+
 androidComponents {
     beforeVariants { variant ->
         variant.hostTests[HostTestBuilder.UNIT_TEST_TYPE]?.enable = true
+    }
+    onVariants { variant ->
+        val licenses = tasks.register<ProjectLicenseAssets>("generate${variant.name.replaceFirstChar { it.uppercase() }}ProjectLicenses") {
+            documents.from(rootProject.file("LICENSE"), rootProject.file("NOTICE"))
+        }
+        variant.sources.assets?.addGeneratedSourceDirectory(licenses, ProjectLicenseAssets::outputDirectory)
     }
 }
 

@@ -46,6 +46,9 @@
     <plurals name="touch_test_countdown">
         <item quantity="other">%1$d 秒后测试 %2$s，返回可取消</item>
     </plurals>
+    <plurals name="plan_advanced">
+        <item quantity="other">连续切换前有 %1$d 个音提前，最多 %2$d ms</item>
+    </plurals>
     <plurals name="plan_delayed">
         <item quantity="other">%1$d 个事件需延迟，最大延迟 %2$d ms</item>
     </plurals>

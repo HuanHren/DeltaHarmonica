@@ -542,6 +542,36 @@ class RootGestureConnectionTest {
         },
     )
 
+    @Test fun confirmedSequenceAcceptsOnlyTheBudgetedRecoveryOnALateSustain() {
+        val sustain = RootSequenceStep(0, listOf(RootStroke(1f, 2f, 0, 300, RootInputTarget.NOTE_1)),
+            sourceIndex = 0, dispatchMarginMs = 8, recoverableHoldMs = 30)
+        val final = RootSequenceStep(326, listOf(RootStroke(3f, 4f, 0, 100, RootInputTarget.NOTE_2)),
+            minGapMs = 18, sourceIndex = 1, dispatchMarginMs = 8)
+        val plan = listOf(sustain, final)
+        fixture(
+            peer = {
+                expect("SEQ 1 QUEUE 2")
+                reply("SEQ 1 ACK 0")
+                val block = commands.readLine().removePrefix("SEQ 1 BLOCK 0 ")
+                assertEquals(plan, RootSequenceProtocol.decodeChunk(block))
+                reply("SEQ 1 ACK 2")
+                expect("SEQ 1 RUN 0")
+                reply("SEQ 1 START 1000")
+                reply("SEQ 1 EVENT 0 OK 1000 1050 1320")
+                reply("SEQ 1 EVENT 1 OK 1326 1346 1446")
+                reply("SEQ 1 END OK 2")
+                acknowledgeEof()
+            },
+            client = {
+                val result = playSequence(plan, { false }, { false }, { _, _, _ -> }, {}, {})
+                assertEquals(TapResult.Completed, result.result)
+                assertEquals(2, result.completed)
+                assertEquals(50L, result.maxLatenessMs)
+                assertEquals(RootCleanup.ACKNOWLEDGED, close())
+            },
+        )
+    }
+
     @Test fun confirmedSequenceUsesThePauseAdjustedDeadlineForLateness() {
         val measurements = mutableListOf<List<Long>>()
         fixture(

@@ -204,6 +204,7 @@ internal class OverlayPlaybackCoordinator(private val host: CalibrationOverlaySe
             sessions.pending = null
             testJob = scope.launch(Dispatchers.Main, start = CoroutineStart.ATOMIC) {
                 var outcome: PlaybackResult? = null
+                var measurement: GameTrace? = null
                 var sessionStartMs=0L
                 var clockJob: Job? = null
                 var sessionBar: GameSessionBar? = null
@@ -380,6 +381,7 @@ internal class OverlayPlaybackCoordinator(private val host: CalibrationOverlaySe
                     verifySessionWindow()
                 }
                 fun recordRootReceipt(sourceIndex: Int, receipt: RootTouchOutcome) {
+                    measurement?.receipt(sourceIndex, receipt.noteDown, receipt.noteUp, receipt.status)
                     if (receipt.noteDown != null) noteDownReceipts++
                     if (receipt.noteUp != null) noteUpReceipts++
                     if (receipt.status != "OK" && failedRootReceipt == null) {
@@ -418,6 +420,8 @@ internal class OverlayPlaybackCoordinator(private val host: CalibrationOverlaySe
                             if (origin.userRequested) null else overlayText(R.string.overlay_interrupted), 0, 0)
                         return true
                     }
+                    if (stopBeforeDispatch()) return@launch
+                    measurement = PerformanceProbe.observer?.game(fresh, prepared.speed, input.name)
                     if (stopBeforeDispatch()) return@launch
                     if (input == PlaybackInput.ROOT) {
                         touch = gameUid()?.let { uid ->
@@ -507,6 +511,8 @@ internal class OverlayPlaybackCoordinator(private val host: CalibrationOverlaySe
                                 val result = if (connection != null)
                                     playRoot(connection, CombinedGesture.create(action.point, duration, emptyList()), index.takeIf { target.type == TargetType.NOTE }, duration)
                                 else backend.perform(action, { dispatched = it }, { callback = it }, FocusedWindow.GAME_PACKAGE)
+                                if (target.type == TargetType.NOTE && index != null && connection == null)
+                                    measurement?.receipt(index, dispatched, callback, "ACCESS_" + timingResult(result))
                                 if(target.type == TargetType.NOTE && index != null && dispatched != null)
                                     sessions.recordTiming(index, ActualTiming(dispatched!!-sessionStartMs,callback?.minus(sessionStartMs),0,duration,timingResult(result)))
                                 if (targetId.startsWith("REGION_")) runtimeState = runtimeState.regionResult(Region.valueOf(targetId.removePrefix("REGION_")),result)
@@ -644,6 +650,7 @@ internal class OverlayPlaybackCoordinator(private val host: CalibrationOverlaySe
                                 if (connection != null) playRoot(connection, gesture, item.sourceIndex, duration)
                                 else backend.performCombined(gesture, { dispatched = it }, { callback = it }, FocusedWindow.GAME_PACKAGE)
                             } catch (e: IllegalArgumentException) { TapResult.Unavailable("组合目标重合或时长无效") }
+                            if (touch == null) measurement?.receipt(item.sourceIndex, dispatched, callback, "ACCESS_" + timingResult(result))
                             if(dispatched != null)
                                 sessions.recordTiming(item.sourceIndex, ActualTiming(dispatched!!-sessionStartMs,callback?.minus(sessionStartMs),if(controls.isEmpty()) 0 else fresh.combinedLeadMs,duration,timingResult(result)))
                             if (item.regionSwitch) runtimeState=runtimeState.regionResult(item.event.pitchRegion,result)
@@ -694,6 +701,7 @@ internal class OverlayPlaybackCoordinator(private val host: CalibrationOverlaySe
                                     onTiming = { index, planned, down, up ->
                                         val item = fresh.events[index]
                                         val duration = item.predictedEndMs - item.predictedStartMs
+                                        measurement?.planned(item.sourceIndex, planned)
                                         val rootOrigin = requireNotNull(rootSequenceStarted)
                                         sessions.recordTiming(item.sourceIndex, ActualTiming(
                                             down - rootOrigin, up - rootOrigin, sequence[index].strokes.last().startMs,
@@ -735,6 +743,7 @@ internal class OverlayPlaybackCoordinator(private val host: CalibrationOverlaySe
                     val origin = runner.stopOrigin
                     val abort = environmentAbort ?:
                         if (origin == PlaybackStopOrigin.OVERLAY_CLOSED) PlaybackEnvironmentAbort.OVERLAY_CLOSED else null
+                    measurement?.finish()
                     val finalOutcome = outcome
                     val failure = when {
                         root.releaseUncertain -> root.status().message

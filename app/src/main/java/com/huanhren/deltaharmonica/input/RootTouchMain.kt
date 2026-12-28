@@ -348,6 +348,7 @@ internal class RootHelperSession(
         strokes: List<RootStroke>,
         scheduledStartMs: Long? = null,
         maxDownLatenessMs: Long = Long.MAX_VALUE,
+        dispatchMarginMs: Long = ROOT_STROKE_DISPATCH_MARGIN_MS,
     ): RootTouchOutcome {
         val outcome = RootTouchTimeline.play(
             strokes, now,
@@ -355,7 +356,7 @@ internal class RootHelperSession(
             scheduledStartMs = scheduledStartMs,
             maxDownLatenessMs = maxDownLatenessMs,
             sequential = scheduledStartMs != null,
-            settlingSlackMs = ROOT_STROKE_DISPATCH_MARGIN_MS,
+            settlingSlackMs = dispatchMarginMs,
             trace = trace,
             emit = ::emit,
         )
@@ -388,7 +389,7 @@ internal class RootHelperSession(
                     playGesture = { gesture(it) },
                     onNote = { _, _ -> },
                     onStarted = { reply(id, "START $it") },
-                    playTimedGesture = { step, at -> gesture(step.strokes, at, step.maxLatenessMs + ROOT_RECOVERY_WINDOW_MS) },
+                    playTimedGesture = { step, at -> gesture(step.strokes, at, step.maxLatenessMs + ROOT_RECOVERY_WINDOW_MS, step.dispatchMarginMs) },
                     onScheduledNote = { index, note, planned ->
                         reply(id, "EVENT $index ${note.status} $planned ${note.noteDown ?: -1} ${note.noteUp ?: -1}")
                     },

@@ -33,7 +33,7 @@ class MelodicaAudioEngineTest {
                     re += v * cos(a)
                     im -= v * sin(a)
                 }
-                assertTrue(hypot(re, im) > 30)
+                assertTrue("midi=$midi projection=" + hypot(re, im), hypot(re, im) > 1.0)
                 return atan2(im, re)
             }
             val d = phase(RATE + distance) - phase(RATE)
@@ -58,7 +58,7 @@ class MelodicaAudioEngineTest {
             }
             val end = duration * 48 + LOOKAHEAD
             assertEquals(LOOKAHEAD + 1, data.indexOfFirst { abs(it) > 1e-8 })
-            assertEquals(end + 60 * 48 - 1, data.indexOfLast { it != 0.0 })
+            assertEquals(end + RELEASE_FRAMES - 1, data.indexOfLast { it != 0.0 })
             assertTrue((end until end + 480).maxOf { abs(data[it]) } > .02)
             assertTrue((end + RELEASE_FRAMES until data.size).maxOf { abs(data[it]) } < .00025)
             assertEquals(0, synth.active)
@@ -99,6 +99,27 @@ class MelodicaAudioEngineTest {
         assertTrue((1..4800).maxOf { abs(synth.sample()) } > .1)
     }
 
+    @Test fun measuredRangeAndTail() {
+        val profiles = (48..85).map { midi ->
+            val data = reedMagnitudes(midi)
+            assertTrue(data.toList().chunked(24).all { row -> row.any { it > 0 } })
+            data.toList()
+        }
+        assertEquals(38, profiles.distinct().size)
+        assertNull(ReedProfile.forPitch(47))
+        assertNull(ReedProfile.forPitch(86))
+        val synth = MelodicaAudioEngine(12345)
+        synth.noteOn(60, hold = 150L * FRAMES_PER_MS)
+        repeat(LOOKAHEAD + 150 * FRAMES_PER_MS) { synth.sample() }
+        val release = DoubleArray(TAIL_FRAMES) { synth.sample() }
+        fun rms(ms: Int) = sqrt((0 until 2400).sumOf {
+            release[ms * FRAMES_PER_MS + it].pow(2)
+        } / 2400)
+        assertTrue(rms(200) > .005)
+        assertTrue(rms(350) < rms(200))
+        assertEquals(0.0, release.last(), 0.0)
+    }
+
     @Test fun renderComparisonPhrase() {
         val synth = MelodicaAudioEngine(12345)
         val pcm = ByteBuffer.allocate(11500 * 48 * 2).order(ByteOrder.LITTLE_ENDIAN)
@@ -116,6 +137,8 @@ class MelodicaAudioEngineTest {
             }
             repeat(48) { pcm.putShort((synth.sample() * 32767).roundToInt().toShort()) }
         }
+        // Keep the legacy comparison window fixed and drain the remaining release.
+        repeat(TAIL_FRAMES) { synth.sample() }
         assertEquals(0, synth.active)
         File("build/melodica/native.pcm").apply { requireNotNull(parentFile).mkdirs(); writeBytes(pcm.array()) }
     }

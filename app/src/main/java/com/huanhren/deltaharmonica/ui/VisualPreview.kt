@@ -19,6 +19,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -71,7 +72,8 @@ internal fun PreviewStrip(player: PreviewPlayer, editable: Boolean, expand: () -
             .testTag("preview/open").padding(horizontal = 6.dp, vertical = 4.dp),
             verticalArrangement = Arrangement.Center) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.fine)) {
-                Text(stringResource(R.string.preview_title), style = StudioTypography.labelLarge)
+                Text(stringResource(if (s.score?.simulation != null) R.string.preview_simulated else R.string.preview_title),
+                    style = StudioTypography.labelLarge)
                 ProductGlyph(ProductIcon.Chevron, StudioTheme.colorScheme.onSurfaceSecondary, Modifier.size(14.dp))
             }
             Overview(s, null, Modifier.fillMaxWidth().height(36.dp))
@@ -94,6 +96,17 @@ internal fun VisualPreview(model: AppViewModel, title: String, editable: Boolean
     val score = s.score
     var zoom by rememberSaveable(w.songId) { mutableFloatStateOf(1f) }
     Text(title, style = StudioTypography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    SwitchPreference(w.simulatePerformance, { enabled ->
+        model.changePlan { simulatePerformance = enabled; invalidatePreview() }
+    }, stringResource(R.string.preview_simulated), summary = stringResource(R.string.preview_simulated_hint),
+        enabled = editable, modifier = Modifier.testTag("preview/performance"))
+    score?.simulation?.let { settings ->
+        val backend = if (settings.root) "Root" else stringResource(R.string.preview_accessibility)
+        SupportingText(stringResource(R.string.preview_setup, backend, musicRegion(settings.region),
+            musicSemitone(settings.semitone), pluralStringResource(R.plurals.music_note_count, score.notes.size,
+                score.notes.size), score.plan.rootPreRollMs))
+        if (score.assumedSetup) SupportingText(stringResource(R.string.preview_assumed))
+    }
     if (score != null) {
         val shortWindow = rememberViewportHeightDp() < 480.dp
         if (shortWindow) PreviewTransport(player, s, score.duration, editable)
@@ -115,16 +128,24 @@ internal fun VisualPreview(model: AppViewModel, title: String, editable: Boolean
             PianoRoll(s, score, player, zoom) { zoom = it }
             SpectrumView(s)
         }
-        val planned = score.plannedAt(s.position)
+        val planned = if (s.tailFrame < 0) score.plannedAt(s.position) else null
+        val stroke = if (s.tailFrame < 0) score.controlAt(s.position) else null
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.weight(1f)) {
-                if (planned == null) SupportingText(stringResource(R.string.preview_rest))
+                if (planned == null) SupportingText(when {
+                    s.tailFrame >= 0 -> stringResource(R.string.preview_decay)
+                    stroke?.region != null -> musicRegion(stroke.region)
+                    stroke?.semitone != null -> musicSemitone(stroke.semitone)
+                    else -> stringResource(R.string.preview_rest)
+                })
                 else {
                     val n = planned.event
                     val original = planned.sourcePitch(score.script)
                     Text(stringResource(R.string.preview_note, pitch(original), pitch(n.midiNote),
                         frequency(n.midiNote).roundToInt()), style = StudioTypography.labelLarge)
                     SupportingText(stamp(n.startTimeMs) + "  ·  " + n.durationMs + " ms  ·  MIDI " + n.midiNote)
+                    if (score.simulation != null) SupportingText(stringResource(R.string.preview_key,
+                        (planned.noteKeyIndex ?: 0) + 1, musicRegion(n.pitchRegion), musicSemitone(n.semitoneEnabled)))
                 }
             }
             TextAction({ zoom = (zoom / 2).coerceAtLeast(.25f) }, enabled = zoom > .25f) {
@@ -145,7 +166,7 @@ internal fun VisualPreview(model: AppViewModel, title: String, editable: Boolean
                 Text(stringResource(R.string.preview_end))
             }
             TextAction({ player.select(0, score.duration) }, Modifier.testTag("preview/reset")) {
-                Text(stringResource(R.string.preview_reset))
+                Text(stringResource(if (w.simulatePerformance) R.string.preview_reset_plan else R.string.preview_reset))
             }
         }
         if (s.start > 0 || s.end < score.duration)
@@ -155,7 +176,10 @@ internal fun VisualPreview(model: AppViewModel, title: String, editable: Boolean
         if (score.folded > 0) SupportingText(stringResource(R.string.preview_folded, score.folded))
         if (score.plan.adjustedSemitoneNotes > 0)
             SupportingText(stringResource(R.string.preview_adjusted, score.plan.adjustedSemitoneNotes))
-    } else SupportingText(stringResource(R.string.preview_empty))
+    } else SupportingText(stringResource(if (w.simulatePerformance) R.string.preview_no_plan else R.string.preview_empty))
+    SwitchPreference(w.optimizeRoot, { value -> model.changePlan { optimizeRoot = value } },
+        stringResource(R.string.preview_optimize_root), summary = stringResource(R.string.preview_optimize_root_hint),
+        enabled = editable, modifier = Modifier.testTag("preview/root-timing"))
     val unmapped = w.report?.compatibility?.unmappedCount ?: 0
     if (unmapped > 0) SupportingText(stringResource(R.string.preview_unmapped, unmapped), error = true)
     SwitchPreference(w.skipSemitone, model::setSkipSemitone,

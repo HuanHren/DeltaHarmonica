@@ -13,6 +13,7 @@ data class RootPlaybackTiming(
     val differentKeyGapMs: Long = 18,
     val sameKeyGapMs: Long = 42,
     val maxDownLatenessMs: Long = 40,
+    val optimized: Boolean = false,
 ) {
     init {
         require(minNoteHoldMs in 1..500)
@@ -21,12 +22,13 @@ data class RootPlaybackTiming(
         require(maxDownLatenessMs in 1..500)
     }
 
-    val controlSlotMs: Long get() = controlHoldMs + controlSettleMs + ROOT_STROKE_DISPATCH_MARGIN_MS
+    // The reserve absorbs transport jitter. Physical hold, settling and gap floors never shrink.
+    internal val dispatchMarginMs get() = if (optimized) 8L else ROOT_STROKE_DISPATCH_MARGIN_MS
+    val controlSlotMs: Long get() = controlHoldMs + controlSettleMs + dispatchMarginMs
 
     internal fun gapBeforeControls(sameKey: Boolean, setupMs: Long): Long =
         if (sameKey) maxOf(differentKeyGapMs, sameKeyGapMs - setupMs) else differentKeyGapMs
 
     internal fun plannedGap(sameKey: Boolean, setupMs: Long): Long =
-        gapBeforeControls(sameKey, setupMs - (setupMs / controlSlotMs) * ROOT_STROKE_DISPATCH_MARGIN_MS) +
-            ROOT_STROKE_DISPATCH_MARGIN_MS
+        gapBeforeControls(sameKey, setupMs - (setupMs / controlSlotMs) * dispatchMarginMs) + dispatchMarginMs
 }

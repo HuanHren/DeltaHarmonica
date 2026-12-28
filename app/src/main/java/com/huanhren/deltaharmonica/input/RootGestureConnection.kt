@@ -610,7 +610,10 @@ internal class RootGestureConnection(
                         val up = parts[5].toLongOrNull() ?: break
                         val status = parts[2]
                         if (status == "OK") {
-                            if (down < planned || up <= down || up - down < steps[observed].strokes.last().durationMs) break
+                            if (down < planned || up <= down) break
+                            val step = steps[observed]
+                            val allowed = step.reclaim(down - planned, steps.getOrNull(observed + 1))
+                            if (up - down < step.strokes.last().durationMs - allowed) break
                             onReceipt(observed, RootTouchOutcome(status, down, up))
                             maxLatenessMs = maxOf(maxLatenessMs, down - planned)
                             onTiming(observed, planned, down, up)

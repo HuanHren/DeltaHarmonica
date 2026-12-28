@@ -33,6 +33,7 @@
     <string name="studio_no_browser">未找到浏览器。</string>
     <string name="studio_workspace_look">工作台与启动器</string>
     <string name="session_overlay_timing">%1$s · %2$s</string>
+    <string name="studio_project_license">DeltaHarmonica 许可证</string>
     <string name="studio_miuix_license">Miuix 许可证</string>
     <string name="library_loading_tracks">正在读取曲库…</string>
     <string name="library_filter_source">来源</string>

@@ -133,7 +133,8 @@ internal fun PianoRoll(s: PreviewState, score: PreviewScore, player: PreviewPlay
                 drawLine(line, Offset(x(t), header), Offset(x(t), size.height))
             paint.textAlign = Paint.Align.LEFT
             var nextLabel = axis
-            for ((ms, bar) in score.meter.visible(window)) {
+            // Original bar positions have no fixed scale after control-induced stretching.
+            if (score.simulation == null) for ((ms, bar) in score.meter.visible(window)) {
                 val at = x(ms)
                 drawLine(ink.copy(.23f), Offset(at, 0f), Offset(at, size.height))
                 if (at >= nextLabel && at < size.width - 94.dp.toPx()) {
@@ -150,7 +151,7 @@ internal fun PianoRoll(s: PreviewState, score: PreviewScore, player: PreviewPlay
                 val n = score.notes[index++]
                 if (n.startTimeMs > window.left + window.span) break
                 val end = n.startTimeMs + n.durationMs
-                val current = position in n.startTimeMs until end
+                val current = (s.tailFrame < 0 || draggingWindow != null) && position in n.startTimeMs until end
                 val fill = when {
                     current && s.mode == PreviewMode.PLAYING -> accent
                     current -> ink.copy(.8f)

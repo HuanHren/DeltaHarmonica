@@ -4,16 +4,50 @@ import kotlin.math.*
 
 internal const val CLOCK = FRAMES_PER_MS * PlaybackSpeed.NORMAL
 
-/** Adapt the plan's original note boundaries to the device clock, independent of gesture timing. */
-internal class ReedPcm(private val score: PreviewScore, val start: Long, val end: Long, val step: Int) {
+/** Performance projections already use device milliseconds, including unscaled control times. */
+internal class ReedPcm(
+    private val score: PreviewScore, val start: Long, val end: Long, step: Int,
+    selectionStart: Long = start, private val tailOffset: Int = 0,
+) {
+    val step = score.renderStep(step)
     private val engine = MelodicaAudioEngine()
     private fun frame(ms: Long) = ((ms - start) * CLOCK + step - 1) / step
     val scoreFrames = frame(end)
-    val frames = scoreFrames + TAIL_FRAMES + LOOKAHEAD
+    val frames = scoreFrames + TAIL_FRAMES + LOOKAHEAD - tailOffset
+    fun tailFrame(head: Long) = (head - LOOKAHEAD - scoreFrames + tailOffset)
+        .coerceIn(-1L, TAIL_FRAMES - 1L).toInt()
     fun position(head: Long) = start + (head - LOOKAHEAD).coerceIn(0L, scoreFrames) * step / CLOCK
     private var index = score.firstVisible(start)
     private var next = 0L
     private var fadeStart = -1L
+
+    // Only game simulation knows the monophonic switch behaviour. Keep the score
+    // renderer independent, and never damp a selection for a note outside it.
+    private fun nextGap(index: Int, up: Long): Long {
+        if (score.simulation == null) return Long.MAX_VALUE
+        val following = score.notes.getOrNull(index + 1) ?: return Long.MAX_VALUE
+        if (following.startTimeMs >= end) return Long.MAX_VALUE
+        return ((following.startTimeMs - up) * CLOCK / step).coerceAtLeast(0)
+    }
+
+    init {
+        // A seek into a gap or a pause during the final decay must not retrigger the key.
+        // Recover only still-audible voices from this selection, never earlier notes.
+        if (selectionStart < start) {
+            for (i in min(index, score.notes.lastIndex) downTo 0) {
+                val n = score.notes[i]
+                if (n.startTimeMs >= start) continue
+                val up = min(end, n.startTimeMs + n.durationMs)
+                if (up > start) continue
+                val released = (start - up) * CLOCK / this.step + tailOffset
+                if (up <= selectionStart || released >= RELEASE_FRAMES) break
+                val gap = nextGap(i, up)
+                if (released >= gap) break
+                engine.resumeTail(n.midiNote, (up - n.startTimeMs) * CLOCK / this.step, released.toInt(), gap)
+                fadeStart = LOOKAHEAD.toLong()
+            }
+        }
+    }
 
     fun render(buffer: ShortArray, offset: Long): Int {
         if (offset != next) {
@@ -30,7 +64,8 @@ internal class ReedPcm(private val score: PreviewScore, val start: Long, val end
                 val until = frame(min(end, n.startTimeMs + n.durationMs))
                 if (until > now) {
                     val elapsed = if (next == 0L && i == 0) (start - n.startTimeMs) * CLOCK / step + now else 0L
-                    engine.noteOn(n.midiNote, elapsed.coerceAtLeast(0), until - now)
+                    engine.noteOn(n.midiNote, elapsed.coerceAtLeast(0), until - now,
+                        nextGap(index, n.startTimeMs + n.durationMs))
                     if (elapsed > 0) fadeStart = now + LOOKAHEAD
                 }
                 index++

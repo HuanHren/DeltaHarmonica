@@ -4,12 +4,12 @@ import kotlin.math.*
 
 internal const val RATE = 48_000
 internal const val FRAMES_PER_MS = RATE / 1000
-internal const val RELEASE_FRAMES = 55 * FRAMES_PER_MS
+internal const val RELEASE_FRAMES = 450 * FRAMES_PER_MS
 internal const val TAIL_FRAMES = RELEASE_FRAMES + 10 * FRAMES_PER_MS
 internal const val LOOKAHEAD = 6 * FRAMES_PER_MS
 internal fun frequency(pitch: Int) = 440.0 * 2.0.pow((pitch - 69) / 12.0)
 
-private const val SIZE = 4096
+internal const val SIZE = 4096
 private const val VIBRATO_CENTS = 3.2
 private val times = intArrayOf(0, 12, 160, 800, 1600, 2600, 3600)
 private val gains = doubleArrayOf(0.0, .025, .055, .09, .135, .19, .24)
@@ -86,6 +86,36 @@ private class Biquad {
     }
 }
 
+// Median shape of isolated 48 kHz strokes, relative to a sustained note of the same pitch.
+// The first harmonic table is at 60 ms. Correct the linear ramp into it without changing phase.
+private fun attackCorrection(frame: Long, sustain: Double, strength: Double): Double {
+    if (frame >= 120 * FRAMES_PER_MS) return 1.0
+    val ms = frame.toDouble() / FRAMES_PER_MS
+    val ramp = when {
+        ms < 12 -> 2.05
+        ms < 60 -> 2.05 - .90 * (ms - 12) / 48
+        else -> 1.15 - .15 * (ms - 60) / 60
+    }
+    // Quick taps speak promptly. Sustained reeds build more gradually from 10 to 60 ms.
+    val tap = (1.0 - ms / 18).coerceAtLeast(0.0)
+    val rise = min((ms - 5) / 15, (60 - ms) / 25).coerceIn(0.0, 1.0)
+    // The first 20 ms are relatively stronger in the isolated short-tap samples.
+    val front = ((28 - ms) / 20).coerceIn(0.0, 1.0)
+    val focus = .11 + .43 * ((.80 - strength) / .31).coerceIn(0.0, 1.0)
+    return ramp * (1.0 + .18 * tap * (1 - sustain) - .135 * rise * sustain + front * focus)
+}
+
+private fun strokeStrength(frames: Long): Double {
+    val ms = frames.toDouble() / FRAMES_PER_MS
+    return when {
+        ms < 50 -> .49
+        ms < 80 -> .49 + .26 * (ms - 50) / 30
+        ms < 100 -> .75 + .09 * (ms - 80) / 20
+        ms < 180 -> .84 + .16 * (ms - 100) / 80
+        else -> 1.0
+    }
+}
+
 private class Voice {
     var id = 0L
     private var phase = 0.0
@@ -95,19 +125,47 @@ private class Voice {
     private var age = 0L
     private var remaining = Long.MAX_VALUE
     private var release = -1
-    private var gain = 0.0
-    private var decay = 1.0
+    private var profile: ReedProfile? = null
+    private var stage = 0
+    private var strength = 1.0
+    private var sustain = 0.0
+    private var pressureDrop = 0.0
+    private var tailBend = 0.0
+    private var nextAttack = Long.MAX_VALUE
+    private var transitionFrames = 0L
     private var noiseIndex = 0
     private val reed = Biquad()
     private val breath = Biquad()
 
-    fun start(key: Long, midi: Int, elapsed: Long, hold: Long) {
+    fun start(key: Long, midi: Int, elapsed: Long, hold: Long, gapFrames: Long) {
         remaining = hold
         id = key
         age = elapsed
         release = -1
         increment = Waves.steps[midi]
         table = Waves.notes[midi]
+        profile = ReedProfile.forPitch(midi)
+        // Include the elapsed portion after seeking. Saturate before adding an open-ended hold.
+        val stroke = min(elapsed, RATE.toLong()) + min(hold, RATE.toLong())
+        // In game captures a following attack damps even a ringing reed of another
+        // pitch. Keep at least the first two thirds intact at high playback speeds.
+        nextAttack = if (gapFrames in 0L until RELEASE_FRAMES && profile != null &&
+            hold <= Long.MAX_VALUE - gapFrames - elapsed) elapsed + hold + gapFrames else Long.MAX_VALUE
+        transitionFrames = minOf(66L * FRAMES_PER_MS, nextAttack / 3)
+        val ms = stroke.toDouble() / FRAMES_PER_MS
+        strength = strokeStrength(stroke)
+        sustain = ((ms - 100) / 80).coerceIn(0.0, 1.0)
+        // Median isolated strokes show a larger end-of-hold drop in the lower register.
+        val low = ((72 - midi) / 15.0).coerceIn(0.0, 1.0)
+        val long = ((ms - 300) / 200).coerceIn(0.0, 1.0)
+        val mediumDrop = .155 + .04 * low
+        val longDrop = .085 + .16 * low
+        val easing = ((ms - 130) / 65).coerceIn(0.0, 1.0)
+        pressureDrop = easing * (mediumDrop + (longDrop - mediumDrop) * long)
+        // Sustained bass reeds decay faster than high reeds after the initial release.
+        val register = ((midi - 61) / 12.0).coerceIn(0.0, 1.0)
+        tailBend = ((ms - 140) / 160).coerceIn(0.0, 1.0) * (.23 * register - .135)
+        stage = 0
         phase = 0.0
         vibrato = (elapsed % (10 * RATE)) * VIBRATO_STEP % SIZE
         noiseIndex = (elapsed % RATE).toInt()
@@ -115,25 +173,58 @@ private class Voice {
         breath.reset(1800.0, true)
     }
 
+    fun resumeTail(frames: Int) {
+        release = frames
+        age += frames
+        phase = (age * increment) % SIZE
+    }
+
     fun off() {
         if (release >= 0) return
         release = 0
-        gain = swellAt(age)
-        decay = if (gain > .0001) (.0001 / gain).pow(1.0 / RELEASE_FRAMES) else 1.0
     }
 
     fun sample(noise: DoubleArray): Double {
         if (remaining == 0L && release < 0) off()
         if (release < 0) {
-            gain = swellAt(age)
             remaining--
         }
-        else {
-            if (release in 1..RELEASE_FRAMES) gain *= decay
-            if (release >= RELEASE_FRAMES + 5 * FRAMES_PER_MS) gain = 0.0
-            if (++release == TAIL_FRAMES) id = 0
+        // Ease off before a scheduled key-up and carry that level through the decay.
+        // Manual key-up freezes the current pressure, even for an open-ended voice.
+        val held = age - max(0, release)
+        var fade = if (release < 0) 1.0 else max(0.0, 1.0 - release.toDouble() / RELEASE_FRAMES)
+        val easeFrames = 80 * FRAMES_PER_MS
+        if (profile != null && remaining < easeFrames) {
+            fade *= 1.0 - pressureDrop * (1.0 - remaining.toDouble() / easeFrames)
         }
-        val tone = reed.process(Waves.read(table, phase))
+        if (profile != null && release > 80 * FRAMES_PER_MS) {
+            val bend = min(1.0, (release - 80 * FRAMES_PER_MS) / (135.0 * FRAMES_PER_MS))
+            fade *= 1.0 + tailBend * bend
+        }
+        val until = nextAttack - age
+        if (until <= 0L) {
+            id = 0
+            return 0.0
+        }
+        if (until < transitionFrames) {
+            val x = until.toDouble() / transitionFrames
+            // Smoothly damp over the first 33 ms and retain a quiet residual
+            // until the next note. No gain step at the boundary or on seek.
+            val t = ((x - .5) * 2.0).coerceAtLeast(0.0)
+            fade *= .04 * x + .96 * t * t * (3 - 2 * t)
+        }
+        if (release >= 0 && ++release == TAIL_FRAMES) id = 0
+        val measured = profile
+        val gain: Double
+        val tone = if (measured == null) {
+            gain = swellAt(held)
+            reed.process(Waves.read(table, phase)) * gain
+        } else {
+            while (stage < measured.frames.lastIndex && held >= measured.frames[stage + 1]) stage++
+            val dynamics = strength * attackCorrection(held, sustain, strength)
+            gain = min(1.0, held / (60.0 * FRAMES_PER_MS)) * .12 * dynamics
+            measured.sample(stage, held, phase) * dynamics
+        }
         val air = breath.process(noise[noiseIndex])
         if (++noiseIndex == RATE) noiseIndex = 0
         val depth = min(1.0, age / (RATE * .4)) * VIBRATO_CENTS
@@ -144,7 +235,7 @@ private class Voice {
         vibrato += VIBRATO_STEP
         if (vibrato >= SIZE) vibrato -= SIZE
         age++
-        return (tone + air) * gain
+        return (tone + air * gain) * fade
     }
 
     companion object {
@@ -224,6 +315,7 @@ internal class MelodicaAudioEngine(seed: Int = System.nanoTime().toInt()) {
         }
 
     init {
+        ReedProfile.forPitch(60) // Initialize the shared tables before rendering.
         var bits = if (seed == 0) 1 else seed
         for (i in noise.indices) {
             bits = bits xor (bits shl 13)
@@ -233,16 +325,27 @@ internal class MelodicaAudioEngine(seed: Int = System.nanoTime().toInt()) {
         }
     }
 
-    fun noteOn(midi: Int, elapsed: Long = 0, hold: Long = Long.MAX_VALUE): Long {
+    @JvmOverloads
+    fun noteOn(midi: Int, elapsed: Long = 0, hold: Long = Long.MAX_VALUE, gapFrames: Long = Long.MAX_VALUE): Long {
         require(midi in 0..127 && elapsed >= 0 && hold > 0)
+        nextVoice().start(++serial, midi, elapsed, hold, gapFrames)
+        return serial
+    }
+
+    fun resumeTail(midi: Int, held: Long, released: Int, gapFrames: Long = Long.MAX_VALUE) {
+        val voice = nextVoice()
+        voice.start(++serial, midi, held, 0, gapFrames)
+        voice.resumeTail(released)
+    }
+
+    private fun nextVoice(): Voice {
         // At capacity recycle the oldest handle, never another note of the same pitch by mistake.
         val index = if (active < voices.size) active++ else {
             var oldest = 0
             for (i in 1 until active) if (voices[i].id < voices[oldest].id) oldest = i
             oldest
         }
-        voices[index].start(++serial, midi, elapsed, hold)
-        return serial
+        return voices[index]
     }
 
     fun noteOff(handle: Long) {

@@ -22,4 +22,15 @@
     <string name="preview_less">缩小时间轴</string>
     <string name="preview_rest">休止</string>
     <string name="preview_note">原音 %1$s → %2$s · %3$d Hz</string>
+    <string name="preview_simulated">实奏模拟</string>
+    <string name="preview_simulated_hint">按演奏范围和切换时间试听，不发送触控。关闭后按原谱时值试听全曲。</string>
+    <string name="preview_setup">%1$s · %2$s · %3$s · %4$s · 首音预留 %5$d ms</string>
+    <string name="preview_assumed">部分设置未经确认，按上方配置估算。实际发声和派发延迟以游戏为准。</string>
+    <string name="preview_accessibility">无障碍</string>
+    <string name="preview_key">第 %1$d 键 · %2$s · %3$s</string>
+    <string name="preview_reset_plan">完整区间</string>
+    <string name="preview_no_plan">暂无可用的演奏计划。请核对音域、速度和半音状态，或关闭实奏模拟。</string>
+    <string name="preview_optimize_root">Root 连音优化</string>
+    <string name="preview_optimize_root_hint">优先保留短音。连续切换时，局部起音最多提前 64 ms。卡顿时可略缩短长音以追拍。若漏音或错区，请关闭并重新预检。应用重启后默认开启。</string>
+    <string name="preview_decay">尾音</string>
 </resources>

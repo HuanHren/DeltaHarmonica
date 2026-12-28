@@ -19,7 +19,7 @@ internal interface PreviewOutput : AutoCloseable {
 }
 
 internal class Speaker : PreviewOutput {
-    private val track = AudioTrack.Builder()
+    internal val track = AudioTrack.Builder()
         .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
             .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
         .setAudioFormat(AudioFormat.Builder().setSampleRate(RATE).setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
@@ -84,6 +84,7 @@ internal data class PreviewState(
     val mode: PreviewMode = PreviewMode.IDLE,
     val spectrum: Spectrum = Spectrum(),
     val failed: Boolean = false,
+    val tailFrame: Int = -1,
 )
 
 /** Owned by the workspace, never by a composable. A seek or speed edit discards queued old audio. */
@@ -108,6 +109,18 @@ internal class PreviewPlayer(
 
     @Synchronized fun load(score: PreviewScore?, speed: Double) {
         step = PlaybackSpeed.step(speed)
+        val prior = state.value
+        val old = prior.score
+        if (old?.simulation != null && score?.simulation != null && old.script === score.script &&
+            old.timeline.size == score.timeline.size && old.timeline.first().sourceIndex == score.timeline.first().sourceIndex) {
+            val start = old.remap(prior.start, score)
+            val end = old.remap(prior.end, score)
+            if (end > start) {
+                replace(prior.copy(score = score, position = old.remap(prior.position, score),
+                    start = start, end = end, spectrum = Spectrum(), failed = false))
+                return
+            }
+        }
         replace(PreviewState(score))
     }
     @Synchronized fun clear() = replace(PreviewState())
@@ -123,7 +136,7 @@ internal class PreviewPlayer(
         if (s.score == null) return
         if (s.mode == PreviewMode.PLAYING) pause()
         else replace(s.copy(mode = PreviewMode.PLAYING, failed = false,
-            position = if (s.position in s.start until s.end) s.position else s.start))
+            position = if (s.tailFrame >= 0 || s.position in s.start until s.end) s.position else s.start))
     }
     @Synchronized fun pause() {
         val s = state.value
@@ -131,18 +144,18 @@ internal class PreviewPlayer(
     }
     @Synchronized fun stop() {
         val s = state.value
-        replace(s.copy(mode = PreviewMode.IDLE, position = s.start, spectrum = Spectrum(), failed = false))
+        replace(s.copy(mode = PreviewMode.IDLE, position = s.start, spectrum = Spectrum(), failed = false, tailFrame = -1))
     }
     @Synchronized fun seek(ms: Long) {
         val s = state.value
         val position = ms.coerceIn(0, s.score?.duration ?: 0)
         val mode = if (s.mode == PreviewMode.PLAYING && position !in s.start until s.end) PreviewMode.PAUSED else s.mode
-        replace(s.copy(position = position, mode = mode, spectrum = Spectrum()))
+        replace(s.copy(position = position, mode = mode, spectrum = Spectrum(), tailFrame = -1))
     }
     @Synchronized fun select(start: Long, end: Long) {
         val s = state.value
         if (start < 0 || end > (s.score?.duration ?: 0) || end <= start) return
-        replace(s.copy(start = start, end = end, position = start, mode = PreviewMode.IDLE, spectrum = Spectrum()))
+        replace(s.copy(start = start, end = end, position = start, mode = PreviewMode.IDLE, spectrum = Spectrum(), tailFrame = -1))
     }
 
     private fun replace(next: PreviewState) {
@@ -156,9 +169,22 @@ internal class PreviewPlayer(
             try {
                 speakerLock.withLock {
                     ensureActive()
-                    val pcm = ReedPcm(requireNotNull(next.score), next.position, next.end, speed)
+                    val pcm = ReedPcm(requireNotNull(next.score), next.position, next.end, speed,
+                        next.start, next.tailFrame.coerceAtLeast(0))
                     ensureActive()
-                    output().use { stream(it, pcm, token) }
+                    output().use { sink ->
+                        val trace = if (sink is Speaker) PerformanceProbe.observer?.preview(
+                            requireNotNull(next.score), next.position, next.end, speed
+                        ) else null
+                        try {
+                            stream(sink, pcm, token, trace)
+                        } finally {
+                            if (trace != null && sink is Speaker) {
+                                trace.sample(sink.track)
+                                trace.finish(sink.head, sink.underruns)
+                            }
+                        }
+                    }
                 }
                 synchronized(this@PreviewPlayer) { if (epoch == token) stop() }
             } catch (e: CancellationException) {
@@ -171,7 +197,7 @@ internal class PreviewPlayer(
         }
     }
 
-    private suspend fun stream(sink: PreviewOutput, pcm: ReedPcm, token: Long) {
+    private suspend fun stream(sink: PreviewOutput, pcm: ReedPcm, token: Long, trace: PreviewTrace?) {
         val fft = PcmSpectrum()
         val buffer = ShortArray(480)
         var queued = 0L
@@ -188,10 +214,12 @@ internal class PreviewPlayer(
             // Publish once per spectrum frame. Faster polling must not continuously invalidate Compose.
             if (head - published >= RATE / 30) {
                 stagnant = 0
+                if (trace != null && sink is Speaker) trace.sample(sink.track)
                 val spectrum = fft.analyze(head)
                 synchronized(this) {
                     if (epoch != token) return
-                    mutable.value = state.value.copy(position = pcm.position(head), spectrum = spectrum)
+                    mutable.value = state.value.copy(position = pcm.position(head), spectrum = spectrum,
+                        tailFrame = pcm.tailFrame(head))
                 }
                 published = head
             }

@@ -6,6 +6,14 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class PlaybackScreenStateTest {
+    @Test fun rootArticulationIsEnabledOutsideTheTimingBuildAndCanBeTurnedOff() {
+        val workspace = MidiWorkspace()
+        fun settings() = workspace.performanceSettings(root = true, region = null, semi = null)
+        assertTrue(settings().optimized)
+        workspace.optimizeRoot = false
+        assertFalse(settings().optimized)
+    }
+
     @Test fun savedLayoutInSmallWindowDefersDisplayCheckUntilReturningToTheGame() {
         assertEquals("已加载，切回游戏后核对屏幕尺寸", playbackLayoutStatus(true, true, false))
         assertEquals("请先保存校准布局", playbackLayoutStatus(false, true, false))

@@ -7,7 +7,8 @@ import com.huanhren.deltaharmonica.model.*
 import com.huanhren.deltaharmonica.input.MAX_GESTURE_DURATION_MS
 
 data class PlannedEvent(val sourceIndex: Int, val requestedStartMs: Long, val predictedStartMs: Long, val predictedEndMs: Long,
-    val regionSwitch: Boolean, val semitoneSwitch: Boolean, val event: ScriptEvent, val noteKeyIndex: Int? = null) {
+    val regionSwitch: Boolean, val semitoneSwitch: Boolean, val event: ScriptEvent, val noteKeyIndex: Int? = null,
+    val recoverableHoldMs: Long = 0) {
     internal fun sourcePitch(script: PerformanceScript): Int {
         val source = script.events[sourceIndex]
         return (source.beforeOctave ?: source.midiNote) - script.transpose
@@ -172,7 +173,10 @@ object PlaybackPlanner {
                 val previousSemi = previous?.semitone ?: planningSemitone
                 val setup = (if (previousRegion != next.region) timing.controlSlotMs else 0L) +
                     (if (previousSemi != next.semitone) timing.controlSlotMs else 0L)
-                if (previousIndex == null) setup else {
+                // An exact-pitch alternative may move a switch from a short note into a sustain.
+                // Even all ties combined must never outweigh one millisecond of the primary cost.
+                val scale = if (timing.optimized) count + 1L else 1L
+                if (previousIndex == null) setup * scale else {
                     val available = requestedStarts[index] - requestedStarts[previousIndex]
                     val availableHold = available - setup - timing.plannedGap(previous?.keyIndex == next.keyIndex, setup)
                     val minimumHold = minimumHoldAt(previousIndex)
@@ -180,7 +184,8 @@ object PlaybackPlanner {
                         .coerceIn(minimumHold, MAX_GESTURE_DURATION_MS)
                     val delay = (minimumHold - availableHold).coerceAtLeast(0L)
                     val clipped = (preferredHold - maxOf(availableHold, minimumHold)).coerceAtLeast(0L)
-                    delay * 2 + clipped
+                    val severe = timing.optimized && clipped * 2 > preferredHold
+                    (delay * 2 + clipped) * scale + if (severe) 1 else 0
                 }
             }
         }
@@ -188,9 +193,7 @@ object PlaybackPlanner {
             PitchMapper.optimize(it, pitches, initialRegion, planningSemitone,
                 keys.keys, checkActive, allowSemitone = !skipSemitone, transitionDelayMs = rootTransition)
         }
-        var delayedCount=0; var maxDelay=0L; var extendedNotes=0
-        var shortenedNotes = 0
-        var shortenedMs = 0L
+        var extendedNotes = 0
         var preRoll = 0L
         var blockedTransitions = 0
         var blockedRepeats = 0
@@ -269,20 +272,51 @@ object PlaybackPlanner {
                 }
                 val end = minOf(previous.predictedEndMs, maxOf(previous.predictedStartMs + previousMinHold, desired - before - gap))
                 if (end < previous.predictedEndMs) {
-                    shortenedNotes++
-                    shortenedMs += previous.predictedEndMs - end
                     plans[index - 1] = previous.copy(predictedEndMs = end)
                 }
                 cursor = end + gap
             }
             val begin=maxOf(desired,cursor+before); val end=begin+duration.coerceAtMost(MAX_GESTURE_DURATION_MS)
-            if (begin>desired) { delayedCount++; maxDelay=maxOf(maxDelay,begin-desired) }
             cursor = if (rootTiming != null) end
                 else (if (combined && (changeRegion || changeSemi)) maxOf(end,begin+80-combinedLeadMs) else end) + gestureOverheadMs
             currentRegion=e.pitchRegion; currentSemi=e.semitoneEnabled
             plans.add(PlannedEvent(sourceIndex,requested,begin,end,changeRegion,changeSemi,e,noteKeys[e.noteKeyId]))
         }
-        if (delayedCount > 0) warn("时间预算不足：$delayedCount 个事件需延迟，最大预计延迟 $maxDelay ms；时间轴已拉伸", MessageCode.PLAN_DELAYED, delayedCount, maxDelay)
+        // Missing calibration can still yield an offline projection. Keep all preflight
+        // errors intact and avoid multiplying invalid, oversized durations during recovery.
+        if (rootTiming?.optimized == true && requestedHolds.all { it <= MAX_GESTURE_DURATION_MS }) {
+            RootHoldRecovery.apply(plans, requestedHolds, rootTiming, preRoll, ::minimumHoldAt, checkActive)
+        }
+        // Derive diagnostics from the final timeline used by both preview and dispatch.
+        var advancedCount = 0
+        var maxAdvance = 0L
+        var delayedCount = 0
+        var maxDelay = 0L
+        var shortenedNotes = 0
+        var shortenedMs = 0L
+        plans.forEachIndexed { index, item ->
+            if (index % 1024 == 0) checkActive()
+            val delay = item.predictedStartMs - preRoll - item.requestedStartMs
+            if (delay < 0) {
+                advancedCount++
+                maxAdvance = maxOf(maxAdvance, -delay)
+            }
+            if (delay > 0) {
+                delayedCount++
+                maxDelay = maxOf(maxDelay, delay)
+            }
+            if (rootTiming != null) {
+                val loss = minOf(requestedHolds[index], MAX_GESTURE_DURATION_MS) -
+                    (item.predictedEndMs - item.predictedStartMs)
+                if (loss > 0) {
+                    shortenedNotes++
+                    shortenedMs += loss
+                }
+            }
+        }
+        if (advancedCount > 0) warn("连续切换前有 $advancedCount 个音提前，最多 $maxAdvance ms",
+            MessageCode.PLAN_ADVANCED, advancedCount, maxAdvance)
+        if (delayedCount > 0) warn("时间预算不足，$delayedCount 个事件需延迟，最大预计延迟 $maxDelay ms", MessageCode.PLAN_DELAYED, delayedCount, maxDelay)
         if (rootTiming != null) {
             val originalEnd = requestedStarts.last() + requestedHolds.last()
             val stretch = (cursor - preRoll - originalEnd).coerceAtLeast(0L)

@@ -137,6 +137,7 @@ internal fun Resources.messageText(value: AppMessage): String {
         MessageCode.HYDRA_LOADED -> return getQuantityString(R.plurals.hydra_loaded, (args.first() as Number).toInt(), *args)
         MessageCode.DOWNLOAD_KEPT -> return getQuantityString(R.plurals.download_kept, (args.first() as Number).toInt(), *args)
         MessageCode.TOUCH_TEST_COUNTDOWN -> return getQuantityString(R.plurals.touch_test_countdown, (args.first() as Number).toInt(), *args)
+        MessageCode.PLAN_ADVANCED -> return getQuantityString(R.plurals.plan_advanced, (args.first() as Number).toInt(), *args)
         MessageCode.PLAN_DELAYED -> return getQuantityString(R.plurals.plan_delayed, (args.first() as Number).toInt(), *args)
         MessageCode.PLAN_SHORTENED -> return getQuantityString(R.plurals.plan_shortened, (args.first() as Number).toInt(), *args)
         MessageCode.PLAN_EXTENDED -> return getQuantityString(R.plurals.plan_extended, (args.first() as Number).toInt(), *args)

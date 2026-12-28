@@ -13,7 +13,6 @@ import com.huanhren.deltaharmonica.model.ScreenSize
 import com.huanhren.deltaharmonica.playback.PlaybackPlan
 import com.huanhren.deltaharmonica.playback.PlaybackPlanner
 import com.huanhren.deltaharmonica.playback.ROOT_RECOVERY_WINDOW_MS
-import com.huanhren.deltaharmonica.playback.ROOT_STROKE_DISPATCH_MARGIN_MS
 import com.huanhren.deltaharmonica.playback.RootPlaybackMetrics
 import com.huanhren.deltaharmonica.playback.RootPlaybackTiming
 import org.junit.Assert.*
@@ -426,7 +425,7 @@ class RootSequenceAcceptanceTest {
                     scheduledStartMs = start,
                     maxDownLatenessMs = step.maxLatenessMs + ROOT_RECOVERY_WINDOW_MS,
                     sequential = true,
-                    settlingSlackMs = ROOT_STROKE_DISPATCH_MARGIN_MS,
+                    settlingSlackMs = step.dispatchMarginMs,
                     emit = { kind, id, active, _, time -> helper.emit(kind, active.getValue(id), time) },
                 )
             },

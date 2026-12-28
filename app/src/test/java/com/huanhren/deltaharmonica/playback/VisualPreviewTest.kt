@@ -141,6 +141,12 @@ class VisualPreviewTest {
         assertTrue(sinks.last().accepted >= 4096)
         sinks.last().head = 2400L
         advanceTimeBy(20)
+        repeat(12) {
+            if (sinks.last().accepted < 2400 + LOOKAHEAD + TAIL_FRAMES) {
+                sinks.last().head = sinks.last().accepted.toLong()
+                advanceTimeBy(20)
+            }
+        }
         assertEquals(2400 + LOOKAHEAD + TAIL_FRAMES, sinks.last().accepted)
         sinks.last().head = sinks.last().accepted.toLong()
         advanceTimeBy(20)
@@ -194,8 +200,8 @@ class VisualPreviewTest {
                 }
                 offset += count
             }
-            assertEquals(expected + 71 * 48, offset)
-            assertTrue(lastAudible in expected + 55 * 48 until expected + 66 * 48)
+            assertEquals(expected + LOOKAHEAD + TAIL_FRAMES, offset)
+            assertTrue(lastAudible in expected + LOOKAHEAD + RELEASE_FRAMES - 480 until expected + LOOKAHEAD + RELEASE_FRAMES)
         }
     }
 

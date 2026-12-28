@@ -1,7 +1,6 @@
 package com.huanhren.deltaharmonica.input
 
 import com.huanhren.deltaharmonica.playback.ROOT_RECOVERY_WINDOW_MS
-import com.huanhren.deltaharmonica.playback.ROOT_STROKE_DISPATCH_MARGIN_MS
 import java.io.File
 import java.util.UUID
 
@@ -65,7 +64,7 @@ internal object RootOfflineSimulator {
                         },
                         scheduledStartMs = start,
                         maxDownLatenessMs = step.maxLatenessMs + ROOT_RECOVERY_WINDOW_MS,
-                        settlingSlackMs = ROOT_STROKE_DISPATCH_MARGIN_MS,
+                        settlingSlackMs = step.dispatchMarginMs,
                     ) { kind, id, pointers, _, at ->
                         val stroke = pointers.getValue(id)
                         val target = requireNotNull(stroke.target)

@@ -33,6 +33,7 @@
     <string name="studio_no_browser">No browser found.</string>
     <string name="studio_workspace_look">Workspace and launcher</string>
     <string name="session_overlay_timing">%1$s · %2$s</string>
+    <string name="studio_project_license">DeltaHarmonica license</string>
     <string name="studio_miuix_license">Miuix license</string>
     <string name="library_loading_tracks">Reading the library…</string>
     <string name="library_filter_source">Source</string>

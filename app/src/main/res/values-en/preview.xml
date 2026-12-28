@@ -22,4 +22,15 @@
     <string name="preview_less">Zoom out</string>
     <string name="preview_rest">Rest</string>
     <string name="preview_note">Source %1$s → %2$s · %3$d Hz</string>
+    <string name="preview_simulated">Performance preview</string>
+    <string name="preview_simulated_hint">Simulate the selected range and control changes without sending touches. Turn off for the full score at its written timing.</string>
+    <string name="preview_setup">%1$s · %2$s · %3$s · %4$s · %5$d ms pre-roll</string>
+    <string name="preview_assumed">Some settings are unconfirmed. The game may sound different and dispatch timing may vary.</string>
+    <string name="preview_accessibility">Accessibility</string>
+    <string name="preview_key">Key %1$d · %2$s · %3$s</string>
+    <string name="preview_reset_plan">Full selection</string>
+    <string name="preview_no_plan">No playable plan. Check range, speed and semitone state or turn off performance preview.</string>
+    <string name="preview_optimize_root">Root articulation</string>
+    <string name="preview_optimize_root_hint">Preserves short notes. Consecutive switches may move nearby notes up to 64 ms earlier. Playback can shorten sustains to recover from a stall. If notes or switches fail, turn this off and run preflight again. Enabled by default on app restart.</string>
+    <string name="preview_decay">Release</string>
 </resources>

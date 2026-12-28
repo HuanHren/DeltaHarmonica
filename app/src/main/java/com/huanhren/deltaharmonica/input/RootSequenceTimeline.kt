@@ -11,6 +11,8 @@ internal data class RootSequenceStep(
     val minGapMs: Long = 0,
     val maxLatenessMs: Long = 40,
     val sourceIndex: Int? = null,
+    val dispatchMarginMs: Long = ROOT_STROKE_DISPATCH_MARGIN_MS,
+    val recoverableHoldMs: Long = 0,
 ) {
     init {
         require(noteAtMs >= 0)
@@ -18,6 +20,23 @@ internal data class RootSequenceStep(
         require(strokes.last().startMs <= noteAtMs)
         require(minGapMs in 0..500 && maxLatenessMs in 1..500)
         require(sourceIndex == null || sourceIndex >= 0)
+        require(dispatchMarginMs in 0..ROOT_STROKE_DISPATCH_MARGIN_MS)
+        require(sourceIndex != null || dispatchMarginMs == ROOT_STROKE_DISPATCH_MARGIN_MS)
+        require(recoverableHoldMs in 0L..minOf(48L, strokes.last().durationMs / 10))
+        if (recoverableHoldMs > 0) {
+            require(sourceIndex != null && strokes.last().durationMs >= 200)
+            require((1..strokes.lastIndex).all { strokes[it].afterReleaseOf == it - 1 })
+        }
+    }
+
+    fun restAfter(previousUp: Long) =
+        (firstDownAtMs - previousUp - minGapMs - dispatchMarginMs).coerceAtLeast(0L)
+
+    // Only time already lost can be reclaimed. Keep normal jitter, pauses, and recoverable
+    // silence out of the calculation. The last note never funds a later attack.
+    fun reclaim(late: Long, next: RootSequenceStep?): Long {
+        if (recoverableHoldMs == 0L || next == null || late <= 12L) return 0L
+        return (late - next.restAfter(releaseAtMs)).coerceIn(0L, recoverableHoldMs)
     }
 
     val firstDownAtMs: Long get() = noteAtMs - strokes.last().startMs
@@ -61,9 +80,7 @@ internal object RootSequenceTimeline {
         for ((index, step) in steps.withIndex()) {
             val lead = step.strokes.last().startMs
             val plannedFirstDown = step.firstDownAtMs
-            // Reclaim phase delay only from a rest left after mandatory touch spacing.
-            val rest = (plannedFirstDown - previousPlannedUp - step.minGapMs - ROOT_STROKE_DISPATCH_MARGIN_MS)
-                .coerceAtLeast(0L)
+            val rest = step.restAfter(previousPlannedUp)
             timelineShift = (timelineShift - rest).coerceAtLeast(0L)
             val startAt = origin + plannedFirstDown + timelineShift
             val nextSafeDown = releasedAt?.plus(step.minGapMs) ?: origin
@@ -83,19 +100,32 @@ internal object RootSequenceTimeline {
             // Never turn a stalled game/input dispatcher into a fast burst of stale notes.
             val plannedStart = startAt + pauseShift
             val plannedNoteAt = origin + step.noteAtMs + pauseShift
-            if (now() - plannedStart > step.maxLatenessMs + ROOT_RECOVERY_WINDOW_MS) {
+            val ready = now()
+            if (ready - plannedStart > step.maxLatenessMs + ROOT_RECOVERY_WINDOW_MS) {
                 onScheduledNote(index, RootTouchOutcome("LATE", null, null), plannedNoteAt)
                 return RootSequenceOutcome("LATE", completed)
             }
+            // Use the lag at the gesture boundary. Never shorten a control or adjust
+            // a note after dispatch. Verify the actual receipt against that exact hold.
+            // A pending serial switch may still absorb one dispatch margin per control.
+            // Only reclaim the delay that must remain at the note DOWN.
+            val earliestNote = ready + lead - step.strokes.lastIndex * step.dispatchMarginMs
+            val certainLag = maxOf(timelineShift, earliestNote - plannedNoteAt)
+            val recovered = step.reclaim(certainLag, steps.getOrNull(index + 1))
+            val effective = if (recovered == 0L) step else {
+                val note = step.strokes.last()
+                val shorter = note.copy(durationMs = note.durationMs - recovered)
+                step.copy(strokes = step.strokes.dropLast(1) + shorter, recoverableHoldMs = 0)
+            }
             val receipt = try {
-                playTimedGesture?.invoke(step, plannedStart) ?: playGesture(step.strokes)
+                playTimedGesture?.invoke(effective, plannedStart) ?: playGesture(effective.strokes)
             } catch (_: Exception) {
                 return RootSequenceOutcome("UNCONFIRMED", completed)
             }
             releasedAt = now()
             val down = receipt.noteDown
             val up = receipt.noteUp
-            val hold = step.strokes.last().durationMs
+            val hold = effective.strokes.last().durationMs
             val outcome = if (receipt.completed &&
                 (down == null || down < plannedNoteAt || up == null || up <= down || up - down < hold)
             ) {
@@ -114,6 +144,7 @@ internal object RootSequenceTimeline {
                     return RootSequenceOutcome("LATE", completed)
                 }
             }
+            timelineShift = (timelineShift - recovered).coerceAtLeast(0L)
         }
         return RootSequenceOutcome("OK", completed)
     }
