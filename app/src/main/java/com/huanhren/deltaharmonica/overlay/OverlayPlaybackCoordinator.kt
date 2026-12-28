@@ -630,6 +630,7 @@ internal class OverlayPlaybackCoordinator(private val host: CalibrationOverlaySe
                                 elapsedMs = runner.elapsedMs(), phase = phase)
                             if (finished && completed == 1) {
                                 sessions.recordConfirmedHistory(owner, completed) { songId ->
+                                    app.reportConfirmedPlay(songId)
                                     runCatching { app.preferences.recordSession(songId) }.onFailure { failure ->
                                         Log.w("DeltaPlayback", "session=$sessionId could not record playback history", failure)
                                     }

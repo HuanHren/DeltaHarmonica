@@ -217,7 +217,7 @@ internal fun OnlineCatalogScreen(
                 }
             }
             if (feed != null) item(key = "hydra-feed") {
-                CatalogFeedTabs(feed, onFeed)
+                if (source == OnlineSource.AZURE) AzureFeedTabs(feed, onFeed) else CatalogFeedTabs(feed, onFeed)
             }
             if (tags.isNotEmpty()) item(key = "tags") {
                 val allTags = stringResource(R.string.online_all_tags)
@@ -319,10 +319,10 @@ internal fun OnlineCatalogScreen(
                 SectionTitle(stringResource(R.string.online_sort))
                 Column(Modifier.selectableGroup()) {
                     for (order in OnlineSort.entries) {
-                        if (source != OnlineSource.ORIGINAL && !favoritesOnly && order == OnlineSort.DIFFICULTY) continue
+                        if (!source.hasCharts && !favoritesOnly && order == OnlineSort.DIFFICULTY) continue
                         RadioButtonPreference(
                             title = stringResource(when (order) {
-                                OnlineSort.NEWEST -> if (source == OnlineSource.ORIGINAL) R.string.online_sort_newest else R.string.online_sort_default
+                                OnlineSort.NEWEST -> if (source.hasCharts) R.string.online_sort_newest else R.string.online_sort_default
                                 OnlineSort.TITLE -> R.string.online_sort_title
                                 OnlineSort.DIFFICULTY -> R.string.online_sort_difficulty
                             }),
@@ -505,7 +505,7 @@ private fun OnlineCatalogRow(entry: OnlineEntry, downloaded: Boolean, position: 
             }
             if (entry.composer.isNotBlank()) SupportingText(entry.composer, maxLines = 1)
             val metadata = listOfNotNull(
-                position?.let { stringResource(R.string.hydra_points, onlineBpm(it.points)) },
+                position?.let { pos -> pos.count?.let { musicNumber(it) } ?: stringResource(R.string.hydra_points, onlineBpm(pos.points)) },
                 if (entry.durationMs > 0) musicDuration(entry.durationMs) else null,
                 if (entry.bpm > 0) stringResource(R.string.online_bpm_value, onlineBpm(entry.bpm)) else null,
                 if (entry.difficulty > 0) onlineDifficulty(entry.difficulty) else null,
@@ -525,10 +525,32 @@ private fun OnlineCatalogRow(entry: OnlineEntry, downloaded: Boolean, position: 
 }
 
 @Composable
+private fun AzureFeedTabs(feed: HydraFeed, onFeed: (HydraFeed) -> Unit) {
+    val choices = HydraFeed.options(OnlineSource.AZURE)
+    Column(verticalArrangement = Arrangement.spacedBy(Spacing.fine)) {
+        Row(Modifier.fillMaxWidth().selectableGroup().height(IntrinsicSize.Min),
+            horizontalArrangement = Arrangement.spacedBy(Spacing.fine)) {
+            choices.filter { it == HydraFeed.LATEST || it.window == (feed.window ?: "day") }.forEach { option ->
+                val title = if (option == HydraFeed.LATEST) R.string.azure_latest else option.label
+                OnlineCatalogTab(stringResource(title), option == feed,
+                    Modifier.weight(1f).testTag("online/feed/${option.type ?: "LATEST"}")) { onFeed(option) }
+            }
+        }
+        if (feed.type != null) Row(Modifier.fillMaxWidth().selectableGroup().height(IntrinsicSize.Min),
+            horizontalArrangement = Arrangement.spacedBy(Spacing.fine)) {
+            choices.filter { it.type == feed.type }.forEach { option ->
+                OnlineCatalogTab(stringResource(option.periodLabel), option == feed,
+                    Modifier.weight(1f).testTag("online/period/${option.window}")) { onFeed(option) }
+            }
+        }
+    }
+}
+
+@Composable
 internal fun CatalogFeedTabs(feed: HydraFeed, onFeed: (HydraFeed) -> Unit) {
     Row(Modifier.fillMaxWidth().padding(top = Spacing.small).selectableGroup()
         .height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(Spacing.fine)) {
-        HydraFeed.entries.forEach { option ->
+        HydraFeed.options(OnlineSource.ORIGINAL).forEach { option ->
             OnlineCatalogTab(stringResource(option.label), feed == option,
                 Modifier.weight(1f).testTag("online/feed/${option.name}")) { onFeed(option) }
         }

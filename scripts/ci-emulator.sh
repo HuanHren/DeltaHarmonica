@@ -23,9 +23,9 @@ adb install -t "$tests"
 runner="$base.instrumented.test/$base.AccessibilityTestRunner"
 adb shell pm list instrumentation | tr -d '\r' | grep -Fx "instrumentation:$runner (target=$base.instrumented)"
 mkdir -p build
-adb shell am instrument --user 0 -w -r -e class "$base.IsolatedStorageDeviceTest,$base.OnlineLibraryUiDeviceTest,$base.DrHydraInstallationDeviceTest#unreadableRecordCanBeReplacedAndReopened" "$runner" \
+adb shell am instrument --user 0 -w -r -e class "$base.IsolatedStorageDeviceTest,$base.OnlineLibraryUiDeviceTest,$base.AzureLibraryDeviceTest,$base.OfflineOnlineScoreDeviceTest,$base.DrHydraInstallationDeviceTest#unreadableRecordCanBeReplacedAndReopened" "$runner" \
     | tr -d '\r' | tee build/emulator-tests.txt
 if grep -Eq 'FAILURES!!!|INSTRUMENTATION_FAILED|Process crashed|INSTRUMENTATION_STATUS_CODE: -[1-4]' build/emulator-tests.txt; then
     exit 1
 fi
-grep -Eq '^OK \(17 tests\)[[:space:]]*$' build/emulator-tests.txt
+grep -Eq '^OK \(22 tests\)[[:space:]]*$' build/emulator-tests.txt

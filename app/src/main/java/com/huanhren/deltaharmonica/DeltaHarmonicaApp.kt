@@ -53,6 +53,13 @@ open class DeltaHarmonicaApp : Application() {
 
     val playback = com.huanhren.deltaharmonica.playback.PlaybackSessionManager()
 
+    internal fun reportConfirmedPlay(songId: String) {
+        val remote = songs.items.value.firstOrNull { it.id == songId }?.online?.remoteId ?: return
+        if (com.huanhren.deltaharmonica.online.OnlineSource.fromId(remote) !=
+            com.huanhren.deltaharmonica.online.OnlineSource.AZURE) return
+        processScope.launch { onlineLibrary.azure.reportPlay(remote) }
+    }
+
     override fun onTerminate() {
         playback.close()
         com.huanhren.deltaharmonica.playback.bindApplicationPlayback(null)

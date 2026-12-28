@@ -31,6 +31,8 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.huanhren.deltaharmonica.online.AzureApi
+import com.huanhren.deltaharmonica.online.OnlineLibraryConfig
 import com.huanhren.deltaharmonica.online.OnlineCatalog
 import com.huanhren.deltaharmonica.online.OnlineLibraryException
 import com.huanhren.deltaharmonica.online.ChartPosition
@@ -226,7 +228,7 @@ class OnlineLibraryUiDeviceTest {
                 loadCatalog = { error("unexpected") }, loadPage = loader,
                 loadDetail = { _, _, _ -> error("unexpected") }, clearCache = {},
                 prepare = { _, _, _, _, _, _, _ -> }, onBack = {}, onPlay = {},
-                appOpening = opening.value,
+                source = OnlineSource.ORIGINAL, appOpening = opening.value,
             )
         }
         awaitTag("online/retry-catalog")
@@ -237,6 +239,40 @@ class OnlineLibraryUiDeviceTest {
         compose.runOnIdle { assertEquals(3, attempts) }
         compose.onNodeWithTag("online/options").performClick()
         awaitTag("online/network")
+    }
+
+    @Test fun retryAzureUpdateUsesDownloadedBytes() {
+        val remote = score.copy(id = "az.song_1")
+        val api = AzureApi(OnlineLibraryConfig(azureBaseUrl = "http://example.invalid/v1"), System::currentTimeMillis)
+        var loads = 0
+        var attempts = 0
+        setContent {
+            OnlineLibraryContent(
+                source = OnlineSource.AZURE, azure = api, onSource = {},
+                downloaded = mapOf(remote.id to OnlineDownloadStatus(1, defaultOptions)),
+                canPrepare = true, loadCatalog = { catalog.copy(entries = listOf(remote)) },
+                loadDetail = { _, force, _ ->
+                    assertTrue(force)
+                    loads++
+                    OnlineScore(remote, "fixture", false)
+                },
+                clearCache = {},
+                prepare = { _, payload, _, update, stage, _, _ ->
+                    assertTrue(update)
+                    assertEquals("fixture", payload?.payload)
+                    stage(OnlineSongStage.SAVING)
+                    if (++attempts == 1) error("local storage unavailable")
+                },
+                onBack = {}, onPlay = {},
+            )
+        }
+        awaitTag("online/song/az.song_1")
+        compose.onNodeWithTag("online/song/az.song_1").performClick()
+        detailAction("online/update").performClick()
+        detailAction("online/retry-transfer").performClick()
+        compose.waitForIdle()
+        assertEquals(2, attempts)
+        assertEquals(1, loads)
     }
 
     @Test fun searchSelectDownloadRetryAndPlay() {
@@ -444,6 +480,29 @@ class OnlineLibraryUiDeviceTest {
         compose.runOnIdle { assertEquals(2, calls.size) }
     }
 
+    @Test fun azureIsDefaultAndSupportsRollingCharts() {
+        val calls = mutableListOf<CatalogRequest>()
+        val loader: suspend (CatalogRequest, Boolean) -> OnlineCatalog = { request, _ ->
+            calls += request
+            catalog.copy(entries = listOf(score.copy(id = "az.song_1")))
+        }
+        setContent {
+            OnlineLibraryContent(
+                downloaded = emptyMap(), canPrepare = true, onSource = {},
+                loadCatalog = { error("use pager") }, loadPage = loader,
+                loadDetail = { _, _, _ -> error("never prefetch") }, clearCache = {},
+                prepare = { _, _, _, _, _, _, _ -> }, onBack = {}, onPlay = {},
+            )
+        }
+        awaitTag("online/feed/play")
+        compose.onNodeWithTag("online/feed/play").performClick()
+        awaitTag("online/period/week")
+        compose.onNodeWithTag("online/period/week").performClick()
+        compose.waitUntil(5_000) { calls.lastOrNull()?.feed == HydraFeed.PLAY_WEEK }
+        compose.onNodeWithTag("online/feed/like").performClick()
+        compose.waitUntil(5_000) { calls.lastOrNull()?.feed == HydraFeed.LIKE_WEEK }
+    }
+
     @Test fun drHydraScrollFetchesOneMorePageAndChartSearchKeepsRank() {
         val calls = mutableListOf<CatalogRequest>()
         val pageReady = CompletableDeferred<Unit>()
@@ -461,11 +520,13 @@ class OnlineLibraryUiDeviceTest {
                     alternate.id to ChartPosition(2, 2.5)))
                 HydraFeed.WEEK -> catalog.copy(entries = listOf(alternate),
                     chart = mapOf(alternate.id to ChartPosition(1, 22.49)))
+                else -> error("Unexpected Azure feed")
             }
         }
         setContent {
             OnlineLibraryContent(
                 downloaded = emptyMap(), canPrepare = true, onSource = {}, onToggleFavorite = { false },
+                source = OnlineSource.ORIGINAL,
                 loadCatalog = { error("Must not preload the full catalog") }, loadPage = loader,
                 loadDetail = { _, _, _ -> error("Do not prefetch scores") }, clearCache = {},
                 prepare = { _, _, _, _, _, _, _ -> }, onBack = {}, onPlay = {},

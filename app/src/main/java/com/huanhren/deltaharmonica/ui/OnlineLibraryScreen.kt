@@ -75,6 +75,8 @@ import com.huanhren.deltaharmonica.midi.MonophonyPolicy
 import com.huanhren.deltaharmonica.midi.SongCompatibility
 import com.huanhren.deltaharmonica.midi.SongCompatibilityReport
 import com.huanhren.deltaharmonica.model.InstrumentLayout
+import com.huanhren.deltaharmonica.online.AzureApi
+import com.huanhren.deltaharmonica.online.OnlineLibraryException
 import com.huanhren.deltaharmonica.online.HydraFeed
 import com.huanhren.deltaharmonica.online.HydraTiming
 import com.huanhren.deltaharmonica.online.CatalogPager
@@ -171,6 +173,7 @@ internal fun OnlineLibraryScreen(
     val timings by model.onlineLibrary.timings.collectAsStateWithLifecycle()
     key(source) {
         OnlineLibraryContent(
+            azure = model.onlineLibrary.azure,
             appOpening = appOpening,
             timings = timings,
             source = source,
@@ -220,6 +223,7 @@ internal fun OnlineLibraryContent(
     loadPage: (suspend (CatalogRequest, Boolean) -> OnlineCatalog)? = null,
     appOpening: Long = 0L,
     timings: List<HydraTiming> = emptyList(),
+    azure: AzureApi? = null,
 ) {
     val scope = rememberCoroutineScope()
     val pager = remember(scope, loadPage) { loadPage?.let { CatalogPager(scope, it) } }
@@ -245,7 +249,7 @@ internal fun OnlineLibraryContent(
     val entries = if (favoritesOnly) favoriteRows else catalog?.entries.orEmpty()
     val needle = searchText.text.toString().trim()
     val paged = pager != null && !favoritesOnly
-    val activeFeed = feed.takeIf { paged && source == OnlineSource.ORIGINAL }
+    val activeFeed = feed.takeIf { paged && source.hasCharts }
     val chart = activeFeed?.window != null
     val remoteQuery = if (activeFeed == HydraFeed.LATEST) needle else ""
     val localQuery = if (activeFeed == HydraFeed.LATEST) "" else needle
@@ -261,7 +265,7 @@ internal fun OnlineLibraryContent(
     }
     val visibleSort = when {
         chart -> OnlineSort.NEWEST
-        source != OnlineSource.ORIGINAL && !favoritesOnly && sort == OnlineSort.DIFFICULTY -> OnlineSort.NEWEST
+        !source.hasCharts && !favoritesOnly && sort == OnlineSort.DIFFICULTY -> OnlineSort.NEWEST
         else -> sort
     }
     // Keep the last completed rows while a new filter runs. Restart the producer,
@@ -338,7 +342,7 @@ internal fun OnlineLibraryContent(
             key(detail.id) {
                 OnlineDetailScreen(detail, downloaded[detail.id], localLoading, canPrepare,
                     defaultOptions, loadDetail, prepare, closeDetail, onPlay, inspect,
-                    detail.id in favorites, onToggleFavorite)
+                    detail.id in favorites, onToggleFavorite, azure?.takeIf { OnlineSource.fromId(detail.id) == OnlineSource.AZURE })
             }
         } else {
             val keyboard = LocalSoftwareKeyboardController.current
@@ -501,10 +505,28 @@ private fun OnlineDetailScreen(
     inspect: InspectOnlineScore?,
     favorite: Boolean,
     onToggleFavorite: ((OnlineEntry) -> Boolean)?,
+    azure: AzureApi?,
 ) {
     val scope = rememberCoroutineScope()
     val downloaded = local != null
     val retired = OnlineSource.fromId(entry.id) == null
+    val stats = azure?.stats?.collectAsStateWithLifecycle()?.value?.get(entry.id)
+    val quota = azure?.quota?.collectAsStateWithLifecycle()?.value
+    var expired by remember(quota) { mutableStateOf(false) }
+    LaunchedEffect(quota) {
+        if (quota != null) {
+            kotlinx.coroutines.delay((quota.resetAt - System.currentTimeMillis()).coerceAtLeast(0))
+            expired = true
+        }
+    }
+    val limited = quota != null && !expired
+    var liking by remember { mutableStateOf(false) }
+    var likeFailure by remember { mutableStateOf(false) }
+    LaunchedEffect(entry.id, azure) {
+        if (azure != null && stats == null) {
+            try { azure.metadata(entry.id) } catch (_: OnlineLibraryException) { /* Offline songs still play. */ }
+        }
+    }
     val feedback = LocalStudioFeedback.current
     val saved = stringResource(if (downloaded) R.string.online_downloaded else R.string.game_music_saved_done)
     val favoriteResult = stringResource(if (favorite) R.string.library_unfavorited else R.string.library_favorited)
@@ -515,6 +537,7 @@ private fun OnlineDetailScreen(
     val chosen = OnlineConversionOptions(customPolicy ?: baseline.policy, customTranspose ?: baseline.transpose)
     var editing by remember { mutableStateOf<OnlineConversionOptions?>(null) }
     var detail by remember { mutableStateOf<OnlineScore?>(null) }
+    var fetchedUpdate by remember { mutableStateOf(false) }
     var stage by remember { mutableStateOf<OnlineSongStage?>(null) }
     var transferPercent by remember { mutableStateOf<Int?>(null) }
     var actionError by remember { mutableStateOf<Exception?>(null) }
@@ -526,32 +549,37 @@ private fun OnlineDetailScreen(
     }
 
     fun run(action: PrepareAction) {
-        if (!canPrepare || stage != null || localLoading) return
+        val fetch = action.refreshDetail || (!downloaded && detail == null) ||
+            (azure != null && action.update && !fetchedUpdate)
+        if (!canPrepare || stage != null || localLoading || limited && fetch) return
         val options = chosen.takeUnless { it == baseline }
         actionError = null
         failedAction = null
         transferPercent = null
         stage = when {
-            action.update || action.refreshDetail || (!downloaded && detail == null) -> OnlineSongStage.DOWNLOADING
+            fetch || action.update && azure == null -> OnlineSongStage.DOWNLOADING
             downloaded -> OnlineSongStage.ACTIVATING
             else -> OnlineSongStage.CONVERTING
         }
         scope.launch {
             try {
-                if (action.refreshDetail || (!downloaded && detail == null)) {
-                    detail = loadDetail(entry, action.refreshDetail) { read, total ->
+                if (fetch) {
+                    detail = loadDetail(entry, action.refreshDetail || action.update) { read, total ->
                         transferPercent = downloadPercent(read, total)
                     }
+                    fetchedUpdate = action.update
                 }
-                prepare(detail?.entry ?: entry, detail, action.play, action.update, { stage = it },
+                val payload = detail.takeUnless { azure != null && downloaded && !action.update }
+                prepare(payload?.entry ?: entry, payload, action.play, action.update, { stage = it },
                     { read, total -> transferPercent = downloadPercent(read, total) }, options)
+                if (action.update) fetchedUpdate = false
                 if (action.play) onPlay() else feedback?.show(saved)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
                 actionError = failure
                 failedAction = action.copy(
-                    refreshDetail = !action.update && (action.refreshDetail || stage == OnlineSongStage.CONVERTING),
+                    refreshDetail = azure == null && !action.update && (action.refreshDetail || stage == OnlineSongStage.CONVERTING),
                 )
             } finally {
                 stage = null
@@ -611,7 +639,12 @@ private fun OnlineDetailScreen(
             actionError?.let { failure ->
                 item(key = "transfer-error") {
                     OnlineNotice(stringResource(R.string.online_transfer_error), onlineErrorMessage(failure), error = true) {
-                        failedAction?.let { action ->
+                        if ((failure as? OnlineSongException)?.code == MessageCode.AZURE_OFFLINE_UNREADABLE && !limited) {
+                            SecondaryAction(onClick = { run(PrepareAction(play = false, update = true)) }, enabled = ready) {
+                                Text(stringResource(R.string.azure_download_again))
+                            }
+                        }
+                        failedAction?.takeUnless { limited && !downloaded }?.let { action ->
                             SecondaryAction(onClick = { run(action) }, modifier = Modifier.testTag("online/retry-transfer"), enabled = ready) {
                                 Text(stringResource(R.string.retry))
                             }
@@ -626,9 +659,29 @@ private fun OnlineDetailScreen(
                             .semantics { liveRegion = LiveRegionMode.Polite },
                             color = StudioTheme.colorScheme.primary, style = StudioTheme.typography.labelLarge)
                     }
+                    if (azure != null) {
+                        SupportingText(stringResource(R.string.azure_local))
+                        if (stats != null) {
+                            SupportingText(stringResource(R.string.azure_counts, stats.downloadCount, stats.playCount, stats.likeCount))
+                            SecondaryAction(enabled = !liking, modifier = Modifier.testTag("online/like"), onClick = {
+                                liking = true
+                                likeFailure = false
+                                scope.launch {
+                                    try { azure.setLiked(entry.id, !stats.likedByMe) }
+                                    catch (_: OnlineLibraryException) { likeFailure = true }
+                                    finally { liking = false }
+                                }
+                            }) { Text(stringResource(if (stats.likedByMe) R.string.azure_liked else R.string.azure_like_action)) }
+                            if (likeFailure) SupportingText(stringResource(R.string.azure_like_error), error = true)
+                        }
+                        if (limited && actionError == null) {
+                            SupportingText(stringResource(R.string.azure_quota, quota.used, quota.limit,
+                                java.text.DateFormat.getDateTimeInstance().format(java.util.Date(quota.resetAt))))
+                        }
+                    }
                     if (retired) SupportingText(stringResource(R.string.online_retired))
-                    if (!retired || downloaded) OnlineDetailActions(downloaded, !retired && local != null && local.revision < maxOf(entry.updatedAt, current.updatedAt),
-                        ready, ::run)
+                    if (!retired || downloaded) OnlineDetailActions(downloaded, !limited && !retired && local != null && local.revision < maxOf(entry.updatedAt, current.updatedAt),
+                        ready && (downloaded || !limited), ::run)
                     if (!canPrepare && stage == null) SupportingText(stringResource(R.string.online_play_blocked))
                 }
             }

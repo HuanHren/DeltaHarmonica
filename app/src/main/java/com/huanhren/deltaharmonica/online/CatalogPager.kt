@@ -23,9 +23,8 @@ internal enum class HydraFeed(val label: Int, val window: String?, val type: Str
     PLAY_ALL(R.string.azure_play, "all", "play", R.string.azure_all),
     LIKE_DAY(R.string.azure_like, "day", "like", R.string.azure_day),
     LIKE_WEEK(R.string.azure_like, "week", "like", R.string.azure_week),
-    LIKE_ALL(R.string.azure_like, "all", "like", R.string.azure_all),
+    LIKE_ALL(R.string.azure_like, "all", "like", R.string.azure_all);
 
-    ;
     companion object {
         fun options(source: OnlineSource) = entries.filter { it == LATEST || (it.type != null) == (source == OnlineSource.AZURE) }
     }

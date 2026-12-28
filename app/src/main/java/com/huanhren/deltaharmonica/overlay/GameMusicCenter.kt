@@ -177,6 +177,7 @@ internal class GameMusicCenter(
     private var activeSession = false
     private var shown = false
     private var currentEntry: OnlineEntry? = null
+    private val liking = mutableSetOf<String>()
     private var currentLocal: SongLibraryItem? = null
     private var score: OnlineScore? = null
     private var compatibility: SongCompatibilityReport? = null
@@ -212,7 +213,7 @@ internal class GameMusicCenter(
                 searchJob?.cancel()
                 catalog = page.catalog
                 catalogFailure = page.error?.let { context.resources.messageText(it.asAppError()) }
-                results = if (source == OnlineSource.ORIGINAL && feed == HydraFeed.LATEST) catalog?.entries.orEmpty()
+                results = if (source.hasCharts && feed == HydraFeed.LATEST) catalog?.entries.orEmpty()
                     else catalog?.search(query).orEmpty()
                 render()
             }
@@ -267,6 +268,11 @@ internal class GameMusicCenter(
                     search.setText("")
                     if (shown && tab == Tab.ONLINE) reload(false)
                 }
+            }
+        }
+        scope.launch {
+            model.onlineLibrary.azure.stats.collect {
+                if (shown && currentEntry?.id?.let(OnlineSource::fromId) == OnlineSource.AZURE) render()
             }
         }
         scope.launch {
@@ -341,7 +347,7 @@ internal class GameMusicCenter(
 
     private fun filter() {
         searchJob?.cancel()
-        if (source == OnlineSource.ORIGINAL) {
+        if (source.hasCharts) {
             if (feed == HydraFeed.LATEST) pager.select(feed, query, debounce = editing)
             else results = catalog?.search(query).orEmpty()
             list.setSelection(0)
@@ -361,7 +367,7 @@ internal class GameMusicCenter(
 
     private fun reload(force: Boolean) {
         if (source != OnlineSource.PRECISION) {
-            pager.select(feed, if (source == OnlineSource.ORIGINAL) query else "", force)
+            pager.select(feed, if (source.hasCharts) query else "", force)
             list.setSelection(0)
             return
         }
@@ -389,6 +395,12 @@ internal class GameMusicCenter(
     private fun openDetail(entry: OnlineEntry) {
         releaseKeyboard()
         currentEntry = entry
+        if (OnlineSource.fromId(entry.id) == OnlineSource.AZURE && entry.id !in model.onlineLibrary.azure.stats.value) {
+            scope.launch {
+                try { model.onlineLibrary.azure.metadata(entry.id) }
+                catch (_: com.huanhren.deltaharmonica.online.OnlineLibraryException) { /* offline */ }
+            }
+        }
         currentLocal = null
         score = null
         compatibility = null
@@ -535,7 +547,7 @@ internal class GameMusicCenter(
             }
         }
         tools.removeAllViews()
-        val hydra = source == OnlineSource.ORIGINAL && tab == Tab.ONLINE
+        val hydra = source.hasCharts && tab == Tab.ONLINE
         val paged = source != OnlineSource.PRECISION && tab == Tab.ONLINE
         val paging = pager.state.value
         search.hint = label(when {
@@ -553,7 +565,7 @@ internal class GameMusicCenter(
                     list.setSelection(0)
                     render()
                 }
-                if (hydra) tools.action(label(feed.label), selected = choosingFeed) {
+                if (hydra) tools.action(feedTitle(feed), selected = choosingFeed) {
                     releaseKeyboard()
                     choosingSource = false
                     choosingFeed = !choosingFeed
@@ -582,8 +594,8 @@ internal class GameMusicCenter(
                 if (!paged && !choosingSource && !history && results.size > pageSize) tools.action(label(R.string.online_more)) { pageSize += 24; render() }
                 if (choosingSource) OnlineSource.entries.map {
                     Row((if (it == source) "✓  " else "") + label(it.label), source = it)
-                } else if (choosingFeed) HydraFeed.entries.map {
-                    Row((if (it == feed) "✓  " else "") + label(it.label), feed = it)
+                } else if (choosingFeed) HydraFeed.options(source).map {
+                    Row((if (it == feed) "✓  " else "") + feedTitle(it), feed = it)
                 } else if (history) prefs.searches.map { Row(it, query = it) }
                 else if (paged) buildList {
                     results.forEach { add(onlineRow(it)) }
@@ -632,12 +644,19 @@ internal class GameMusicCenter(
         status.visibility = if (status.text.isNullOrEmpty()) View.GONE else View.VISIBLE
     }
 
+    private fun feedTitle(feed: HydraFeed) = when {
+        feed.type != null -> label(R.string.azure_rank_label, label(feed.label), label(feed.periodLabel))
+        source == OnlineSource.AZURE -> label(R.string.azure_latest)
+        else -> label(feed.label)
+    }
+
     private fun onlineRow(entry: OnlineEntry): Row {
         val byline = entry.composer.ifBlank { entry.uploader }
         val title = if (entry.id in cached) label(R.string.game_music_cached_track, entry.title) else entry.title
         if (tab == Tab.ONLINE) catalog?.chart?.get(entry.id)?.let { position ->
-            val heat = NumberFormat.getNumberInstance().apply { maximumFractionDigits = 2 }.format(position.points)
-            return Row("#${position.rank}  $title", listOf(label(R.string.hydra_points, heat), byline)
+            val heat = position.count?.let { NumberFormat.getIntegerInstance().format(it) }
+                ?: label(R.string.hydra_points, NumberFormat.getNumberInstance().apply { maximumFractionDigits = 2 }.format(position.points))
+            return Row("#${position.rank}  $title", listOf(heat, byline)
                 .filter { it.isNotBlank() }.joinToString(" · "), entry = entry)
         }
         return Row(title, byline, entry = entry)
@@ -692,7 +711,29 @@ internal class GameMusicCenter(
                 render()
             }
         }
+        val azure = model.onlineLibrary.azure.takeIf { OnlineSource.fromId(entry.id) == OnlineSource.AZURE }
+        val stats = azure?.stats?.value?.get(entry.id)
+        if (stats != null) {
+            actions.action(label(if (stats.likedByMe) R.string.azure_liked else R.string.azure_like_action),
+                selected = stats.likedByMe, enabled = entry.id !in liking) {
+                if (liking.add(entry.id)) {
+                    render()
+                    scope.launch {
+                        try { azure.setLiked(entry.id, !stats.likedByMe) }
+                        catch (_: com.huanhren.deltaharmonica.online.OnlineLibraryException) {
+                            if (entry.id == currentEntry?.id) transferMessage = label(R.string.azure_like_error)
+                        } finally {
+                            liking.remove(entry.id)
+                            if (shown && entry.id == currentEntry?.id) render()
+                        }
+                    }
+                }
+            }
+        }
         detailBody.addView(actions)
+        if (azure != null) detailBody.addView(style.text(label(R.string.azure_local)))
+        if (stats != null) detailBody.addView(style.text(label(R.string.azure_counts,
+            stats.downloadCount, stats.playCount, stats.likeCount)))
         val composer = selected.composer.ifBlank { label(R.string.online_unknown_composer) }
         val bpm = if (selected.bpm > 0) NumberFormat.getNumberInstance().format(selected.bpm) else "—"
         val metadata = if (selected.noteCount > 0) {
@@ -714,6 +755,12 @@ internal class GameMusicCenter(
         val ready = transferJob?.isActive != true && !model.libraryBusy.value && !model.imports.state.value.active
         if (OnlineSource.fromId(entry.id) == null && cachedItem == null) {
             detailBody.addView(style.text(label(R.string.online_retired)))
+            return
+        }
+        val quota = azure?.quota?.value
+        if (cachedItem == null && quota != null && quota.resetAt > System.currentTimeMillis()) {
+            detailBody.addView(style.text(label(R.string.azure_quota, quota.used, quota.limit,
+                java.text.DateFormat.getDateTimeInstance().format(java.util.Date(quota.resetAt)))))
             return
         }
         val playable = current == null || (current.status != SongCompatibility.INCOMPATIBLE && current.unmappedCount == 0)

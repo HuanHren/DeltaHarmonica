@@ -13,6 +13,8 @@ enum class OnlineSource(
     TDHP("tdhp", R.string.online_source_tdhp, "td."),
     PRECISION("precision-midi-deltaforce", R.string.online_source_precision, "pm.");
 
+    internal val hasCharts get() = this == ORIGINAL || this == AZURE
+
     companion object {
         private val midiId = Regex("[a-z0-9-]{1,28}")
         private val titleHash = Regex("[a-f0-9]{24}")

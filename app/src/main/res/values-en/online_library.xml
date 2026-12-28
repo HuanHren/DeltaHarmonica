@@ -46,6 +46,7 @@
     <string name="online_loading_details">Loading score</string>
     <string name="online_download_only">Download only</string>
     <string name="online_download_play">Download and play</string>
+    <string name="azure_download_again">Download again (uses quota)</string>
     <string name="online_download_update">Download new version</string>
     <string name="online_downloaded">Downloaded</string>
     <string name="online_available_offline">Downloaded · available offline</string>

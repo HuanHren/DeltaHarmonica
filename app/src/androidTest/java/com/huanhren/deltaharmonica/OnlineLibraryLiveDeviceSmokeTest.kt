@@ -48,7 +48,7 @@ class OnlineLibraryLiveDeviceSmokeTest {
             model.prepareOnlineSong(entry, null, layout, play = false, onStage = {}, onProgress = { _, _ -> })
         }
         assertEquals(entry.id, downloaded.online?.remoteId)
-        assertTrue(requireNotNull(downloaded.online).noteCount > 0)
+        assertTrue(requireNotNull(downloaded.online?.noteCount) > 0)
         assertTrue(downloaded.eventCount > 0)
         assertEquals(OnlineSource.TDHP.key, downloaded.online?.source)
         for (source in listOf(OnlineSource.PRECISION)) {

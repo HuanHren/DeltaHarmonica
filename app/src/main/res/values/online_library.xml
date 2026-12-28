@@ -47,6 +47,7 @@
     <string name="online_loading_details">正在读取曲谱</string>
     <string name="online_download_only">仅下载</string>
     <string name="online_download_play">下载并演奏</string>
+    <string name="azure_download_again">重新下载（会使用配额）</string>
     <string name="online_download_update">下载新版</string>
     <string name="online_downloaded">已下载</string>
     <string name="online_available_offline">已下载，可离线演奏</string>

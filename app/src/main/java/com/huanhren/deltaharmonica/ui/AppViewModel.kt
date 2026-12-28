@@ -210,9 +210,14 @@ class AppViewModel(
                 val storedPolicy = MonophonyPolicy.entries.firstOrNull { it.name == existing?.monophonyPolicy }
                 val policy = options?.policy ?: storedPolicy ?: defaultOptions.policy
                 val userTranspose = options?.transpose ?: existing?.online?.userTranspose ?: defaultOptions.transpose
-                onStage(OnlineSongStage.DOWNLOADING)
-                val selected = score?.takeIf { !update && it.entry.id == entry.id }
-                    ?: onlineLibrary.detail(entry, force = update, onProgress = onProgress)
+                // Only the explicit download action in either UI can spend Azure quota.
+                val selected = if (OnlineSource.fromId(entry.id) == OnlineSource.AZURE) {
+                    score?.takeIf { it.entry.id == entry.id } ?: throw OnlineSongException(AZURE_OFFLINE_UNREADABLE)
+                } else {
+                    onStage(OnlineSongStage.DOWNLOADING)
+                    score?.takeIf { !update && it.entry.id == entry.id }
+                        ?: onlineLibrary.detail(entry, force = update, onProgress = onProgress)
+                }
                 if (update && selected.stale) throw OnlineSongException(SCORE_OUTDATED)
                 onStage(OnlineSongStage.CONVERTING)
                 val (original, report) = try {

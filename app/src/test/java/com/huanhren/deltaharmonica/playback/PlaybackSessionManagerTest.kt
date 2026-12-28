@@ -4,6 +4,21 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class PlaybackSessionManagerTest {
+    @Test fun oneReportPerConfirmedSession() {
+        val manager = PlaybackSessionManager()
+        val reported = mutableListOf<String>()
+        repeat(2) {
+            val owner = requireNotNull(manager.beginSession("abc") {})
+            manager.recordConfirmedHistory(owner, 1) { reported.add(it) }
+            assertTrue(manager.attachRunner(owner, PlaybackRunner()))
+            for (count in listOf(0, 1, 1, 2)) manager.recordConfirmedHistory(owner, count) { reported.add(it) }
+            manager.finishSession(owner, PlaybackProgress())
+            manager.recordConfirmedHistory(owner, 1) { reported.add(it) }
+        }
+        assertEquals(listOf("abc", "abc"), reported)
+        manager.close()
+    }
+
     @Test fun independentOwnersCannotStopEachOtherAndCloseIsIdempotent() {
         val a = PlaybackSessionManager()
         val b = PlaybackSessionManager()

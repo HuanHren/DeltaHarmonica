@@ -112,6 +112,7 @@ internal fun Resources.messageText(value: AppMessage): String {
         MessageCode.SCORE_BROKEN -> R.string.score_broken
         MessageCode.SCORE_SAVE_FAILED -> R.string.score_save_failed
         MessageCode.SCORE_CHECK_LAYOUT -> R.string.score_check_layout
+        MessageCode.AZURE_OFFLINE_UNREADABLE -> R.string.azure_offline_unreadable
         MessageCode.SCORE_SAVED_RETRY -> R.string.score_saved_retry
         MessageCode.ROOT_RECOVERING -> R.string.root_recovering
         MessageCode.ROOT_NOT_AVAILABLE -> R.string.root_not_available
