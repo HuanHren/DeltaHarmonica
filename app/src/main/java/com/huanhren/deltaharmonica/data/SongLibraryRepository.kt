@@ -176,8 +176,9 @@ class SongLibraryRepository(
     }
 
     private fun validateOnlineOrigin(origin: OnlineSongOrigin) {
-        require(OnlineSource.fromId(origin.remoteId)?.key == origin.source && origin.revision(origin.remoteId) == origin.updatedAt &&
-            origin.revisions.size <= 50_000 && origin.revisions.all { (id, revision) -> OnlineSource.fromId(id) != null && revision >= 0 } &&
+        require(OnlineSource.storedSourceKey(origin.remoteId) == origin.source && origin.revision(origin.remoteId) == origin.updatedAt &&
+            origin.revisions.size <= 50_000 && origin.revisions.all { (id, revision) -> OnlineSource.storedSourceKey(id) != null && revision >= 0 &&
+                (origin.source != OnlineSource.AZURE.key && OnlineSource.fromId(id) != OnlineSource.AZURE || id == origin.remoteId) } &&
             origin.sourceTranspose in -48..48 &&
             origin.userTranspose in -24..24) { "在线曲谱来源无效" }
     }
@@ -398,7 +399,7 @@ class SongLibraryRepository(
             .firstOrNull(::verified)
 
     internal suspend fun findOnline(remoteId: String): SongLibraryItem? = withContext(Dispatchers.IO) {
-        require(OnlineSource.fromId(remoteId) != null) { "曲谱 ID 无效" }
+        require(OnlineSource.storedSourceKey(remoteId) != null) { "曲谱 ID 无效" }
         synchronized(lock) { findOnline(indexed(), remoteId) }
     }
 

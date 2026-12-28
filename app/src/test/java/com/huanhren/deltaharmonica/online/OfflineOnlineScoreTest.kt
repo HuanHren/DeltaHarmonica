@@ -44,7 +44,7 @@ class OfflineOnlineScoreTest {
         val conversion = OnlineSongConverter.convertCompressed(
             dfhs, "fixture.dfhs", MonophonyPolicy.HIGHEST_NOTE, 0, requireNotNull(layout.profile), layout,
         )
-        val origin = OnlineSongOrigin(entry.id, entry.updatedAt, OnlineSource.SKY.key)
+        val origin = OnlineSongOrigin(entry.id, entry.updatedAt, "sky-piano")
         val saved = library.addOnline("fixture.dfhs", dfhs, conversion.script, conversion.warnings, origin)
         assertEquals(
             saved.id,

@@ -7,26 +7,39 @@ enum class OnlineSource(
     val key: String,
     @param:StringRes val label: Int,
     internal val prefix: String,
-    internal val category: String? = null,
 ) {
-    SKY("sky-piano", R.string.online_source_sky, "sky."),
+    AZURE("azure", R.string.online_source_azure, "az."),
+    ORIGINAL("dr-hydra-dfh-public", R.string.online_source_original, ""),
     TDHP("tdhp", R.string.online_source_tdhp, "td."),
-    GAME("midicn-game", R.string.online_source_game, "mg.", "game"),
-    FOLK("midicn-british", R.string.online_source_folk, "mf.", "folk-british"),
-    CLASSICAL("midicn-classical", R.string.online_source_classical, "mc.", "classical-open"),
-    PRECISION("precision-midi-deltaforce", R.string.online_source_precision, "pm."),
-    ORIGINAL("dr-hydra-dfh-public", R.string.online_source_original, "");
+    PRECISION("precision-midi-deltaforce", R.string.online_source_precision, "pm.");
 
     companion object {
         private val midiId = Regex("[a-z0-9-]{1,28}")
         private val titleHash = Regex("[a-f0-9]{24}")
+        internal val retired = mapOf(
+            "sky." to "sky-piano", "mg." to "midicn-game", "mf." to "midicn-british", "mc." to "midicn-classical",
+        )
 
-        // Legacy IDs never contain a dot. Favorites resolve their source after a switch.
+        fun resolve(saved: String?) = entries.firstOrNull { it.key == saved } ?: AZURE
+
         fun fromId(id: String): OnlineSource? {
             if (OnlineLibraryProtocol.validId(id)) return ORIGINAL
-            val source = entries.firstOrNull { it != ORIGINAL && id.startsWith(it.prefix) } ?: return null
-            val pattern = if (source == SKY || source == TDHP || source == PRECISION) titleHash else midiId
-            return source.takeIf { pattern.matches(id.removePrefix(source.prefix)) }
+            val source = entries.firstOrNull { it.prefix.isNotEmpty() && id.startsWith(it.prefix) } ?: return null
+            val raw = id.removePrefix(source.prefix)
+            return source.takeIf { if (source == AZURE) OnlineLibraryProtocol.validId(raw) else titleHash.matches(raw) }
+        }
+
+        internal fun wireId(id: String): String {
+            require(fromId(id) == AZURE)
+            return id.removePrefix(AZURE.prefix)
+        }
+
+        // Legacy keys are valid for local files, backup and favorites only.
+        fun storedSourceKey(id: String): String? {
+            fromId(id)?.let { return it.key }
+            val prefix = retired.keys.firstOrNull { id.startsWith(it) } ?: return null
+            val pattern = if (prefix == "sky.") titleHash else midiId
+            return retired[prefix]?.takeIf { pattern.matches(id.removePrefix(prefix)) }
         }
     }
 }

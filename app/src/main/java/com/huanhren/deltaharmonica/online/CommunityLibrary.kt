@@ -7,13 +7,6 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.int
-import kotlinx.serialization.json.jsonArray
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
-import kotlinx.serialization.json.long
 
 internal fun interface CommunityTransport {
     suspend fun get(
@@ -83,7 +76,6 @@ internal class CommunityLibrary(
     suspend fun detail(
         id: String,
         source: OnlineSource,
-        selected: OnlineEntry?,
         force: Boolean,
         progress: ((Long, Long?) -> Unit)?,
         epoch: Long,
@@ -98,15 +90,6 @@ internal class CommunityLibrary(
         }
         if (!force && saved != null && record.isFresh(now())) return saved
         try {
-            // Git-backed sources resolve the score against a specific catalog snapshot.
-            if (source == OnlineSource.SKY) {
-                val (snapshot, reason) = load()
-                val entry = snapshot.entry(id)
-                return validated {
-                    CommunityScore.score(entry, CommunityScore.skyNotes(requireNotNull(snapshot.tokens[id])))
-                        .copy(stale = reason != null, staleReason = reason)
-                }
-            }
             val fresh = when (source) {
                 OnlineSource.TDHP -> {
                     val (snapshot, reason) = load()
@@ -131,10 +114,7 @@ internal class CommunityLibrary(
                     if (reason != null) return score.value.copy(stale = true, staleReason = reason)
                     score
                 }
-                else -> {
-                    val entry = selected ?: load().snapshot.entry(id)
-                    validated { midiDetail(source, entry, force, progress) }
-                }
+                else -> error("Unexpected community source")
             }
             currentCoroutineContext().ensureActive()
             cache.write(name, fresh.ttl?.let {
@@ -233,51 +213,6 @@ internal class CommunityLibrary(
         }
     }
 
-    internal fun midiEntry(source: OnlineSource, row: JsonObject): OnlineEntry {
-        val remoteId = row.string("id")
-        val id = source.prefix + remoteId
-        require(OnlineSource.fromId(id) == source && row.string("f") == "main/${source.category}/$remoteId.mid")
-        val composer = listOf("cnzh", "cn").mapNotNull { row[it]?.jsonPrimitive?.contentOrNull }
-            .distinct().joinToString(" · ").take(160)
-        val tags = listOf("r", "form", "l").mapNotNull { row[it]?.jsonPrimitive?.contentOrNull?.take(32) }
-            .filter(String::isNotBlank).distinct()
-        val seconds = row.getValue("du").jsonPrimitive.long
-        val notes = row.number("nn")
-        require(seconds in 0..86_400 && notes in 0..1_000_000)
-        val title = row.string("t").replace("%20", " ").trim().take(160)
-        require(title.isNotEmpty())
-        return OnlineEntry(id, title, composer, "MIDI CN", tags, 0, 0.0, seconds * 1000, notes, 0)
-    }
-
-    private suspend fun midiDetail(
-        source: OnlineSource,
-        entry: OnlineEntry,
-        force: Boolean,
-        progress: ((Long, Long?) -> Unit)?,
-    ): Loaded<OnlineScore> {
-        val path = "main/${source.category}/${entry.id.removePrefix(source.prefix)}.mid"
-        val bucket = sha256(path.toByteArray()).take(2)
-        val locator = transport.get("$LIB/data/midi-locator.json", 128_000, force, null)
-        val json = Json.parseToJsonElement(locator.text).jsonObject
-        require(json.number("schema") == 1 && json.string("algorithm") == "sha256-utf8-prefix2")
-        val target = json.getValue("buckets").jsonObject.getValue(bucket).jsonObject
-        val origin = target.string("origin")
-        val index = target.string("index")
-        require(origin in ORIGINS && index.substringBefore("/data/") in ORIGINS)
-        require(INDEX_PATH.matches(index.substringAfter("/data/")) && index.endsWith("/$bucket.json"))
-        val lookup = transport.get(index, 512_000, force, null)
-        val item = Json.parseToJsonElement(lookup.text).jsonObject.getValue(path).jsonArray
-        require(item.size >= 2)
-        val hash = item[0].jsonPrimitive.content
-        val length = item[1].jsonPrimitive.int
-        require(HASH.matches(hash) && length in 1..2_000_000)
-        val file = transport.get("$origin/midi/${hash.take(2)}/$hash.mid", length, force, progress)
-        require(file.bytes.size == length && sha256(file.bytes) == hash)
-        return Loaded(CommunityScore.midi(entry, file.bytes), ttl(listOf(locator.ttlMs, lookup.ttlMs, file.ttlMs)))
-    }
-
-    private fun JsonObject.string(key: String) = getValue(key).jsonPrimitive.also { require(it.isString) }.content
-    private fun JsonObject.number(key: String) = getValue(key).jsonPrimitive.int
     private fun ttl(values: List<Long?>) = if (null in values) null else values.filterNotNull().minOrNull()
 
     private inline fun <T> validated(read: () -> T): T = try {
@@ -293,10 +228,6 @@ internal class CommunityLibrary(
         const val PRECISION_CATALOG = "$PRECISION_BASE/game/deltaforce"
         const val MAX_CATALOG = 16 * 1024 * 1024
         const val MAX_DETAIL = 320 * 1024
-        const val LIB = "https://lib.midicn.com"
-        val ORIGINS = setOf(LIB, "https://midi.midicn.com", "https://zip.midicn.com")
-        val INDEX_PATH = Regex("midi/[a-zA-Z0-9_-][a-zA-Z0-9._-]{0,63}/[0-9a-f]{2}[.]json")
-        val HASH = Regex("[a-f0-9]{64}")
         val PRECISION_ROW = Regex(
             "<a\\s+class=\"row\"\\s+href=\"([^\"]+)\"[^>]*>(.*?)</a>",
             RegexOption.DOT_MATCHES_ALL,

@@ -42,7 +42,7 @@ internal fun SongLibraryItem.toOnlineFavoriteEntry(origin: OnlineSongOrigin = re
 
 class MusicCenterPreferences(context: Context) {
     private val storage = context.applicationContext.getSharedPreferences("overlay_music", Context.MODE_PRIVATE)
-    private fun readSource() = OnlineSource.entries.firstOrNull { it.key == storage.getString(SOURCE, null) } ?: OnlineSource.SKY
+    private fun readSource() = OnlineSource.resolve(storage.getString(SOURCE, null))
     private val mutableSource = MutableStateFlow(readSource())
     val source = mutableSource.asStateFlow()
 

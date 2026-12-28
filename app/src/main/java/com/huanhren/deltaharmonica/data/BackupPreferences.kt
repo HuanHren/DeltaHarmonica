@@ -67,7 +67,7 @@ internal class BackupPreferences(private val app: DeltaHarmonicaApp) {
                     "float" -> editor.putFloat(key, value.toFloat().also { require(it.isFinite()) })
                     "text" -> {
                         if (key == "favorites") require(Json.decodeFromString<List<OnlineEntry>>(value)
-                            .all { OnlineSource.fromId(it.id) != null })
+                            .all { OnlineSource.storedSourceKey(it.id) != null })
                         if (key == "searches") require(Json.decodeFromString<List<String>>(value).size <= 1000)
                         editor.putString(key, value)
                     }

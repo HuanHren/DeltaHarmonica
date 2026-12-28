@@ -215,7 +215,7 @@ internal fun OnlineLibraryContent(
     favorites: Map<String, OnlineEntry> = emptyMap(),
     onToggleFavorite: ((OnlineEntry) -> Boolean)? = null,
     isCurrentEntry: Boolean = true,
-    source: OnlineSource = OnlineSource.ORIGINAL,
+    source: OnlineSource = OnlineSource.AZURE,
     onSource: ((OnlineSource) -> Unit)? = null,
     loadPage: (suspend (CatalogRequest, Boolean) -> OnlineCatalog)? = null,
     appOpening: Long = 0L,
@@ -504,6 +504,7 @@ private fun OnlineDetailScreen(
 ) {
     val scope = rememberCoroutineScope()
     val downloaded = local != null
+    val retired = OnlineSource.fromId(entry.id) == null
     val feedback = LocalStudioFeedback.current
     val saved = stringResource(if (downloaded) R.string.online_downloaded else R.string.game_music_saved_done)
     val favoriteResult = stringResource(if (favorite) R.string.library_unfavorited else R.string.library_favorited)
@@ -625,7 +626,8 @@ private fun OnlineDetailScreen(
                             .semantics { liveRegion = LiveRegionMode.Polite },
                             color = StudioTheme.colorScheme.primary, style = StudioTheme.typography.labelLarge)
                     }
-                    OnlineDetailActions(downloaded, local != null && local.revision < maxOf(entry.updatedAt, current.updatedAt),
+                    if (retired) SupportingText(stringResource(R.string.online_retired))
+                    if (!retired || downloaded) OnlineDetailActions(downloaded, !retired && local != null && local.revision < maxOf(entry.updatedAt, current.updatedAt),
                         ready, ::run)
                     if (!canPrepare && stage == null) SupportingText(stringResource(R.string.online_play_blocked))
                 }
@@ -814,9 +816,8 @@ private fun OnlineDetails(entry: OnlineEntry) {
         if (entry.uploader.isNotBlank()) OnlineMetadata(stringResource(R.string.online_uploader), entry.uploader)
         if (entry.bpm > 0) OnlineMetadata(stringResource(R.string.online_tempo), onlineBpm(entry.bpm), numeric = true)
         when (OnlineSource.fromId(entry.id)) {
-            OnlineSource.SKY -> SupportingText(stringResource(R.string.online_sky_adaptation))
             OnlineSource.TDHP -> SupportingText(stringResource(R.string.online_tdhp_adaptation))
-            OnlineSource.GAME, OnlineSource.FOLK, OnlineSource.CLASSICAL, OnlineSource.PRECISION ->
+            OnlineSource.PRECISION ->
                 SupportingText(stringResource(R.string.online_midi_adaptation))
             else -> Unit
         }

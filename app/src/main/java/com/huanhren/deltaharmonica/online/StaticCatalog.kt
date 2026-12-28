@@ -1,6 +1,5 @@
 package com.huanhren.deltaharmonica.online
 
-import com.huanhren.deltaharmonica.midi.ScoreConversionCache.sha256
 import java.util.Base64
 import java.util.UUID
 import kotlinx.coroutines.currentCoroutineContext
@@ -9,7 +8,6 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -17,7 +15,6 @@ import kotlinx.serialization.json.jsonPrimitive
 /** One reader per source. A continuation retains the unconsumed tail, including split UTF-8 characters. */
 internal class StaticCatalog(
     private val source: OnlineSource,
-    private val community: CommunityLibrary,
     private val transport: CommunityTransport,
     private val cache: OnlineLibraryCache,
     private val now: () -> Long,
@@ -25,9 +22,6 @@ internal class StaticCatalog(
     @Serializable private data class Cursor(
         val token: String = UUID.randomUUID().toString(),
         val mirror: Boolean = false,
-        val count: Int? = null,
-        val chunks: Int = 1,
-        val chunk: Int = 0,
         val offset: Int = 0,
         val tail: String = "",
         val more: Boolean = true,
@@ -65,7 +59,7 @@ internal class StaticCatalog(
                 read(index, cursor ?: Cursor(), force)
             } catch (e: OnlineLibraryException) {
                 currentCoroutineContext().ensureActive()
-                if (cursor != null || source.category != null || e.kind == OnlineLibraryException.Kind.PROTOCOL) throw e
+                if (cursor != null || e.kind == OnlineLibraryException.Kind.PROTOCOL) throw e
                 read(index, Cursor(mirror = true), force)
             }
             cache.write(name(index), ttl?.let {
@@ -123,19 +117,7 @@ internal class StaticCatalog(
     private suspend fun read(index: Int, start: Cursor, force: Boolean): Pair<Page, Long?> {
         var ttl: Long? = 3_600_000L
         fun include(value: Long?) { ttl = value?.let { duration -> ttl?.coerceAtMost(duration) } }
-        val category = source.category
         var state = start
-        if (category != null && index == 0) {
-            val summary = transport.get("$BASE/summary.json", 128_000, force, null)
-            include(summary.ttlMs)
-            val group = Json.parseToJsonElement(summary.text).jsonObject.getValue("categories").jsonArray
-                .map { it.jsonObject }.singleOrNull { it.getValue("id").jsonPrimitive.content == category }
-            requireNotNull(group)
-            val count = group.getValue("count").jsonPrimitive.int
-            val chunks = group.getValue("chunks").jsonPrimitive.int
-            require(count in 1..25_000 && chunks in 1..50)
-            state = state.copy(count = count, chunks = chunks)
-        }
         val entries = mutableListOf<OnlineEntry>()
         val tokens = mutableMapOf<String, String>()
         val hashes = mutableMapOf<String, String>()
@@ -143,36 +125,21 @@ internal class StaticCatalog(
         var pos = 0
         var complete = false
         val mirror = state.mirror
-        val block = when (source) {
-            OnlineSource.SKY -> 48 * 1024
-            OnlineSource.TDHP -> if (mirror) 12 * 1024 else 20 * 1024
-            else -> 16 * 1024
-        }
+        val block = if (mirror) 12 * 1024 else 20 * 1024
         while (true) {
             currentCoroutineContext().ensureActive()
             while (pos < data.size && data[pos].toInt().toChar() in " \r\n\t,") pos++
             if (pos < data.size && data[pos].toInt().toChar() == ']') {
-                if (source == OnlineSource.TDHP && !mirror) {
-                    require(!truncated.containsMatchIn(data.decodeToString(pos)))
-                }
-                if (state.chunk + 1 == state.chunks) {
-                    complete = true
-                    break
-                }
-                state = state.copy(chunk = state.chunk + 1, offset = 0, validator = null, more = true)
-                data = byteArrayOf()
-                pos = 0
+                if (!mirror) require(!truncated.containsMatchIn(data.decodeToString(pos)))
+                complete = true
+                break
             }
             if (entries.size == 50) break
             val end = objectEnd(data, pos)
             if (end < 0) {
-                val max = if (category == null) 2_000_000 else 1_000_000
+                val max = 2_000_000
                 require(state.more && state.offset < max && data.size - pos < 256_000)
-                val url = when (source) {
-                    OnlineSource.SKY -> if (mirror) SKY_RAW else SKY
-                    OnlineSource.TDHP -> if (mirror) TdhpLibrary.MIRROR else TdhpLibrary.TREE
-                    else -> "$BASE/cat-$category-${state.chunk}.json"
-                }
+                val url = if (mirror) TdhpLibrary.MIRROR else TdhpLibrary.TREE
                 val length = minOf(max - state.offset, block)
                 val range = "bytes=${state.offset}-${state.offset + length - 1}"
                 val response = transport.get(url, length, force, null, mapOf("Range" to range))
@@ -185,12 +152,11 @@ internal class StaticCatalog(
                     val opening = data.indexOf('['.code.toByte())
                     require(opening >= 0)
                     val prefix = data.decodeToString(0, opening).trim()
-                    if (category != null) require(prefix.isEmpty()) else {
-                        val key = if (source == OnlineSource.SKY) "songs" else if (mirror) "files" else "tree"
+                    run {
+                        val key = if (mirror) "files" else "tree"
                         val header = Json.parseToJsonElement("$prefix[]}").jsonObject
                         require(header.getValue(key).jsonArray.isEmpty())
-                        if (source == OnlineSource.SKY) require(header.getValue("version").jsonPrimitive.int == 2)
-                        else if (!mirror) {
+                        if (!mirror) {
                             val sha = header.getValue("sha").jsonPrimitive.content
                             require(sha.matches(Regex("[a-f0-9]{40}")) && !truncated.containsMatchIn(prefix))
                             state = state.copy(commit = sha)
@@ -204,26 +170,12 @@ internal class StaticCatalog(
             }
             val row = Json.parseToJsonElement(data.decodeToString(pos, end, throwOnInvalidSequence = true)).jsonObject
             pos = end
-            val entry = when (source) {
-                OnlineSource.TDHP -> TdhpLibrary.entry(row, mirror, hashes)
-                OnlineSource.SKY -> {
-                    val title = row.getValue("name").jsonPrimitive.content.trim()
-                    require(title.length in 1..160)
-                    val id = source.prefix + sha256(title.toByteArray()).take(24)
-                    val text = row.getValue("tokens").jsonPrimitive.content
-                    tokens[id] = text
-                    val notes = CommunityScore.skyNotes(text)
-                    OnlineEntry(id, title, "", "yhf1111232", listOf("Sky"), 0, 0.0,
-                        notes.maxOf { it.startMs + it.durationMs }, notes.size, 0)
-                }
-                else -> community.midiEntry(source, row)
-            }
+            val entry = TdhpLibrary.entry(row, mirror, hashes)
             if (entry != null) entries.add(entry)
         }
         val loaded = index * 50 + entries.size
-        require(loaded in 1..(state.count ?: 5000) && entries.distinctBy { it.id }.size == entries.size)
-        if (complete && state.count != null) require(loaded == state.count)
-        val next = if (complete || loaded == state.count) null else state.copy(
+        require(loaded in 1..5000 && entries.distinctBy { it.id }.size == entries.size)
+        val next = if (complete) null else state.copy(
             token = UUID.randomUUID().toString(), tail = Base64.getEncoder().encodeToString(data.copyOfRange(pos, data.size)))
         return Page(if (index == 0) null else start.token,
             CommunityLibrary.Snapshot(entries, tokens, state.commit, hashes), next) to ttl
@@ -250,9 +202,6 @@ internal class StaticCatalog(
     }
 
     private companion object {
-        const val BASE = "https://lib.midicn.com/data"
-        const val SKY = "https://cdn.jsdelivr.net/gh/yhf1111232/sky-piano-songs@main/songlib.json"
-        const val SKY_RAW = "https://raw.githubusercontent.com/yhf1111232/sky-piano-songs/main/songlib.json"
         val truncated = Regex("\"truncated\"\\s*:\\s*true")
     }
 }

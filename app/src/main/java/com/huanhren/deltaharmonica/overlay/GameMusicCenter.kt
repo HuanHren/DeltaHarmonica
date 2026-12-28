@@ -712,6 +712,10 @@ internal class GameMusicCenter(
         }
         (current?.errors.orEmpty() + current?.warnings.orEmpty()).take(8).forEach { detailBody.addView(style.text(it)) }
         val ready = transferJob?.isActive != true && !model.libraryBusy.value && !model.imports.state.value.active
+        if (OnlineSource.fromId(entry.id) == null && cachedItem == null) {
+            detailBody.addView(style.text(label(R.string.online_retired)))
+            return
+        }
         val playable = current == null || (current.status != SongCompatibility.INCOMPATIBLE && current.unmappedCount == 0)
         val download = row()
         if (cachedItem == null) download.action(label(R.string.online_download_only),

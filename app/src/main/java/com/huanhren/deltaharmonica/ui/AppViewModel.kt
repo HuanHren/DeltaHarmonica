@@ -221,7 +221,7 @@ class AppViewModel(
                     throw OnlineSongException(SCORE_BROKEN, e)
                 }
                 val meta = selected.entry
-                val origin = OnlineSongOrigin(meta.id, meta.updatedAt, source = requireNotNull(OnlineSource.fromId(meta.id)).key,
+                val origin = OnlineSongOrigin(meta.id, meta.updatedAt, source = requireNotNull(OnlineSource.storedSourceKey(meta.id)),
                     composer = meta.composer, uploader = meta.uploader,
                     tags = meta.tags, bpm = meta.bpm, difficulty = meta.difficulty, remoteDurationMs = meta.durationMs,
                     noteCount = meta.noteCount, sourceTranspose = report.script.transpose - userTranspose, userTranspose = userTranspose)

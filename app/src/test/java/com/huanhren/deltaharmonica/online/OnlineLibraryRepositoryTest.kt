@@ -516,13 +516,13 @@ class OnlineLibraryRepositoryTest {
         val calls = AtomicInteger()
         route("index") { calls.incrementAndGet(); reply("", 418) }
         val repo = OnlineLibraryRepository(cache, config, { now }) { _, _, _, _, _ ->
-            val sky = """{"version":2,"songs":[{"name":"试奏","tokens":"A1:250"}]}"""
-            OnlineLibraryClient.Response(sky.toByteArray(), 1000L)
+            val tree = """{"sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","tree":[{"type":"blob","path":"src/DeltaHarmonica/scores/试奏.txt"}]}"""
+            OnlineLibraryClient.Response(tree.toByteArray(), 1000L)
         }
         val problem = error { repo.catalog(OnlineSource.ORIGINAL) }
         assertEquals(OnlineLibraryException.Kind.REFUSED, problem.kind)
         assertEquals(1, calls.get())
-        assertEquals("试奏", repo.catalog(OnlineSource.SKY).entries.single().title)
+        assertEquals("试奏", repo.catalog(OnlineSource.TDHP).entries.single().title)
     }
 
     @Test

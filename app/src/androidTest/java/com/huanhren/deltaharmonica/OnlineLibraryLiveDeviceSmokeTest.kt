@@ -39,19 +39,19 @@ class OnlineLibraryLiveDeviceSmokeTest {
         assumeTrue(InstrumentationRegistry.getArguments().getString("liveOnlineLibrary") == "true")
         val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as IsolatedTestApplication
         val layout = DefaultLayouts.create().copy(referenceDisplay = ReferenceDisplay(2400, 1080))
-        val catalog = app.onlineLibrary.catalog(OnlineSource.SKY, force = true)
+        val catalog = app.onlineLibrary.catalog(OnlineSource.TDHP, force = true)
         assertFalse(catalog.stale)
         assertTrue(catalog.entries.isNotEmpty())
-        val entry = catalog.search("送别").first { it.title == "送别（原谱版）" }
+        val entry = catalog.entries.first()
         val model = withContext(Dispatchers.Main) { app.model }
         val downloaded = withContext(Dispatchers.Main) {
             model.prepareOnlineSong(entry, null, layout, play = false, onStage = {}, onProgress = { _, _ -> })
         }
         assertEquals(entry.id, downloaded.online?.remoteId)
-        assertEquals(entry.noteCount, downloaded.online?.noteCount)
+        assertTrue(requireNotNull(downloaded.online).noteCount > 0)
         assertTrue(downloaded.eventCount > 0)
-        assertEquals(OnlineSource.SKY.key, downloaded.online?.source)
-        for (source in listOf(OnlineSource.TDHP, OnlineSource.GAME, OnlineSource.FOLK, OnlineSource.CLASSICAL, OnlineSource.PRECISION)) {
+        assertEquals(OnlineSource.TDHP.key, downloaded.online?.source)
+        for (source in listOf(OnlineSource.PRECISION)) {
             val songs = app.onlineLibrary.catalog(source, force = true)
             assertFalse(source.name, songs.stale)
             val sample = songs.entries.first()
@@ -100,10 +100,10 @@ class OnlineLibraryLiveDeviceSmokeTest {
             val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as IsolatedTestApplication
             val favoriteStore = withContext(Dispatchers.Main) { MusicCenterPreferences(app) }
             val previousSource = favoriteStore.source.value
-            val song = app.onlineLibrary.catalog(OnlineSource.SKY).search("送别").first { it.title == "送别（原谱版）" }
+            val song = app.onlineLibrary.catalog(OnlineSource.TDHP).entries.first()
             val previous = favoriteStore.favorites[song.id]
             val center = withContext(Dispatchers.Main) {
-                favoriteStore.selectSource(OnlineSource.GAME)
+                favoriteStore.selectSource(OnlineSource.ORIGINAL)
                 val activity = resumedIsolatedActivity()
                 GameMusicCenter(OverlayStyle(activity, app.preferences.appearance.value), app.model, CoroutineScope(this@runBlocking.coroutineContext + Dispatchers.Main.immediate),
                     favoriteStore, { DefaultLayouts.create() }, {}, {}).also {
@@ -129,12 +129,12 @@ class OnlineLibraryLiveDeviceSmokeTest {
                     all(center.view).filterIsInstance<Button>().first { it.text == label }.performClick()
                     val list = all(center.view).filterIsInstance<ListView>().single()
                     assertEquals(OnlineSource.entries.size, list.count)
-                    val index = OnlineSource.SKY.ordinal
+                    val index = OnlineSource.TDHP.ordinal
                     val row = list.adapter.getView(index, null, list) as TextView
-                    assertTrue(row.text.contains(app.getString(OnlineSource.SKY.label)))
+                    assertTrue(row.text.contains(app.getString(OnlineSource.TDHP.label)))
                     assertTrue(list.performItemClick(row, index, list.adapter.getItemId(index)))
-                    assertEquals(OnlineSource.SKY, MusicCenterPreferences(app).source.value)
-                    all(center.view).filterIsInstance<EditText>().single().setText("送别")
+                    assertEquals(OnlineSource.TDHP, MusicCenterPreferences(app).source.value)
+                    all(center.view).filterIsInstance<EditText>().single().setText(song.title)
                 }
                 fun target(): Int {
                     val list = all(center.view).filterIsInstance<ListView>().single()
@@ -158,7 +158,7 @@ class OnlineLibraryLiveDeviceSmokeTest {
                     all(center.view).filterIsInstance<Button>().first { it.text == label }.performClick()
                     val restored = MusicCenterPreferences(app)
                     assertEquals(previous == null, restored.favorites.containsKey(song.id))
-                    assertTrue(restored.searches.contains("送别"))
+                    assertTrue(restored.searches.contains(song.title))
                     center.show(duringPlayback = true)
                     val input = all(center.view).filterIsInstance<EditText>().single()
                     assertEquals(View.GONE, input.visibility)

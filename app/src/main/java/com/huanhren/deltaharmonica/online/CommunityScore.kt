@@ -11,31 +11,7 @@ import kotlin.math.roundToLong
 
 /** Normalize timed notes to the same DFHS1 representation used for local replay and re-conversion. */
 internal object CommunityScore {
-    private val degrees = intArrayOf(0, 2, 4, 5, 7, 9, 11)
-    private val keyGroup = Regex("(?:[AB][1-7]|C1){1,15}")
-    private val whitespace = Regex("\\s+")
     private const val PPQ = 960
-
-    fun skyNotes(tokens: String): List<MidiNote> {
-        require(tokens.length in 1..160_000)
-        var time = 0L
-        val notes = mutableListOf<MidiNote>()
-        for (token in whitespace.splitToSequence(tokens.trim())) {
-            val keys = token.substringBefore(':')
-            val duration = token.substringAfter(':', "500").toLong()
-            require(duration in 1..60_000 && time < 86_400_000)
-            if (keys != "_") {
-                require(keyGroup.matches(keys))
-                for (i in keys.indices step 2) {
-                    val pitch = 48 + (keys[i] - 'A') * 12 + degrees[keys[i + 1] - '1']
-                    notes += MidiNote(time, duration, pitch, 90, 0)
-                }
-            }
-            time += duration
-        }
-        require(notes.size in 1..100_000)
-        return notes
-    }
 
     fun midi(entry: OnlineEntry, bytes: ByteArray): OnlineScore {
         val midi = MidiParser.parse(bytes)

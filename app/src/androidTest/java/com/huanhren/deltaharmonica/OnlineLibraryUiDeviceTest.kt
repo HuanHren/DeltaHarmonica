@@ -115,7 +115,7 @@ class OnlineLibraryUiDeviceTest {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val overlay = MusicCenterPreferences(context)
         val previous = overlay.source.value
-        val next = if (previous == OnlineSource.GAME) OnlineSource.FOLK else OnlineSource.GAME
+        val next = if (previous == OnlineSource.TDHP) OnlineSource.ORIGINAL else OnlineSource.TDHP
         try {
             awaitTag("online/source")
             compose.onNodeWithTag("online/source").assertIsDisplayed().performClick()
@@ -396,7 +396,7 @@ class OnlineLibraryUiDeviceTest {
         }
         setContent {
             OnlineLibraryContent(
-                source = OnlineSource.GAME, downloaded = emptyMap(), canPrepare = true,
+                source = OnlineSource.TDHP, downloaded = emptyMap(), canPrepare = true,
                 loadCatalog = { error("Unexpected catalog load") }, loadPage = loader,
                 loadDetail = { _, _, _ -> error("No prefetch") }, clearCache = {},
                 prepare = { _, _, _, _, _, _, _ -> }, onBack = {}, onPlay = {},
@@ -420,18 +420,18 @@ class OnlineLibraryUiDeviceTest {
             calls += request.cursor
             val first = request.cursor == null
             val ids = if (first) 1..50 else 51..100
-            catalog.copy(entries = ids.map { score.copy(id = "mg.s$it", title = "曲谱 $it") },
+            catalog.copy(entries = ids.map { score.copy(id = "td.s$it", title = "曲谱 $it") },
                 nextCursor = if (first) "second" else "third")
         }
         setContent {
             OnlineLibraryContent(
-                source = OnlineSource.GAME, downloaded = emptyMap(), canPrepare = true, onSource = {},
+                source = OnlineSource.TDHP, downloaded = emptyMap(), canPrepare = true, onSource = {},
                 loadCatalog = { error("Do not load the whole source") }, loadPage = loader,
                 loadDetail = { _, _, _ -> error("No prefetch") }, clearCache = {},
                 prepare = { _, _, _, _, _, _, _ -> }, onBack = {}, onPlay = {},
             )
         }
-        awaitTag("online/song/mg.s1")
+        awaitTag("online/song/td.s1")
         compose.onNodeWithTag("online/feed/DAY").assertDoesNotExist()
         val list = compose.onNodeWithTag("online/catalog-list")
         list.performScrollToIndex(45)
@@ -439,8 +439,8 @@ class OnlineLibraryUiDeviceTest {
         list.performTouchInput { swipeUp(durationMillis = 400) }
         // An immediate response allows the fling to carry on past row 51.
         compose.runOnIdle { assertEquals(listOf(null, "second"), calls) }
-        list.performScrollToNode(hasTestTag("online/song/mg.s51"))
-        compose.onNodeWithTag("online/song/mg.s51").assertIsDisplayed()
+        list.performScrollToNode(hasTestTag("online/song/td.s51"))
+        compose.onNodeWithTag("online/song/td.s51").assertIsDisplayed()
         compose.runOnIdle { assertEquals(2, calls.size) }
     }
 

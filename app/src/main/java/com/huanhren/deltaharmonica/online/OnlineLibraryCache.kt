@@ -102,7 +102,24 @@ internal class OnlineLibraryCache(private val root: File) {
             .sortedByDescending(File::lastModified).drop(MAX_CACHED_DETAILS).forEach(File::delete)
     }
 
-    private fun isCacheFile(name: String): Boolean =
+    @Synchronized
+    fun retireOldProviders() {
+        root.listFiles().orEmpty().filter { it.isFile && retiredFile(it.name) }.forEach { it.delete() }
+    }
+
+    private fun retiredFile(name: String): Boolean {
+        if (name.startsWith("score-") && name.endsWith(".cache")) {
+            val id = name.removePrefix("score-").removeSuffix(".cache")
+            return OnlineSource.storedSourceKey(id) in OnlineSource.retired.values
+        }
+        return OnlineSource.retired.values.any { key ->
+            val prefix = "page-$key-"
+            name == "catalog-$key.cache" || name.startsWith(prefix) && name.endsWith(".cache") &&
+                name.removePrefix(prefix).removeSuffix(".cache").toIntOrNull() in 0..500
+        }
+    }
+
+    private fun isCacheFile(name: String): Boolean = retiredFile(name) ||
         name == "catalog.cache" || OnlineSource.entries.any { name == "catalog-${it.key}.cache" } ||
             OnlineSource.entries.any { source ->
                 val prefix = "page-${source.key}-"

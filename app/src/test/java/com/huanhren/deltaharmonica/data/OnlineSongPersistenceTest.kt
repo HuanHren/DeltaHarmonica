@@ -147,17 +147,17 @@ class OnlineSongPersistenceTest {
     @Test fun communityDownloadsRoundTripAndLegacyAliasesStillOpen() = runBlocking {
         val root = temporary.newFolder()
         val library = SongLibraryRepository(root)
-        val game = OnlineSongOrigin("mg.song-01", 0, source = OnlineSource.GAME.key)
+        val game = OnlineSongOrigin("mg.song-01", 0, source = "midicn-game")
         val saved = library.addOnline("Game", original, script, emptyList(), game)
         val legacy = library.addOnline("Legacy", original, script, emptyList(), source)
         assertEquals(saved.id, legacy.id)
         val reopened = SongLibraryRepository(root)
         reopened.refresh()
-        assertEquals(OnlineSource.GAME.key, reopened.findOnline(game.remoteId)?.online?.source)
+        assertEquals("midicn-game", reopened.findOnline(game.remoteId)?.online?.source)
         assertEquals(saved.id, reopened.findOnline(source.remoteId)?.id)
         assertEquals(script, reopened.readScript(saved.id))
         try {
-            library.addOnline("Bad source", original, script, emptyList(), game.copy(source = OnlineSource.FOLK.key))
+            library.addOnline("Bad source", original, script, emptyList(), game.copy(source = "midicn-british"))
             fail("A mismatched source must be rejected")
         } catch (_: IllegalArgumentException) {
             assertEquals(1, reopened.items.value.size)

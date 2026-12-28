@@ -6,6 +6,7 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -39,18 +40,19 @@ class OnlineLibraryRepository internal constructor(
     internal fun onAppOpened() = openings.update { it + 1 }
     private val api = if (config.legacyJsonp) null else DrHydraApi(config, client)
     private val requests = CoroutineScope(Dispatchers.IO + SupervisorJob())
+    init { requests.launch { cache.retireOldProviders() } }
     private val catalogFlights = Flights<Long, OnlineCatalog>(requests)
     private val hydraFlights = Flights<Pair<Long, CatalogRequest>, OnlineCatalog>(requests)
     private val transport = communityTransport ?: CommunityTransport { url, limit, force, progress, headers ->
-        val detail = url.endsWith(".mid") || url.endsWith(".txt") || url.contains("/deltamusic/get?")
-        val hasMirror = url.endsWith("songlib.json") || url.endsWith(".txt") || url == TdhpLibrary.TREE
+        val detail = url.endsWith(".txt") || url.contains("/deltamusic/get?")
+        val hasMirror = url.endsWith(".txt") || url == TdhpLibrary.TREE
         client.readUrl(url, if (detail) "score/community" else "catalog", limit,
             if (detail) config.detailTtlMs else 3_600_000L, force, progress,
             attempts = if (hasMirror) 1 else 2, headers = headers)
     }
     private val community = CommunityLibrary(cache, now, transport)
-    private val staticCatalogs = OnlineSource.entries.filter { it.category != null || it == OnlineSource.TDHP || it == OnlineSource.SKY }
-        .associateWith { StaticCatalog(it, community, transport, cache, now) }
+    private val staticCatalogs = listOf(OnlineSource.TDHP)
+        .associateWith { StaticCatalog(it, transport, cache, now) }
     private val staticFlights = Flights<Triple<Long, OnlineSource, String?>, OnlineCatalog>(requests)
 
     internal suspend fun page(source: OnlineSource, request: CatalogRequest, force: Boolean): OnlineCatalog {
@@ -95,19 +97,12 @@ class OnlineLibraryRepository internal constructor(
         entry: OnlineEntry,
         force: Boolean = false,
         onProgress: ((Long, Long?) -> Unit)? = null,
-    ): OnlineScore = detail(entry.id, force, onProgress, entry)
+    ): OnlineScore = detail(entry.id, force, onProgress)
 
     suspend fun detail(
         id: String,
         force: Boolean = false,
         onProgress: ((Long, Long?) -> Unit)? = null,
-    ): OnlineScore = detail(id, force, onProgress, null)
-
-    private suspend fun detail(
-        id: String,
-        force: Boolean,
-        onProgress: ((Long, Long?) -> Unit)?,
-        selected: OnlineEntry?,
     ): OnlineScore {
         val source = OnlineSource.fromId(id)
         if (source == null) {
@@ -117,14 +112,14 @@ class OnlineLibraryRepository internal constructor(
         // Register before dispatching. The shared worker owns all disk and network I/O.
         return detailFlights.await(epoch to id, force) {
             if (source == OnlineSource.ORIGINAL) fetchDetail(id, force, onProgress, epoch)
-            else community.detail(id, source, selected, force, onProgress, epoch) {
+            else community.detail(id, source, force, onProgress, epoch) {
                 staticCatalogs[source]?.let { reader ->
                     reader.find(id, epoch)?.let { return@detail it }
                     catalog(source, force)
                     return@detail reader.find(id, epoch)
                         ?: throw OnlineLibraryException(OnlineLibraryException.Kind.NOT_FOUND, "请从曲库中重新选择该曲目")
                 }
-                val refreshCatalog = force && source.category == null
+                val refreshCatalog = force
                 communityFlights.await(epoch to source, refreshCatalog) { community.catalog(source, refreshCatalog, epoch) }
             }
         }
