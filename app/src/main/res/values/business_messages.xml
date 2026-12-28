@@ -11,7 +11,7 @@
     <string name="score_broken">曲谱损坏或无法转换</string>
     <string name="score_save_failed">无法保存曲谱，请检查存储空间后重试</string>
     <string name="score_check_layout">曲谱已保存。请检查乐器配置和校准，再打开曲目</string>
-    <string name="azure_offline_unreadable">暂时无法读取本机加密曲谱，请解锁设备后重试。若仍无法读取，可手动重新下载。</string>
+    <string name="azure_offline_unreadable">暂时无法读取本机曲谱，请解锁设备后重试。若仍无法读取，可手动重新下载。</string>
     <string name="score_saved_retry">曲谱已保存，暂时无法打开，请从本地曲库重试</string>
     <string name="root_recovering">正在恢复 Root 输入状态…</string>
     <string name="root_not_available">未检测到可用的 Root 环境</string>

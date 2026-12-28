@@ -12,6 +12,7 @@ import com.huanhren.deltaharmonica.input.TapResult
 import com.huanhren.deltaharmonica.model.DefaultLayouts
 import com.huanhren.deltaharmonica.model.ReferenceDisplay
 import com.huanhren.deltaharmonica.model.Region
+import com.huanhren.deltaharmonica.online.AzureHttp
 import com.huanhren.deltaharmonica.online.OnlineSource
 import com.huanhren.deltaharmonica.online.OnlineLibraryConfig
 import com.huanhren.deltaharmonica.online.OnlineLibraryRepository
@@ -21,6 +22,9 @@ import com.huanhren.deltaharmonica.ui.AppViewModel
 import com.huanhren.deltaharmonica.overlay.GameMusicCenter
 import com.huanhren.deltaharmonica.overlay.MusicCenterPreferences
 import com.huanhren.deltaharmonica.overlay.OverlayStyle
+import kotlinx.serialization.json.boolean
+import kotlinx.serialization.json.int
+import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -33,6 +37,18 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class OnlineLibraryLiveDeviceSmokeTest {
+    @Test(timeout = 20_000)
+    fun azureHealth() = runBlocking {
+        requireIsolatedTestHost()
+        assumeTrue(InstrumentationRegistry.getArguments().getString("liveAzureHealth") == "true")
+        val reply = AzureHttp(OnlineLibraryConfig().azureBaseUrl).request("health")
+        assertEquals(200, reply.status)
+        val health = reply.json()
+        assertTrue(health.getValue("ok").jsonPrimitive.boolean)
+        assertEquals("dh-library", health.getValue("service").jsonPrimitive.content)
+        assertTrue(health.getValue("scores").jsonPrimitive.int >= 0)
+    }
+
     @Test(timeout = 180_000)
     fun publicScoreDownloadsPlansAndStartsWithAnUnavailableEndpointAfterCacheClear() = runBlocking {
         requireIsolatedTestHost()

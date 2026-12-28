@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="hydra_reconnect_hint">%1$s\n请直接重试，或退出并重新打开应用。访问凭证失效时会自动刷新。</string>
+    <string name="hydra_reconnect_hint">%1$s\n请重试，或退出并重新打开应用。</string>
     <string name="hydra_network">最近的网络请求</string>
     <string name="hydra_directory_hint">已浏览的目录保存在本机，下拉可更新。这里显示本次运行中最近 6 次请求的耗时，单位为毫秒。</string>
-    <string name="hydra_install">注册安装凭证</string>
-    <string name="hydra_session">获取访问令牌</string>
+    <string name="hydra_install">首次连接</string>
+    <string name="hydra_session">连接曲库</string>
     <string name="hydra_no_response">未收到响应</string>
     <string name="hydra_reused">复用连接</string>
     <string name="hydra_connection">DNS %1$d · 连接 %2$d · TLS %3$d</string>
@@ -97,9 +97,9 @@
     <string name="online_switch_hint">可在上方切换其他曲库。</string>
     <string name="online_midi_adaptation">合并各音轨，超出琴键音域的音符按八度移回可演奏范围。</string>
     <string name="online_error_refused">当前曲库拒绝了访问请求（HTTP 418）。</string>
-    <string name="online_error_unauthorized">曲库身份验证失败，请稍后刷新。</string>
-    <string name="online_error_installation_storage">暂时无法访问设备安全存储，请解锁设备后重试。无需清除应用数据。</string>
-    <string name="azure_unavailable">Azure 暂未启用安全连接，请切换曲库或使用已下载的曲目。</string>
+    <string name="online_error_unauthorized">暂时无法访问曲库，请稍后刷新。</string>
+    <string name="online_error_installation_storage">暂时无法读取曲库信息，请解锁设备后重试。无需清除应用数据。</string>
+    <string name="azure_unavailable">Azure 暂时不可用，请切换曲库或使用已下载的曲目。</string>
     <string name="azure_quota">今日下载配额已用完（%1$d/%2$d），%3$s 恢复。</string>
     <string name="azure_latest">最新</string>
     <string name="azure_download">下载榜</string>
@@ -112,7 +112,7 @@
     <string name="azure_like_action">点赞</string>
     <string name="azure_like_error">更新点赞失败，已保留上次确认的状态</string>
     <string name="azure_counts">下载 %1$d · 播放 %2$d · 点赞 %3$d</string>
-    <string name="azure_local">Azure 曲目仅在本机加密保存，不支持导出或迁移。演奏开始后会上报播放次数。</string>
+    <string name="azure_local">下载后仅限本机使用。实际演奏会计入播放统计。</string>
     <string name="azure_excluded">备份将跳过 %1$d 首 Azure 曲目的原谱与脚本，保留收藏。</string>
     <string name="azure_rank_label">%1$s · %2$s</string>
 </resources>

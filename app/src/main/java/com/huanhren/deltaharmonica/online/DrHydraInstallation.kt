@@ -155,6 +155,6 @@ private class EncryptedInstallationFile(private val file: File, private val alia
         if (error !is GeneralSecurityException && error !is IOException &&
             error !is ProviderException && error !is SecurityException) throw error
         throw OnlineLibraryException(OnlineLibraryException.Kind.INSTALLATION_STORAGE,
-            "暂时无法访问设备安全存储，请解锁设备后重试", error)
+            "暂时无法读取曲库信息，请解锁设备后重试", error)
     }
 }

@@ -5,6 +5,7 @@ import com.huanhren.deltaharmonica.data.LayoutRepository
 import com.huanhren.deltaharmonica.data.SongLibraryRepository
 import com.huanhren.deltaharmonica.input.RootCommandResult
 import com.huanhren.deltaharmonica.input.RootCommandRunner
+import com.huanhren.deltaharmonica.online.OnlineLibraryConfig
 import com.huanhren.deltaharmonica.online.OnlineLibraryRepository
 import java.io.File
 import java.nio.file.Files
@@ -44,7 +45,11 @@ class IsolatedTestApplication : DeltaHarmonicaApp() {
     })
 
     override fun createSongs() = SongLibraryRepository(newTestDirectory("song_library"))
-    override fun createOnlineLibrary() = OnlineLibraryRepository(newTestDirectory("online_library"))
+    // Opening the default tab in a UI test must never register a production installation.
+    override fun createOnlineLibrary() = OnlineLibraryRepository(
+        newTestDirectory("online_library"), OnlineLibraryConfig(azureBaseUrl = "http://example.invalid/v1"),
+        System::currentTimeMillis,
+    )
 
     override fun createRootRunner() = RootCommandRunner { _, _ ->
         RootCommandResult.Failure("Root is disabled in the isolated test host")

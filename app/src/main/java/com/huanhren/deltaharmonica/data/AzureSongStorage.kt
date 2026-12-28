@@ -16,7 +16,7 @@ private const val ALIAS = "azure-offline-v1"
 @Synchronized private fun offlineKey(create: Boolean): SecretKey {
     val keys = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
     (keys.getKey(ALIAS, null) as? SecretKey)?.let { return it }
-    check(create && !keys.containsAlias(ALIAS)) { "Azure 离线密钥不可用，请重新下载" }
+    check(create && !keys.containsAlias(ALIAS)) { "暂时无法读取本机曲谱，请解锁设备后重试" }
     val spec = KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
         .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
         .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)

@@ -257,6 +257,15 @@ class AzureApiTest {
         assertEquals(0, installs.get())
     }
 
+    @Test fun productionBaseUsesHttpsAndEndsAtApiVersion() {
+        val endpoint = java.net.URI(OnlineLibraryConfig().azureBaseUrl)
+        assertEquals("https", endpoint.scheme)
+        assertNotNull(endpoint.host)
+        assertEquals("/v1", endpoint.path)
+        assertNull(endpoint.query)
+        assertNull(endpoint.fragment)
+    }
+
     @Test fun publicHttpDisabledBeforeRegistration() = runBlocking {
         val api = AzureApi(OnlineLibraryConfig(azureBaseUrl = "http://example.invalid/v1"), System::currentTimeMillis)
         val error = runCatching { api.page(CatalogRequest(), false) }.exceptionOrNull()

@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="hydra_reconnect_hint">%1$s\nTry again or reopen the app. Expired access tokens refresh automatically.</string>
+    <string name="hydra_reconnect_hint">%1$s\nTry again or reopen the app.</string>
     <string name="hydra_network">Recent network requests</string>
     <string name="hydra_directory_hint">Viewed pages are saved on this device. Pull down to refresh. Times for the last 6 requests in this session are in milliseconds.</string>
-    <string name="hydra_install">Registration</string>
-    <string name="hydra_session">Access token</string>
+    <string name="hydra_install">First connection</string>
+    <string name="hydra_session">Library connection</string>
     <string name="hydra_no_response">No response</string>
     <string name="hydra_reused">Reused connection</string>
     <string name="hydra_connection">DNS %1$d · Connect %2$d · TLS %3$d</string>
@@ -96,10 +96,10 @@
     <string name="online_switch_hint">You can switch libraries above.</string>
     <string name="online_midi_adaptation">Tracks are combined. Out-of-range notes are shifted by octaves into the playable range.</string>
     <string name="online_error_refused">The library declined the request (HTTP 418).</string>
-    <string name="online_error_unauthorized">Library authentication failed. Refresh to try again.</string>
-    <string name="online_error_installation_storage">Secure storage is temporarily unavailable. Unlock your device and try again. There is no need to clear app data.</string>
+    <string name="online_error_unauthorized">Unable to access the library. Try refreshing in a moment.</string>
+    <string name="online_error_installation_storage">Library information is temporarily unavailable. Unlock your device and try again. There is no need to clear app data.</string>
     <string name="online_search_loaded">Search loaded songs</string>
-    <string name="azure_unavailable">Azure is waiting for a secure endpoint. Switch sources or play a saved song.</string>
+    <string name="azure_unavailable">Azure is temporarily unavailable. Switch sources or play a saved song.</string>
     <string name="azure_quota">Download quota used (%1$d/%2$d). Resets at %3$s.</string>
     <string name="azure_latest">Latest</string>
     <string name="azure_download">Downloads</string>
@@ -112,7 +112,7 @@
     <string name="azure_like_action">Like</string>
     <string name="azure_like_error">Could not update like. Last confirmed state retained.</string>
     <string name="azure_counts">Downloads %1$d · Plays %2$d · Likes %3$d</string>
-    <string name="azure_local">Azure songs are encrypted on this device and excluded from exports and transfers. Playback starts are reported.</string>
+    <string name="azure_local">Downloads stay on this device. Performances count toward play statistics.</string>
     <string name="azure_excluded">Backup skips the scores and scripts for your Azure tracks (%1$d). Favorites are included.</string>
     <string name="azure_rank_label">%1$s · %2$s</string>
 </resources>

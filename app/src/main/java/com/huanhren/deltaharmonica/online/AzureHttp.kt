@@ -11,8 +11,7 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody.Companion.toRequestBody
 import okio.Buffer
 
-// Change only this URL once the direct Azure TLS endpoint is ready.
-internal const val AZURE_BASE_URL = "http://68.221.78.45/v1"
+internal const val AZURE_BASE_URL = "https://api.loveguoguo.cv/v1"
 
 internal class AzureResponse(val status: Int, val encryption: String?, val bytes: ByteArray, val retryAfter: String?) {
     fun json(): JsonObject = Json.parseToJsonElement(bytes.decodeToString(throwOnInvalidSequence = true)).jsonObject
@@ -35,7 +34,7 @@ internal class AzureHttp(baseUrl: String) {
         limit: Int = 32 * 1024, progress: ((Long, Long?) -> Unit)? = null,
     ): AzureResponse {
         if (!base.isHttps && base.host != "127.0.0.1") {
-            throw OnlineLibraryException(OnlineLibraryException.Kind.AZURE_UNAVAILABLE, "Azure HTTPS pending")
+            throw OnlineLibraryException(OnlineLibraryException.Kind.AZURE_UNAVAILABLE, "Azure unavailable")
         }
         val request = Request.Builder().url("$base/$path").header("Cache-Control", "no-store")
             .header("Accept", if (path.endsWith("/content")) "application/octet-stream" else "application/json")
