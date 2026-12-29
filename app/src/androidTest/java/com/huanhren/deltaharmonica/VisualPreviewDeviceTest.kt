@@ -52,7 +52,10 @@ class VisualPreviewDeviceTest {
             compose.waitForTag("nav/player").performClick()
             compose.waitForTag("preview/open").performScrollTo().performClick()
             compose.waitUntil(5000) { state.value.score?.duration == 4000L }
-            compose.waitForTag("preview/performance").performScrollTo().performClick()
+            val simulation = compose.waitForTag("preview/performance").performScrollTo()
+            val rootTiming = compose.waitForTag("preview/root-timing").performScrollTo()
+            assertTrue(simulation.fetchSemanticsNode().positionInRoot.y < rootTiming.fetchSemanticsNode().positionInRoot.y)
+            simulation.performScrollTo().performClick()
             compose.waitUntil(5000) { state.value.score?.simulation != null }
             val score = requireNotNull(state.value.score)
             assertTrue(score.assumedSetup)

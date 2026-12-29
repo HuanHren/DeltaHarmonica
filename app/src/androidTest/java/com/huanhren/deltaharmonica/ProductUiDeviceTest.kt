@@ -316,12 +316,7 @@ class ProductUiDeviceTest {
         captureStudioFrame(compose, "player-light")
         compose.onNodeWithTag("player/start").assert(hasText(app.getString(R.string.studio_play))).assertIsNotEnabled()
         compose.onNodeWithTag("player/stop").assert(hasText(app.getString(R.string.overlay_stop))).assertIsNotEnabled()
-        compose.onNodeWithTag("player/details").performClick()
-        compose.onNodeWithText(app.getString(R.string.player_details_status)).assertIsDisplayed()
-        compose.onNodeWithText(app.getString(R.string.settings_backend_accessibility), substring = true).assertIsDisplayed()
-        compose.onNodeWithText(app.getString(R.string.player_details_actions)).assertIsDisplayed()
-        instrumentation.runOnMainSync { resumedIsolatedActivity().onBackPressedDispatcher.onBackPressed() }
-        compose.waitForTag("player/start", displayed = true)
+        compose.onNodeWithTag("player/details").assertDoesNotExist()
 
         compose.onNodeWithTag("player/collapse").performClick()
         compose.waitForTag("mini/open", displayed = true).assertExists()
@@ -408,6 +403,12 @@ class ProductUiDeviceTest {
         compose.waitForTag("studio/settings-scroll", displayed = true)
         compose.onNodeWithTag("mini/open").assertDoesNotExist()
         captureStudioFrame(compose, "settings-without-mini-player")
+        compose.onNodeWithTag("studio/settings/category/advanced").performScrollTo().performClick()
+        compose.waitForTag("studio/settings/page/advanced", displayed = true)
+        compose.onNodeWithText(app.getString(R.string.player_script_timing)).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText(app.getString(R.string.player_export)).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("studio/settings/back").performClick()
+        compose.waitForTag("studio/settings-scroll", displayed = true)
         // Selecting Library after saving [Library, Player] must normalize transient Player off the restored Library stack.
         compose.onNodeWithTag("nav/library").performClick().assertIsSelected()
         compose.waitForTag("library/list", displayed = true)

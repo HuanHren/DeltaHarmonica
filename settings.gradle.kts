@@ -1,4 +1,9 @@
 pluginManagement {
+    resolutionStrategy.eachPlugin {
+        if (requested.id.id == "org.jetbrains.kotlin.multiplatform" && requested.version != null) {
+            useModule("org.jetbrains.kotlin:kotlin-gradle-plugin:${requested.version}")
+        }
+    }
     repositories {
         google {
             content {
@@ -26,7 +31,7 @@ dependencyResolutionManagement {
     }
 }
 rootProject.name = "DeltaHarmonica"
-include(":app")
+include(":app", ":miuix-android")
 
 // Fail closed before any task executes. Device tasks remain disabled until the
 // isolated APK/serial preflight can be enforced for every Gradle entry point.

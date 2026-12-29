@@ -58,10 +58,6 @@
     <string name="player_restart">重新演奏</string>
     <string name="player_readiness">演奏准备</string>
     <string name="player_layout_missing">请先保存校准布局</string>
-    <string name="player_layout_check_game">已加载，切回游戏后核对屏幕尺寸</string>
-    <string name="player_layout_match">屏幕尺寸匹配，请确认目标已对准</string>
-    <string name="player_layout_mismatch">屏幕不匹配，请在游戏画面核对布局</string>
-    <string name="player_runtime">游戏状态 · %1$s · %2$s</string>
     <string name="player_unsynced">未同步</string>
     <string name="player_semitone_unsynced">半音未同步</string>
     <string name="player_region_high">升调</string>
@@ -70,7 +66,8 @@
     <string name="player_semitone_on">半音开</string>
     <string name="player_semitone_off">半音关</string>
     <string name="player_show_advanced">高级设置与诊断</string>
-    <string name="player_hide_advanced">收起高级设置</string>
+    <string name="settings_advanced_keywords">最短触摸、时序、诊断、导出脚本</string>
+    <string name="player_diagnostics_empty">选择曲目后，可在这里查看脚本诊断。</string>
     <string name="player_export">导出 JSON</string>
     <string name="player_export_done">脚本已导出并重新读取验证</string>
     <string name="player_export_error">导出失败：%1$s</string>

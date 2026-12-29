@@ -67,6 +67,7 @@ internal enum class SettingsPage(
     PLAYBACK("playback", R.string.settings_playback, R.string.settings_playback_keywords),
     OVERLAY("overlay", R.string.settings_overlay, R.string.settings_overlay_description),
     CALIBRATION("calibration", R.string.settings_calibration, R.string.settings_calibration_description),
+    ADVANCED("advanced", R.string.player_show_advanced, R.string.settings_advanced_keywords),
     LIBRARY("library", R.string.settings_library, R.string.settings_library_description),
     SYSTEM("system", R.string.settings_system, R.string.settings_input_keywords),
     UPDATES("updates", R.string.update_title, R.string.update_stable_channel),
@@ -77,7 +78,7 @@ internal enum class SettingsPage(
 
     companion object {
         val categoryGroups = listOf(
-            R.string.settings_group_experience to listOf(PLAYBACK, OVERLAY, CALIBRATION),
+            R.string.settings_group_experience to listOf(PLAYBACK, OVERLAY, CALIBRATION, ADVANCED),
             R.string.settings_group_setup to listOf(LIBRARY, APPEARANCE, SYSTEM),
             R.string.settings_group_application to listOf(UPDATES, ABOUT),
         )
@@ -200,7 +201,7 @@ internal fun SettingsScreen(
                                     SettingsPage.SYSTEM -> stringResource(
                                         accessibilitySetting(model.rootUiAllowed, state.accessibilityAvailability()).status,
                                     )
-                                    SettingsPage.UPDATES -> null
+                                    SettingsPage.ADVANCED, SettingsPage.UPDATES -> null
                                     SettingsPage.ABOUT -> versionSummary()
                                     SettingsPage.APPEARANCE -> stringResource(LocalAppearance.current.theme.labelRes())
                                 }

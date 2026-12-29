@@ -1,5 +1,13 @@
 package com.huanhren.deltaharmonica.ui
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import com.huanhren.deltaharmonica.data.DocumentTransfer
+import com.huanhren.deltaharmonica.midi.ScriptConverter
+import com.huanhren.deltaharmonica.model.DefaultProfiles
+import kotlinx.coroutines.CancellationException
+import androidx.compose.ui.platform.LocalContext
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -20,10 +28,58 @@ import com.huanhren.deltaharmonica.ui.theme.*
 import top.yukonga.miuix.kmp.basic.*
 
 @Composable
-internal fun PlaybackDiagnostics(model: AppViewModel, progress: PlaybackProgress, editable: Boolean) {
+internal fun AdvancedPlaybackPreferences(state: AppUiState, model: AppViewModel) {
     val workspace = model.midiWorkspace
-    val report = workspace.report ?: return
-    val timings by model.playback.timingsFlow.collectAsStateWithLifecycle(initialValue = emptyMap())
+    val progress by rememberControlsProgress(model.playback)
+    val importState by model.imports.state.collectAsStateWithLifecycle()
+    val libraryBusy by model.libraryBusy.collectAsStateWithLifecycle()
+    val editable = playbackControls(progress, model.playback.activeRunner != null,
+        model.playback.cancelPendingStart != null).canStart && !importState.active && !libraryBusy
+    PlaybackDiagnostics(model, progress, editable)
+    val script = workspace.report?.script ?: return
+    if (workspace.protectedSong) return
+    val layout = state.saved
+    val resolver = LocalContext.current.contentResolver
+    val scope = rememberCoroutineScope()
+    var requestedSong by rememberSaveable { mutableStateOf<String?>(null) }
+    var exporting by remember { mutableStateOf(false) }
+    var exportNotice by rememberSaveable(workspace.songId) { mutableIntStateOf(0) }
+    var exportFailure by rememberSaveable(workspace.songId) { mutableStateOf<String?>(null) }
+    val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        val sameSong = requestedSong == workspace.songId
+        requestedSong = null
+        if (uri != null && sameSong && !workspace.protectedSong && workspace.report?.script === script) scope.launch {
+            exporting = true
+            try {
+                DocumentTransfer.writeScript(resolver, uri, script)
+                exportNotice = R.string.player_export_done
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                exportFailure = e.localizedMessage
+                exportNotice = R.string.player_export_error
+            } finally {
+                exporting = false
+            }
+        }
+    }
+    if (exportNotice == R.string.player_export_error) {
+        val reason = exportFailure?.let { musicDiagnostic(it) } ?: stringResource(R.string.music_unknown)
+        SupportingText(stringResource(R.string.player_export_error, reason), error = true)
+    } else if (exportNotice != 0) {
+        SupportingText(stringResource(exportNotice), error = exportNotice == R.string.player_profile_changed)
+    }
+    SecondaryAction(enabled = editable && !exporting, onClick = {
+        if (ScriptConverter.matchesProfile(script, layout?.profile ?: DefaultProfiles.delta(), layout)) {
+            requestedSong = workspace.songId
+            export.launch("harmonica-script.json")
+        } else exportNotice = R.string.player_profile_changed
+    }) { Text(stringResource(R.string.player_export)) }
+}
+
+@Composable
+private fun PlaybackDiagnostics(model: AppViewModel, progress: PlaybackProgress, editable: Boolean) {
+    val workspace = model.midiWorkspace
     ProductCard {
         SectionTitle(stringResource(R.string.player_settings))
         Row(
@@ -56,6 +112,12 @@ internal fun PlaybackDiagnostics(model: AppViewModel, progress: PlaybackProgress
             model.changePlan { minimumTouchMs = it }
         }
     }
+    val report = workspace.report
+    if (report == null) {
+        SupportingText(stringResource(R.string.player_diagnostics_empty))
+        return
+    }
+    val timings by model.playback.timingsFlow.collectAsStateWithLifecycle(initialValue = emptyMap())
     ProductCard {
         SectionTitle(stringResource(R.string.player_script_timing))
         SupportingText(progress.error?.let { messageText(it) } ?: progress.state, error = progress.phase == PlaybackStatus.FAILED)

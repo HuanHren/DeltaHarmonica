@@ -536,6 +536,7 @@ fun AppNavigation(model: AppViewModel, activity: Activity) {
                                     }) {
                                         when (page) {
                                             SettingsPage.PLAYBACK -> PlaybackPreferences(state, model)
+                                            SettingsPage.ADVANCED -> AdvancedPlaybackPreferences(state, model)
                                             SettingsPage.OVERLAY -> OverlayPreferences(model.rootUiAllowed, overlayGranted,
                                                 onControls = { activity.openOverlay(CalibrationOverlayService.ACTION_SHOW_PLAYER) },
                                                 onPermission = activity::openOverlayPermission)

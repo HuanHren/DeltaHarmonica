@@ -58,10 +58,6 @@
     <string name="player_restart">Play again</string>
     <string name="player_readiness">Setup</string>
     <string name="player_layout_missing">Save a calibration layout to continue</string>
-    <string name="player_layout_check_game">Layout loaded. Check the screen size in the game</string>
-    <string name="player_layout_match">Screen size matches. Check the target alignment</string>
-    <string name="player_layout_mismatch">Screen size differs. Check the layout in the game</string>
-    <string name="player_runtime">Game state · %1$s · %2$s</string>
     <string name="player_unsynced">Not synced</string>
     <string name="player_semitone_unsynced">Semitone not synced</string>
     <string name="player_region_high">High</string>
@@ -70,7 +66,8 @@
     <string name="player_semitone_on">Semitone on</string>
     <string name="player_semitone_off">Semitone off</string>
     <string name="player_show_advanced">Advanced settings and diagnostics</string>
-    <string name="player_hide_advanced">Hide advanced settings</string>
+    <string name="settings_advanced_keywords">Touch duration, timing, diagnostics, script export</string>
+    <string name="player_diagnostics_empty">Select a song to see script diagnostics.</string>
     <string name="player_export">Export JSON</string>
     <string name="player_export_done">Script exported and verified</string>
     <string name="player_export_error">Export failed. %1$s</string>

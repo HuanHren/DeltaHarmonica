@@ -69,7 +69,7 @@ internal fun transportTabWidth(labels: List<String>): Dp {
     val textWidth = remember(labels, measurer, density, style) {
         labels.maxOf { measurer.measure(it, style = style, maxLines = 1, softWrap = false).size.width }
     }
-    // RC04 TabRow adds 12dp on both sides of each label.
+    // TabRow adds 12dp on both sides of each label.
     return maxOf(Spacing.touchTarget, with(density) { textWidth.toDp() } + Spacing.section)
 }
 
@@ -85,7 +85,7 @@ internal fun <T> TransportChoices(
             onTabSelected = { onSelect(options[it]) },
             modifier = Modifier.fillMaxWidth(),
             colors = TabRowDefaults.tabRowColors(
-                backgroundColor = colors.background,
+                backgroundColor = Color.Transparent,
                 contentColor = colors.onSurfaceSecondary,
                 selectedBackgroundColor = colors.primaryContainer,
                 selectedContentColor = colors.onPrimaryContainer,

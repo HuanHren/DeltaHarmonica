@@ -91,15 +91,18 @@ internal fun PreviewStrip(player: PreviewPlayer, editable: Boolean, expand: () -
 @Composable
 internal fun VisualPreview(model: AppViewModel, title: String, editable: Boolean) {
     val w = model.midiWorkspace
-    val player = w.preview
-    val s by player.state.collectAsStateWithLifecycle()
-    val score = s.score
-    var zoom by rememberSaveable(w.songId) { mutableFloatStateOf(1f) }
+    val preview = w.preview.state.collectAsStateWithLifecycle()
+    val currentScore by remember(preview) { derivedStateOf(referentialEqualityPolicy()) { preview.value.score } }
+    val score = currentScore
     Text(title, style = StudioTypography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-    StudioSwitchPreference(w.simulatePerformance, { enabled ->
-        model.changePlan { simulatePerformance = enabled; invalidatePreview() }
-    }, stringResource(R.string.preview_simulated), summary = stringResource(R.string.preview_simulated_hint),
-        enabled = editable, modifier = Modifier.testTag("preview/performance"))
+    if (score != null) {
+        PreviewTimeline(model, preview, editable)
+        PlaybackSpeedSlider(stringResource(R.string.player_speed_title), w.speed, editable) { model.changePlan { speed = it } }
+        SupportingText(stringResource(R.string.preview_roll))
+        if (score.folded > 0) SupportingText(stringResource(R.string.preview_folded, score.folded))
+        if (score.plan.adjustedSemitoneNotes > 0)
+            SupportingText(stringResource(R.string.preview_adjusted, score.plan.adjustedSemitoneNotes))
+    } else SupportingText(stringResource(if (w.simulatePerformance) R.string.preview_no_plan else R.string.preview_empty))
     score?.simulation?.let { settings ->
         val backend = if (settings.root) "Root" else stringResource(R.string.preview_accessibility)
         SupportingText(stringResource(R.string.preview_setup, backend, musicRegion(settings.region),
@@ -107,76 +110,10 @@ internal fun VisualPreview(model: AppViewModel, title: String, editable: Boolean
                 score.notes.size), score.plan.rootPreRollMs))
         if (score.assumedSetup) SupportingText(stringResource(R.string.preview_assumed))
     }
-    if (score != null) {
-        val shortWindow = rememberViewportHeightDp() < 480.dp
-        if (shortWindow) PreviewTransport(player, s, score.duration, editable)
-        val window = RollWindow(score.duration, s.position, zoom)
-        val progress = spokenTimeline(s.position, score.duration)
-        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(StudioTheme.colorScheme.surface)) {
-            Overview(s, window, Modifier.fillMaxWidth().height(maxOf(Spacing.touchTarget, 54.dp)).testTag("preview/overview")
-                .semantics {
-                    previewSeek(player, score, s.position)
-                    stateDescription = progress
-                }
-                .pointerInput(score) {
-                    detectTapGestures {
-                        if (size.width > 0 && player.state.value.score === score) {
-                            player.seek((it.x / size.width * score.duration).roundToLong())
-                        }
-                    }
-                })
-            PianoRoll(s, score, player, zoom) { zoom = it }
-            SpectrumView(s)
-        }
-        val planned = if (s.tailFrame < 0) score.plannedAt(s.position) else null
-        val stroke = if (s.tailFrame < 0) score.controlAt(s.position) else null
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-            Column(Modifier.weight(1f)) {
-                if (planned == null) SupportingText(when {
-                    s.tailFrame >= 0 -> stringResource(R.string.preview_decay)
-                    stroke?.region != null -> musicRegion(stroke.region)
-                    stroke?.semitone != null -> musicSemitone(stroke.semitone)
-                    else -> stringResource(R.string.preview_rest)
-                })
-                else {
-                    val n = planned.event
-                    val original = planned.sourcePitch(score.script)
-                    Text(stringResource(R.string.preview_note, pitch(original), pitch(n.midiNote),
-                        frequency(n.midiNote).roundToInt()), style = StudioTypography.labelLarge)
-                    SupportingText(stamp(n.startTimeMs) + "  ·  " + n.durationMs + " ms  ·  MIDI " + n.midiNote)
-                    if (score.simulation != null) SupportingText(stringResource(R.string.preview_key,
-                        (planned.noteKeyIndex ?: 0) + 1, musicRegion(n.pitchRegion), musicSemitone(n.semitoneEnabled)))
-                }
-            }
-            TextAction({ zoom = (zoom / 2).coerceAtLeast(.25f) }, enabled = zoom > .25f) {
-                val label = stringResource(R.string.preview_less)
-                Text("−", Modifier.semantics { contentDescription = label }, style = StudioTypography.titleLarge)
-            }
-            TextAction({ zoom = (zoom * 2).coerceAtMost(8f) }, enabled = zoom < 8f) {
-                val label = stringResource(R.string.preview_more)
-                Text("+", Modifier.semantics { contentDescription = label }, style = StudioTypography.titleLarge)
-            }
-        }
-        if (!shortWindow) PreviewTransport(player, s, score.duration, editable)
-        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-            TextAction({ player.select(s.position, s.end) }, Modifier.testTag("preview/start"), s.position < s.end) {
-                Text(stringResource(R.string.preview_start))
-            }
-            TextAction({ player.select(s.start, s.position) }, Modifier.testTag("preview/end"), s.position > s.start) {
-                Text(stringResource(R.string.preview_end))
-            }
-            TextAction({ player.select(0, score.duration) }, Modifier.testTag("preview/reset")) {
-                Text(stringResource(if (w.simulatePerformance) R.string.preview_reset_plan else R.string.preview_reset))
-            }
-        }
-        if (s.start > 0 || s.end < score.duration)
-            SupportingText(stringResource(R.string.preview_range, stamp(s.start), stamp(s.end)))
-        PlaybackSpeedSlider(stringResource(R.string.player_speed_title), w.speed, editable) { model.changePlan { speed = it } }
-        SupportingText(stringResource(R.string.preview_roll))
-        if (score.folded > 0) SupportingText(stringResource(R.string.preview_folded, score.folded))
-        if (score.plan.adjustedSemitoneNotes > 0)
-            SupportingText(stringResource(R.string.preview_adjusted, score.plan.adjustedSemitoneNotes))
-    } else SupportingText(stringResource(if (w.simulatePerformance) R.string.preview_no_plan else R.string.preview_empty))
+    StudioSwitchPreference(w.simulatePerformance, { enabled ->
+        model.changePlan { simulatePerformance = enabled; invalidatePreview() }
+    }, stringResource(R.string.preview_simulated), summary = stringResource(R.string.preview_simulated_hint),
+        enabled = editable, modifier = Modifier.testTag("preview/performance"))
     StudioSwitchPreference(w.optimizeRoot, { value -> model.changePlan { optimizeRoot = value } },
         stringResource(R.string.preview_optimize_root), summary = stringResource(R.string.preview_optimize_root_hint),
         enabled = editable, modifier = Modifier.testTag("preview/root-timing"))
@@ -186,6 +123,78 @@ internal fun VisualPreview(model: AppViewModel, title: String, editable: Boolean
         stringResource(R.string.player_skip_semitone), summary = stringResource(R.string.preview_skip_semitone_summary),
         enabled = editable, modifier = Modifier.testTag("preview/skip-semitone"))
     OctaveSwitch(model, editable)
+}
+
+@Composable
+private fun PreviewTimeline(model: AppViewModel, preview: State<PreviewState>, editable: Boolean) {
+    val w = model.midiWorkspace
+    val player = w.preview
+    val s = preview.value
+    val score = s.score ?: return
+    var zoom by rememberSaveable(w.songId) { mutableFloatStateOf(1f) }
+    val shortWindow = rememberViewportHeightDp() < 480.dp
+    if (shortWindow) PreviewTransport(player, s, score.duration, editable)
+    val window = RollWindow(score.duration, s.position, zoom)
+    val progress = spokenTimeline(s.position, score.duration)
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(StudioTheme.colorScheme.surface)) {
+        Overview(s, window, Modifier.fillMaxWidth().height(maxOf(Spacing.touchTarget, 54.dp)).testTag("preview/overview")
+            .semantics {
+                previewSeek(player, score, s.position)
+                stateDescription = progress
+            }
+            .pointerInput(score) {
+                detectTapGestures {
+                    if (size.width > 0 && player.state.value.score === score) {
+                        player.seek((it.x / size.width * score.duration).roundToLong())
+                    }
+                }
+            })
+        PianoRoll(s, score, player, zoom) { zoom = it }
+        SpectrumView(s)
+    }
+    val planned = if (s.tailFrame < 0) score.plannedAt(s.position) else null
+    val stroke = if (s.tailFrame < 0) score.controlAt(s.position) else null
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.weight(1f)) {
+            if (planned == null) SupportingText(when {
+                s.tailFrame >= 0 -> stringResource(R.string.preview_decay)
+                stroke?.region != null -> musicRegion(stroke.region)
+                stroke?.semitone != null -> musicSemitone(stroke.semitone)
+                else -> stringResource(R.string.preview_rest)
+            })
+            else {
+                val n = planned.event
+                val original = planned.sourcePitch(score.script)
+                Text(stringResource(R.string.preview_note, pitch(original), pitch(n.midiNote),
+                    frequency(n.midiNote).roundToInt()), style = StudioTypography.labelLarge)
+                SupportingText(stamp(n.startTimeMs) + "  ·  " + n.durationMs + " ms  ·  MIDI " + n.midiNote)
+                if (score.simulation != null) SupportingText(stringResource(R.string.preview_key,
+                    (planned.noteKeyIndex ?: 0) + 1, musicRegion(n.pitchRegion), musicSemitone(n.semitoneEnabled)))
+            }
+        }
+        TextAction({ zoom = (zoom / 2).coerceAtLeast(.25f) }, enabled = zoom > .25f) {
+            val label = stringResource(R.string.preview_less)
+            Text("−", Modifier.semantics { contentDescription = label }, style = StudioTypography.titleLarge)
+        }
+        TextAction({ zoom = (zoom * 2).coerceAtMost(8f) }, enabled = zoom < 8f) {
+            val label = stringResource(R.string.preview_more)
+            Text("+", Modifier.semantics { contentDescription = label }, style = StudioTypography.titleLarge)
+        }
+    }
+    if (!shortWindow) PreviewTransport(player, s, score.duration, editable)
+    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+        TextAction({ player.select(s.position, s.end) }, Modifier.testTag("preview/start"), s.position < s.end) {
+            Text(stringResource(R.string.preview_start))
+        }
+        TextAction({ player.select(s.start, s.position) }, Modifier.testTag("preview/end"), s.position > s.start) {
+            Text(stringResource(R.string.preview_end))
+        }
+        TextAction({ player.select(0, score.duration) }, Modifier.testTag("preview/reset")) {
+            Text(stringResource(if (w.simulatePerformance) R.string.preview_reset_plan else R.string.preview_reset))
+        }
+    }
+    if (s.start > 0 || s.end < score.duration)
+        SupportingText(stringResource(R.string.preview_range, stamp(s.start), stamp(s.end)))
 }
 
 @Composable
@@ -238,30 +247,35 @@ private fun Overview(s: PreviewState, window: RollWindow?, modifier: Modifier) {
     val label = stringResource(R.string.preview_overview)
     val live by rememberUpdatedState(s)
     val viewport by rememberUpdatedState(window)
-    Box(modifier.semantics { contentDescription = label }.drawWithCache {
-        val dx = size.width / 384
-        val dy = size.height / score.rows
-        val paths = List(3) { Path() }
-        score.overview.forEachIndexed { i, count ->
-            if (count > 0) {
-                val y = i / 384 * dy
-                val x = i % 384 * dx
-                paths[min(2, count - 1)].addRect(Rect(x, y, x + dx + .25f, y + max(2f, dy * .8f)))
+    val ink = colors.onSurface
+    val shade = colors.background.copy(.78f)
+    // Keep the size-dependent paths across playhead and viewport updates.
+    val chart = remember(score, ink, shade) {
+        Modifier.drawWithCache {
+            val dx = size.width / 384
+            val dy = size.height / score.rows
+            val paths = List(3) { Path() }
+            score.overview.forEachIndexed { i, count ->
+                if (count > 0) {
+                    val y = i / 384 * dy
+                    val x = i % 384 * dx
+                    paths[min(2, count - 1)].addRect(Rect(x, y, x + dx + .25f, y + max(2f, dy * .8f)))
+                }
+            }
+            val scale = size.width / score.duration
+            onDrawBehind {
+                val state = live
+                paths.forEachIndexed { i, path -> drawPath(path, orange.copy(.56f + .22f * i)) }
+                drawRect(shade, size = Size(state.start * scale, size.height))
+                drawRect(shade, Offset(state.end * scale, 0f), Size((score.duration - state.end) * scale, size.height))
+                viewport?.let {
+                    val rect = Size(max(2f, it.span * scale), size.height)
+                    drawRect(orange.copy(.12f), Offset(it.left * scale, 0f), rect)
+                    drawRect(orange, Offset(it.left * scale, 0f), rect, style = Stroke(1.dp.toPx()))
+                }
+                drawRect(ink, Offset(state.position * scale, 0f), Size(2.dp.toPx(), size.height))
             }
         }
-        val scale = size.width / score.duration
-        onDrawBehind {
-            val state = live
-            paths.forEachIndexed { i, path -> drawPath(path, orange.copy(.56f + .22f * i)) }
-            val shade = colors.background.copy(.78f)
-            drawRect(shade, size = Size(state.start * scale, size.height))
-            drawRect(shade, Offset(state.end * scale, 0f), Size((score.duration - state.end) * scale, size.height))
-            viewport?.let {
-                val rect = Size(max(2f, it.span * scale), size.height)
-                drawRect(orange.copy(.12f), Offset(it.left * scale, 0f), rect)
-                drawRect(orange, Offset(it.left * scale, 0f), rect, style = Stroke(1.dp.toPx()))
-            }
-            drawRect(colors.onSurface, Offset(state.position * scale, 0f), Size(2.dp.toPx(), size.height))
-        }
-    })
+    }
+    Box(modifier.semantics { contentDescription = label }.then(chart))
 }

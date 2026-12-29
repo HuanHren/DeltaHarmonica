@@ -3,8 +3,6 @@ package com.huanhren.deltaharmonica.ui
 import android.app.Activity
 import android.content.Intent
 import android.provider.Settings
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -39,19 +37,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.huanhren.deltaharmonica.R
-import com.huanhren.deltaharmonica.data.DocumentTransfer
 import com.huanhren.deltaharmonica.data.SongLibraryItem
 import com.huanhren.deltaharmonica.data.SongSourceType
-import com.huanhren.deltaharmonica.input.displaySnapshot
-import com.huanhren.deltaharmonica.midi.ScriptConverter
-import com.huanhren.deltaharmonica.model.DefaultProfiles
 import com.huanhren.deltaharmonica.model.Region
 import com.huanhren.deltaharmonica.model.SyncStatus
 import com.huanhren.deltaharmonica.overlay.CalibrationOverlayService
-import com.huanhren.deltaharmonica.overlay.OverlayGeometry
 import com.huanhren.deltaharmonica.playback.*
 import com.huanhren.deltaharmonica.ui.theme.*
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.*
 import top.yukonga.miuix.kmp.preference.ArrowPreference
@@ -91,8 +83,6 @@ fun PlayerScreen(
     val script = report?.script
     var visual by rememberSaveable(workspace.songId) { mutableStateOf(false) }
     androidx.activity.compose.BackHandler(enabled = visual && isCurrentEntry()) { visual = false }
-    var advanced by rememberSaveable { mutableStateOf(false) }
-    var details by rememberSaveable { mutableStateOf(false) }
     var volumeOpen by remember { mutableStateOf(false) }
     var syncOpen by rememberSaveable { mutableStateOf(false) }
     var startAfterSync by rememberSaveable { mutableStateOf(false) }
@@ -100,9 +90,6 @@ fun PlayerScreen(
     var region by rememberSaveable { mutableStateOf<Region?>(null) }
     var semitone by rememberSaveable { mutableStateOf<Boolean?>(null) }
     var calibrated by rememberSaveable { mutableStateOf(false) }
-    var exporting by remember { mutableStateOf(false) }
-    var exportNotice by rememberSaveable(workspace.songId) { mutableIntStateOf(0) }
-    var exportFailure by rememberSaveable(workspace.songId) { mutableStateOf<String?>(null) }
     val layout = state.saved
     val scope = rememberCoroutineScope()
     var pendingSyncPreflightTarget by remember { mutableStateOf<Pair<String?, Any?>?>(null) }
@@ -117,22 +104,6 @@ fun PlayerScreen(
         }
     }
 
-    val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
-        if (uri != null && script != null && !workspace.protectedSong) scope.launch {
-            exporting = true
-            try {
-                DocumentTransfer.writeScript(activity.contentResolver, uri, script)
-                exportNotice = R.string.player_export_done
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                exportFailure = e.localizedMessage
-                exportNotice = R.string.player_export_error
-            } finally {
-                exporting = false
-            }
-        }
-    }
     fun preflight() {
         if (!Settings.canDrawOverlays(activity)) {
             activity.openOverlayPermission()
@@ -143,7 +114,7 @@ fun PlayerScreen(
             if (model.startPreflight(layout, true)) {
                 calibrated = model.playback.controlsConfirmed
                 confirmOpen = true
-            } else advanced = true
+            }
         }
     }
     fun openSync(start: Boolean) {
@@ -193,9 +164,8 @@ fun PlayerScreen(
         derivedStateOf(structuralEqualityPolicy()) { previewState.value.mode != PreviewMode.IDLE }
     }
     val previewPlaying by remember(previewState) {
-        derivedStateOf { previewState.value.mode == PreviewMode.PLAYING }
+        derivedStateOf(structuralEqualityPolicy()) { previewState.value.mode == PreviewMode.PLAYING }
     }
-    var pendingDetailsAction by remember { mutableStateOf<(() -> Unit)?>(null) }
     DisposableEffect(handoff) {
         onDispose { handoff?.clearCollapse() }
     }
@@ -257,10 +227,6 @@ fun PlayerScreen(
                                 ) else if (previewActive) MusicIconButton(
                                     ProductIcon.Stop, stringResource(R.string.preview_stop_audio), workspace.preview::stop,
                                     Modifier.testTag("preview/toolbar-stop"),
-                                )
-                                if (script != null && !visual) MusicIconButton(
-                                    ProductIcon.More, stringResource(R.string.player_more_details), { details = true },
-                                    Modifier.testTag("player/details"),
                                 )
                             },
                             defaultWindowInsetsPadding = false,
@@ -448,91 +414,9 @@ fun PlayerScreen(
                                 quickOptions()
                             }
                         }
-
-                        if (exportNotice == R.string.player_export_error) {
-                            val reason = exportFailure?.let { musicDiagnostic(it) } ?: stringResource(R.string.music_unknown)
-                            SupportingText(stringResource(R.string.player_export_error, reason), error = true)
-                        } else if (exportNotice != 0) {
-                            SupportingText(stringResource(exportNotice), error = exportNotice == R.string.player_profile_changed)
-                        }
-                        if (advanced) {
-                            TextAction({ advanced = false }) { Text(stringResource(R.string.player_hide_advanced)) }
-                            OctaveSwitch(model, editable)
-                            PlaybackDiagnostics(model, progress, editable)
-                            if (!workspace.protectedSong) SecondaryAction(enabled = editable && !exporting, onClick = {
-                                if (ScriptConverter.matchesProfile(script, layout?.profile ?: DefaultProfiles.delta(), layout))
-                                    export.launch("harmonica-script.json")
-                                else exportNotice = R.string.player_profile_changed
-                            }) { Text(stringResource(R.string.player_export)) }
-                        }
                     }
                 }
             }
-        }
-    }
-    val detailsVisible = details && script != null
-    ProductSheet(
-        stringResource(R.string.player_more_details),
-        { details = false },
-        show = detailsVisible,
-        onDismissFinished = {
-            val action = pendingDetailsAction
-            pendingDetailsAction = null
-            action?.invoke()
-        },
-    ) {
-        Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Spacing.small)) {
-            val display = displaySnapshot(activity)
-            val layoutMessage = when {
-                layout?.referenceDisplay == null -> R.string.player_layout_missing
-                activity.isInMultiWindowMode -> R.string.player_layout_check_game
-                display.supported && OverlayGeometry.compatible(layout, display.size) -> R.string.player_layout_match
-                else -> R.string.player_layout_mismatch
-            }
-            SectionTitle(stringResource(R.string.player_details_status))
-            SupportingText(stringResource(layoutMessage))
-            SupportingText(
-                stringResource(
-                    R.string.music_backend_status,
-                    backendLabel(state.selectedBackend),
-                    musicBackendStatus(state.selectedBackendStatus),
-                ),
-            )
-            SupportingText(stringResource(R.string.player_runtime, musicRegion(runtime.pitchRegion), musicSemitone(runtime.semitoneEnabled)))
-            SupportingText(stringResource(R.string.player_skip_semitone_summary))
-            Spacer(Modifier.height(Spacing.fine))
-            SectionTitle(stringResource(R.string.player_details_actions))
-            if (backendUnavailable) {
-                ArrowPreference(
-                    stringResource(R.string.settings_system),
-                    enabled = detailsVisible,
-                    insideMargin = PaddingValues(vertical = Spacing.small),
-                    onClick = { if (detailsVisible) { details = false; onInputSettings() } },
-                )
-            }
-            ArrowPreference(
-                stringResource(R.string.overlay_sync),
-                enabled = detailsVisible && editable,
-                insideMargin = PaddingValues(vertical = Spacing.small),
-                onClick = {
-                    if (detailsVisible && editable) {
-                        pendingDetailsAction = { openSync(false) }
-                        details = false
-                    }
-                },
-            )
-            ArrowPreference(
-                stringResource(R.string.calibrate),
-                enabled = detailsVisible && editable,
-                insideMargin = PaddingValues(vertical = Spacing.small),
-                onClick = { if (detailsVisible && editable) { details = false; onCalibrate() } },
-            )
-            ArrowPreference(
-                stringResource(R.string.player_show_advanced),
-                enabled = detailsVisible,
-                insideMargin = PaddingValues(vertical = Spacing.small),
-                onClick = { if (detailsVisible) { details = false; advanced = true } },
-            )
         }
     }
     ProductDialog(

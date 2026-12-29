@@ -16,7 +16,6 @@
     <string name="session_pausing">正在暂停</string>
     <string name="session_paused">已暂停</string>
     <string name="session_resume">继续</string>
-    <string name="player_more_details">演奏详情</string>
     <string name="player_range_title">演奏范围</string>
     <string name="player_speed_title">演奏速度</string>
     <string name="player_skip_semitone">跳过半音</string>
@@ -38,8 +37,6 @@
     <string name="library_loading_tracks">正在读取曲库…</string>
     <string name="library_filter_source">来源</string>
     <string name="library_filter_order">排序</string>
-    <string name="player_details_status">当前状态</string>
-    <string name="player_details_actions">演奏准备</string>
     <string name="player_input_unavailable">输入后端不可用</string>
     <string name="player_spoken_progress">已播放 %1$s，共 %2$s</string>
 </resources>

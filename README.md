@@ -13,7 +13,9 @@ DeltaHarmonica 能把多轨 MIDI 里的旋律转换成游戏口琴可以演奏�
 1. **选曲**　在「曲库 → 在线曲库」搜索并下载，或从「导入」选择文件。多轨 MIDI 可以先选主旋律所在的轨道，再调整移调和单音化策略。
 2. **试听**　在「演奏 → 可视化试听」里拖动钢琴卷帘定位，双指缩放时间轴。把一段旋律设为试听区间，放慢速度，检查音高和节奏。
 3. **校准**　在「设置 → 播放与演奏」选择 Android 无障碍或 Root 输入，在「输入与权限」检查授权。打开「校准与布局 → 游戏内校准」，切到游戏横屏口琴界面，对齐 8 个琴键、3 个音区控制点和半音开关，保存布局。
-4. **试奏**　在游戏悬浮窗中核对当前音区和半音状态，先选「8 音」或「16 音」试奏。确认按键位置与音高正确后，再切到「全曲」。演奏中可暂停、继续或停止。
+4. **试奏**　在游戏悬浮窗中核对当前音区和半音状态，先选「8 音」或「16 音」试奏。确认按键位置与音高正确后，再切到「整曲」。演奏中可暂停、继续或停止。
+
+在「设置 → 外观与主题」可以开关触感反馈。要修改最短触摸时长、查看预检错误或导出可分享的脚本，请打开「设置 → 高级设置与诊断」。
 
 ## 为什么试听和游戏里听起来有差别？
 
@@ -57,7 +59,9 @@ Azure 曲目仅限本机使用，原谱和演奏脚本不会移到外部目录�
 
 ## 开发与构建
 
-项目使用 Kotlin、Jetpack Compose 和 Miuix。[Android CI](.github/workflows/android.yml) 使用 JDK 21、Android SDK Platform 37.2 和 Build Tools 37.0.0。配置好 Android SDK 后，在项目根目录运行以下命令。
+项目使用 Kotlin、Jetpack Compose 和 [Miuix 0.9.5-rc07](https://github.com/compose-miuix-ui/miuix/releases/tag/v0.9.5-rc07)。首次构建需要联网，[miuix-android](miuix-android/build.gradle.kts) 会从 GitHub 下载固定版本的源码，校验 SHA-256 后缓存到 Gradle 用户目录。
+
+[Android CI](.github/workflows/android.yml) 使用 JDK 21、Android SDK Platform 37.2 和 Build Tools 37.0.0。配置好 Android SDK 后，在项目根目录运行以下命令。
 
 ```powershell
 .\gradlew.bat assembleDebug testDebugUnitTest lintDebug

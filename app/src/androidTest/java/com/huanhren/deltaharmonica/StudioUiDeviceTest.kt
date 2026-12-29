@@ -123,12 +123,16 @@ class StudioUiDeviceTest {
         captureStudioFrame(compose, "settings-index")
         checkLastRowAboveNavigation(compose, "studio/settings-scroll", "studio/settings/category/about", "settings-bottom")
         compose.onNodeWithTag("studio/settings/search").performScrollTo()
-        val categories = listOf("playback", "overlay", "calibration", "library", "appearance", "system", "about")
+        val categories = listOf("playback", "overlay", "calibration", "advanced", "library", "appearance", "system", "about")
         for (category in categories) {
             openSettingsCategory(category)
             compose.onNodeWithTag("studio/settings-scroll").assertDoesNotExist()
             compose.onNodeWithTag("studio/capsule").assertDoesNotExist()
             when (category) {
+                "advanced" -> {
+                    compose.onNodeWithText(activityString(R.string.player_settings)).assertIsDisplayed()
+                    compose.onNodeWithText(activityString(R.string.player_diagnostics_empty)).performScrollTo().assertIsDisplayed()
+                }
                 "playback" -> captureStudioFrame(compose, "settings-playback")
                 "library" -> {
                     compose.onNodeWithTag("studio/settings/import").performClick()
