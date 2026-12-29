@@ -208,7 +208,7 @@ fun ProductCard(
 @Composable
 fun PrimaryButton(label: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
     MiuixButton(
-        onClick = onClick,
+        onClick = withTapFeedback(onClick),
         modifier = modifier,
         enabled = enabled,
         minWidth = Spacing.touchTarget,

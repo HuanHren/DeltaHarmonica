@@ -37,7 +37,7 @@ import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.preference.ArrowPreference
-import top.yukonga.miuix.kmp.preference.SwitchPreference
+import com.huanhren.deltaharmonica.ui.theme.StudioSwitchPreference
 import java.text.DateFormat
 import java.util.Date
 
@@ -75,7 +75,7 @@ internal fun UpdatePreferences(activity: Activity, updates: ReleaseUpdateControl
             insideMargin = rowInsets,
         )
         PreferenceRule(Modifier.padding(horizontal = Spacing.card))
-        SwitchPreference(
+        StudioSwitchPreference(
             checked = settings?.automatic ?: true,
             onCheckedChange = updates::setAutomatic,
             title = stringResource(R.string.update_automatic),

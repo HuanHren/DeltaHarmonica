@@ -5,6 +5,9 @@ import android.content.res.Configuration
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.hapticfeedback.HapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.SemanticsActions
@@ -40,6 +43,8 @@ import com.huanhren.deltaharmonica.ui.PlayerProgress
 import com.huanhren.deltaharmonica.ui.NavigationStyle
 import com.huanhren.deltaharmonica.ui.StudioAppearance
 import com.huanhren.deltaharmonica.ui.theme.DeltaTheme
+import com.huanhren.deltaharmonica.ui.theme.PrimaryButton
+import com.huanhren.deltaharmonica.ui.theme.StudioSwitchPreference
 import com.huanhren.deltaharmonica.ui.theme.ThemeMode
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -73,6 +78,72 @@ class ProductUiDeviceTest {
             fixtureHistory.forEach(app.preferences::removeHistory)
             app.preferences.updateAppearance { originalAppearance }
         }
+    }
+
+    @Test fun hapticFeedbackFollowsPreferenceWithoutDuplicatePulses() {
+        startIsolatedMainActivity()
+        val pulses = mutableListOf<HapticFeedbackType>()
+        val recorder = object : HapticFeedback {
+            override fun performHapticFeedback(hapticFeedbackType: HapticFeedbackType) {
+                pulses += hapticFeedbackType
+            }
+        }
+        var clicks = 0
+        instrumentation.runOnMainSync {
+            resumedIsolatedActivity().setContent {
+                val appearance by app.preferences.appearance.collectAsStateWithLifecycle()
+                CompositionLocalProvider(LocalHapticFeedback provides recorder) {
+                    DeltaTheme(appearance) {
+                        Column {
+                            PrimaryButton("Tap", { clicks++ })
+                            StudioSwitchPreference(appearance.blur,
+                                { app.preferences.updateAppearance { copy(blur = it) } }, "Change")
+                        }
+                    }
+                }
+            }
+        }
+        fun pressBoth() {
+            compose.onNodeWithText("Tap").performClick()
+            compose.onNode(isToggleable()).performClick()
+            compose.waitForIdle()
+        }
+        pressBoth()
+        assertEquals(2, pulses.size)
+        compose.runOnIdle { app.preferences.updateAppearance { copy(haptics = false) } }
+        pressBoth()
+        assertEquals(2, pulses.size)
+        compose.runOnIdle { app.preferences.updateAppearance { copy(haptics = true) } }
+        pressBoth()
+        assertEquals(4, pulses.size)
+        assertEquals(3, clicks)
+    }
+
+    @Test fun tabFeedbackOnlyOnActualSelectionChanges() {
+        startIsolatedMainActivity()
+        var pulses = 0
+        val recorder = object : HapticFeedback {
+            override fun performHapticFeedback(hapticFeedbackType: HapticFeedbackType) {
+                pulses++
+            }
+        }
+        instrumentation.runOnMainSync {
+            val activity = resumedIsolatedActivity()
+            activity.setContent {
+                val appearance by app.preferences.appearance.collectAsStateWithLifecycle()
+                CompositionLocalProvider(LocalHapticFeedback provides recorder) {
+                    DeltaTheme(appearance) { AppNavigation(app.model, activity) }
+                }
+            }
+        }
+        compose.waitForTag("nav/settings").performClick().assertIsSelected()
+        compose.waitForTag("nav/settings").performClick()
+        compose.runOnIdle {
+            assertEquals(1, pulses)
+            app.preferences.updateAppearance { copy(haptics = false) }
+        }
+        compose.waitForTag("nav/home").performClick().assertIsSelected()
+        compose.runOnIdle { assertEquals(1, pulses) }
     }
 
     @Test fun navigationAndThemeSurviveRecreation() {

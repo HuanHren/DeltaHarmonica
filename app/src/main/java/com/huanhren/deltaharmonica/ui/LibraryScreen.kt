@@ -75,7 +75,7 @@ import top.yukonga.miuix.kmp.basic.TopAppBar
 import top.yukonga.miuix.kmp.basic.TopAppBarDefaults
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.preference.OverlayDropdownPreference
-import top.yukonga.miuix.kmp.preference.SwitchPreference
+import com.huanhren.deltaharmonica.ui.theme.StudioSwitchPreference
 
 @Composable
 internal fun LibraryScreen(
@@ -548,7 +548,7 @@ internal fun LibraryScreen(
             Modifier.verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(Spacing.small),
         ) {
-            SwitchPreference(
+            StudioSwitchPreference(
                 favoritesOnly,
                 { if (filters) favoritesOnly = it },
                 stringResource(R.string.library_favorites_only),

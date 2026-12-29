@@ -19,7 +19,7 @@ import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.preference.ArrowPreference
-import top.yukonga.miuix.kmp.preference.SwitchPreference
+import com.huanhren.deltaharmonica.ui.theme.StudioSwitchPreference
 
 @Composable
 internal fun DownloadPreferences(songs: SongLibraryRepository) {
@@ -111,7 +111,7 @@ internal fun DownloadPreferences(songs: SongLibraryRepository) {
                 }
             }) {
             Text(label(target), Modifier.testTag("downloads/target"))
-            if (count > 0) SwitchPreference(move, { move = it }, stringResource(R.string.download_move_existing),
+            if (count > 0) StudioSwitchPreference(move, { move = it }, stringResource(R.string.download_move_existing),
                 summary = stringResource(if (move) R.string.download_move_hint else R.string.download_keep_hint))
             Text(stringResource(R.string.download_scope))
         }

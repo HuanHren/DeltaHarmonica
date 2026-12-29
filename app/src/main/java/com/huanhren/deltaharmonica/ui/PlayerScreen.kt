@@ -55,7 +55,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.*
 import top.yukonga.miuix.kmp.preference.ArrowPreference
-import top.yukonga.miuix.kmp.preference.SwitchPreference
+import com.huanhren.deltaharmonica.ui.theme.StudioSwitchPreference
 
 @Composable
 fun PlayerScreen(
@@ -381,7 +381,7 @@ fun PlayerScreen(
                         }
                         val quickOptions: @Composable () -> Unit = {
                             ProductCard {
-                                SwitchPreference(
+                                StudioSwitchPreference(
                                     workspace.skipSemitone,
                                     model::setSkipSemitone,
                                     stringResource(R.string.player_skip_semitone),

@@ -30,7 +30,7 @@ import com.huanhren.deltaharmonica.ui.theme.*
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.preference.SwitchPreference
+import com.huanhren.deltaharmonica.ui.theme.StudioSwitchPreference
 import kotlin.math.*
 
 private val names = listOf("C", "C♯", "D", "D♯", "E", "F", "F♯", "G", "G♯", "A", "A♯", "B")
@@ -54,7 +54,7 @@ internal fun SemanticsPropertyReceiver.previewSeek(player: PreviewPlayer, score:
 internal fun OctaveSwitch(model: AppViewModel, editable: Boolean) {
     val busy by model.libraryBusy.collectAsStateWithLifecycle()
     val importing by model.imports.state.collectAsStateWithLifecycle()
-    SwitchPreference(model.midiWorkspace.equivalentOctave, model::setEquivalentOctave,
+    StudioSwitchPreference(model.midiWorkspace.equivalentOctave, model::setEquivalentOctave,
         stringResource(R.string.preview_octave), summary = stringResource(R.string.preview_octave_summary),
         enabled = editable && !busy && !importing.active, modifier = Modifier.testTag("preview/octave"))
     model.octaveFailure?.let { SupportingText(messageText(it), error = true) }
@@ -96,7 +96,7 @@ internal fun VisualPreview(model: AppViewModel, title: String, editable: Boolean
     val score = s.score
     var zoom by rememberSaveable(w.songId) { mutableFloatStateOf(1f) }
     Text(title, style = StudioTypography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-    SwitchPreference(w.simulatePerformance, { enabled ->
+    StudioSwitchPreference(w.simulatePerformance, { enabled ->
         model.changePlan { simulatePerformance = enabled; invalidatePreview() }
     }, stringResource(R.string.preview_simulated), summary = stringResource(R.string.preview_simulated_hint),
         enabled = editable, modifier = Modifier.testTag("preview/performance"))
@@ -177,12 +177,12 @@ internal fun VisualPreview(model: AppViewModel, title: String, editable: Boolean
         if (score.plan.adjustedSemitoneNotes > 0)
             SupportingText(stringResource(R.string.preview_adjusted, score.plan.adjustedSemitoneNotes))
     } else SupportingText(stringResource(if (w.simulatePerformance) R.string.preview_no_plan else R.string.preview_empty))
-    SwitchPreference(w.optimizeRoot, { value -> model.changePlan { optimizeRoot = value } },
+    StudioSwitchPreference(w.optimizeRoot, { value -> model.changePlan { optimizeRoot = value } },
         stringResource(R.string.preview_optimize_root), summary = stringResource(R.string.preview_optimize_root_hint),
         enabled = editable, modifier = Modifier.testTag("preview/root-timing"))
     val unmapped = w.report?.compatibility?.unmappedCount ?: 0
     if (unmapped > 0) SupportingText(stringResource(R.string.preview_unmapped, unmapped), error = true)
-    SwitchPreference(w.skipSemitone, model::setSkipSemitone,
+    StudioSwitchPreference(w.skipSemitone, model::setSkipSemitone,
         stringResource(R.string.player_skip_semitone), summary = stringResource(R.string.preview_skip_semitone_summary),
         enabled = editable, modifier = Modifier.testTag("preview/skip-semitone"))
     OctaveSwitch(model, editable)

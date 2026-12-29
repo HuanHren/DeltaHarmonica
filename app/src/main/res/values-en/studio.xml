@@ -16,7 +16,10 @@
     <string name="seed_color">Seed colors</string>
     <string name="automatic_color">Automatic color</string>
     <string name="current_color">Current palette: %1$s</string>
-    <string name="visual_effects">Visual effects</string>
+    <string name="visual_effects">Interaction and effects</string>
+    <string name="haptics">Haptic feedback</string>
+    <string name="haptics_detail">Feel a light tap when switching tabs, toggling switches or pressing buttons. Follows system settings.</string>
+    <string name="haptics_aliases">vibration vibrate tactile touch feedback</string>
     <string name="blur_live">Live backdrop blur</string>
     <string name="blur_scope">Softens page content behind the bottom navigation</string>
     <string name="glass_effect">Liquid glass</string>

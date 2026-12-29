@@ -188,6 +188,16 @@ class StudioUiDeviceTest {
         captureStudioFrame(compose, "settings-search-target")
     }
 
+    @Test fun hapticsCanBeDisabledAndReenabledAfterRecreation() {
+        openAppearance()
+        studioSwitch("studio/haptics").performScrollTo().assertIsOn().activate().assertIsOff()
+        assertFalse(PlayerPreferences(app).appearance.value.haptics)
+        recreateActivity()
+        compose.waitForTag("studio/settings/page/appearance", displayed = true)
+        studioSwitch("studio/haptics").performScrollTo().assertIsOff().activate().assertIsOn()
+        assertTrue(PlayerPreferences(app).appearance.value.haptics)
+    }
+
     @Test fun allThemeModesAndSeedsAreSelectableAndPersisted() {
         openAppearance()
         compose.onNodeWithTag("studio/theme-preview/LIGHT").assertIsSelected()

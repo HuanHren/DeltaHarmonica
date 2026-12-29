@@ -58,6 +58,7 @@ internal enum class SettingsEntry(
     DYNAMIC_COLOR(SettingsPage.APPEARANCE, R.string.dynamic_color, "studio/settings/color"),
     BLUR(SettingsPage.APPEARANCE, R.string.blur_live, "studio/blur"),
     GLASS(SettingsPage.APPEARANCE, R.string.glass_effect, "studio/glass"),
+    HAPTICS(SettingsPage.APPEARANCE, R.string.haptics, "studio/haptics", R.string.haptics_aliases),
     ANIMATION(SettingsPage.APPEARANCE, R.string.reduced_effects, "studio/reduce-effects", R.string.settings_animation_aliases),
     NAVIGATION(SettingsPage.APPEARANCE, R.string.settings_navigation_style, "studio/navigation-style", R.string.settings_navigation_aliases),
     NAV_LABELS(SettingsPage.APPEARANCE, R.string.show_labels, "studio/labels"),

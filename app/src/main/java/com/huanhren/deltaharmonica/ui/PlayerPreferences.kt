@@ -30,6 +30,7 @@ class PlayerPreferences internal constructor(private val storage: SharedPreferen
             hideOnScroll = storage.getBoolean("hide_navigation_on_scroll", true),
             blur = storage.getBoolean("studio_blur", true),
             glass = storage.getBoolean("studio_glass", true),
+            haptics = storage.getBoolean("studio_haptics", true),
             reducedEffects = storage.getBoolean("studio_reduce_effects", false),
             predictiveBack = storage.getBoolean("predictive_back", true),
             language = storedEnum("language", StudioLanguage.SYSTEM),
@@ -81,6 +82,7 @@ class PlayerPreferences internal constructor(private val storage: SharedPreferen
             .putBoolean("hide_navigation_on_scroll", next.hideOnScroll)
             .putBoolean("studio_blur", next.blur)
             .putBoolean("studio_glass", next.glass)
+            .putBoolean("studio_haptics", next.haptics)
             .putBoolean("studio_reduce_effects", next.reducedEffects)
             .putFloat("studio_scale", next.scale)
             .putBoolean("predictive_back", next.predictiveBack)

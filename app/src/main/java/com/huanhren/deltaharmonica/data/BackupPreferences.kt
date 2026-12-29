@@ -24,7 +24,7 @@ internal class BackupPreferences(private val app: DeltaHarmonicaApp) {
             "theme", "seed", "home_layout", "language", "launcher", "navigation_style",
             "default_range", "input_backend" -> "text"
             "navigation_labels", "hide_navigation_on_scroll", "studio_blur", "studio_glass",
-            "studio_reduce_effects", "predictive_back", "equivalent_octave", "skip_semitone",
+            "studio_reduce_effects", "studio_haptics", "predictive_back", "equivalent_octave", "skip_semitone",
             "volume_stop", "accessibility_volume_pause", "fast" -> "bool"
             "studio_tabs" -> "set"
             "studio_scale" -> "float"

@@ -63,7 +63,7 @@ internal fun TextAction(
 ) {
     val colors = MiuixTheme.colorScheme
     Button(
-        onClick = onClick,
+        onClick = withTapFeedback(onClick),
         modifier = modifier,
         enabled = enabled,
         minWidth = Spacing.touchTarget,
@@ -87,7 +87,7 @@ internal fun SecondaryAction(
     content: @Composable RowScope.() -> Unit,
 ) {
     Button(
-        onClick = onClick,
+        onClick = withTapFeedback(onClick),
         modifier = modifier,
         enabled = enabled,
         minWidth = Spacing.touchTarget,

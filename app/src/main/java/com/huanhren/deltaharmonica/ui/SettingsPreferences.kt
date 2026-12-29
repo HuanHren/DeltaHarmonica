@@ -9,6 +9,10 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
 import android.os.Build
+import android.view.HapticFeedbackConstants
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.LocalHapticFeedback
+import top.yukonga.miuix.kmp.preference.SwitchPreference
 import android.provider.Settings
 import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedVisibility
@@ -67,7 +71,7 @@ import top.yukonga.miuix.kmp.basic.Slider
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.preference.OverlayDropdownPreference
-import top.yukonga.miuix.kmp.preference.SwitchPreference
+import com.huanhren.deltaharmonica.ui.theme.StudioSwitchPreference
 import kotlin.math.roundToInt
 
 @Composable
@@ -85,7 +89,7 @@ internal fun PlaybackPreferences(state: AppUiState, model: AppViewModel) {
             Modifier.settingsAnchor(SettingsEntry.DEFAULT_SPEED).padding(horizontal = Spacing.card, vertical = Spacing.small),
             onChange = model::setDefaultSpeed)
         Column(Modifier.settingsAnchor(SettingsEntry.OCTAVE)) { OctaveSwitch(model, idle) }
-        SwitchPreference(model.midiWorkspace.skipSemitone, model::setSkipSemitone, stringResource(R.string.player_skip_semitone),
+        StudioSwitchPreference(model.midiWorkspace.skipSemitone, model::setSkipSemitone, stringResource(R.string.player_skip_semitone),
             summary = stringResource(R.string.player_skip_semitone_summary), enabled = idle,
             modifier = Modifier.settingsAnchor(SettingsEntry.SKIP_SEMITONE))
     }
@@ -105,10 +109,10 @@ internal fun PlaybackPreferences(state: AppUiState, model: AppViewModel) {
         }
     }
     PreferenceGroup(R.string.settings_volume_shortcuts) {
-        SwitchPreference(volumeStop, { preferences?.setVolumeStop(it) }, stringResource(R.string.volume_stop),
+        StudioSwitchPreference(volumeStop, { preferences?.setVolumeStop(it) }, stringResource(R.string.volume_stop),
             summary = stringResource(R.string.volume_stop_summary), enabled = idle,
             modifier = Modifier.settingsAnchor(SettingsEntry.VOLUME_STOP))
-        SwitchPreference(volumePause, { preferences?.setVolumePause(it) }, stringResource(R.string.volume_pause),
+        StudioSwitchPreference(volumePause, { preferences?.setVolumePause(it) }, stringResource(R.string.volume_pause),
             summary = stringResource(R.string.volume_pause_summary), enabled = idle,
             modifier = Modifier.settingsAnchor(SettingsEntry.VOLUME_PAUSE))
     }
@@ -572,11 +576,20 @@ internal fun AppearancePreferences(preferences: PlayerPreferences?) {
         SeedPicker(appearance.seed, Modifier.settingsAnchor(SettingsEntry.DYNAMIC_COLOR)) { seed -> update { copy(seed = seed) } }
     }
     PreferenceGroup(R.string.visual_effects) {
-        SwitchPreference(appearance.blur, { update { copy(blur = it) } }, stringResource(R.string.blur_live),
+        val view = LocalView.current
+        // Preview only when enabling. The current theme still reflects the old value.
+        CompositionLocalProvider(LocalHapticFeedback provides SilentHaptics) {
+            SwitchPreference(appearance.haptics, { enabled ->
+                update { copy(haptics = enabled) }
+                if (enabled) view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+            }, stringResource(R.string.haptics), modifier = Modifier.settingsAnchor(SettingsEntry.HAPTICS),
+                summary = stringResource(R.string.haptics_detail), enabled = preferences != null)
+        }
+        StudioSwitchPreference(appearance.blur, { update { copy(blur = it) } }, stringResource(R.string.blur_live),
             modifier = Modifier.settingsAnchor(SettingsEntry.BLUR), summary = stringResource(R.string.blur_scope))
-        SwitchPreference(appearance.glass, { update { copy(glass = it) } }, stringResource(R.string.glass_effect),
+        StudioSwitchPreference(appearance.glass, { update { copy(glass = it) } }, stringResource(R.string.glass_effect),
             modifier = Modifier.settingsAnchor(SettingsEntry.GLASS), summary = stringResource(R.string.glass_scope))
-        SwitchPreference(appearance.reducedEffects, { update { copy(reducedEffects = it) } }, stringResource(R.string.reduced_effects),
+        StudioSwitchPreference(appearance.reducedEffects, { update { copy(reducedEffects = it) } }, stringResource(R.string.reduced_effects),
             modifier = Modifier.settingsAnchor(SettingsEntry.ANIMATION))
         if (Build.VERSION.SDK_INT < 33) SupportingText(stringResource(R.string.visual_fallback), Modifier.padding(horizontal = Spacing.card))
     }
@@ -587,11 +600,11 @@ internal fun AppearancePreferences(preferences: PlayerPreferences?) {
             modifier = Modifier.settingsAnchor(SettingsEntry.NAVIGATION),
             onSelectedIndexChange = { index -> update { copy(navigationStyle = NavigationStyle.entries[index]) } },
         )
-        SwitchPreference(appearance.showLabels, { update { copy(showLabels = it) } }, stringResource(R.string.show_labels),
+        StudioSwitchPreference(appearance.showLabels, { update { copy(showLabels = it) } }, stringResource(R.string.show_labels),
             modifier = Modifier.settingsAnchor(SettingsEntry.NAV_LABELS))
-        SwitchPreference(appearance.hideOnScroll, { update { copy(hideOnScroll = it) } }, stringResource(R.string.hide_nav_scroll),
+        StudioSwitchPreference(appearance.hideOnScroll, { update { copy(hideOnScroll = it) } }, stringResource(R.string.hide_nav_scroll),
             modifier = Modifier.settingsAnchor(SettingsEntry.NAV_SCROLL))
-        SwitchPreference(appearance.predictiveBack, { update { copy(predictiveBack = it) } },
+        StudioSwitchPreference(appearance.predictiveBack, { update { copy(predictiveBack = it) } },
             stringResource(R.string.predictive_back), summary = stringResource(R.string.predictive_detail),
             modifier = Modifier.settingsAnchor(SettingsEntry.BACK_GESTURE), enabled = Build.VERSION.SDK_INT >= 34)
     }

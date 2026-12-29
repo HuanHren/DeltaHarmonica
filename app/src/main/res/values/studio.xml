@@ -16,7 +16,10 @@
     <string name="seed_color">种子颜色</string>
     <string name="automatic_color">自动配色</string>
     <string name="current_color">当前配色：%1$s</string>
-    <string name="visual_effects">视觉效果</string>
+    <string name="visual_effects">交互与效果</string>
+    <string name="haptics">触感反馈</string>
+    <string name="haptics_detail">切换页面、操作开关或点击按钮时轻振，遵循系统设置</string>
+    <string name="haptics_aliases">振动 震动 轻振 触觉 触摸反馈</string>
     <string name="blur_live">实时背景模糊</string>
     <string name="blur_scope">模糊底部导航后方的页面内容</string>
     <string name="glass_effect">液态玻璃</string>

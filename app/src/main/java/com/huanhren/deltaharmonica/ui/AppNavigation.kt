@@ -22,6 +22,8 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.geometry.Offset
@@ -181,6 +183,12 @@ fun AppNavigation(model: AppViewModel, activity: Activity) {
         }
         applyTabMetadata(next)
     }
+    val tabHaptics by rememberUpdatedState(LocalHapticFeedback.current)
+    fun selectTab(next: StudioTab) {
+        if (nav.currentDestination?.route == next.route) return
+        tabHaptics.performHapticFeedback(HapticFeedbackType.VirtualKey)
+        tab(next)
+    }
     fun openSettingsFromSource() {
         if (nav.currentDestination?.route == StudioTab.SETTINGS.route) return
         nav.navigate(StudioTab.SETTINGS.route) { launchSingleTop = true }
@@ -305,7 +313,7 @@ fun AppNavigation(model: AppViewModel, activity: Activity) {
         if (showBottomBar) {
             CompositionLocalProvider(LocalStudioBackdrop provides backdrop) {
                 StudioBottomBar(appearance.tabs, primary, appearance.showLabels, barHeight,
-                    appearance.navigationStyle, onSelect = ::tab)
+                    appearance.navigationStyle, onSelect = ::selectTab)
             }
         }
     }
@@ -326,7 +334,7 @@ fun AppNavigation(model: AppViewModel, activity: Activity) {
                     fadeIn(MusicMotion.tabFadeSpring()) else EnterTransition.None,
                 exit = ExitTransition.None,
             ) {
-                StudioRail(primary, appearance.showLabels, ::tab)
+                StudioRail(primary, appearance.showLabels, ::selectTab)
             }
             NavigationViewport(bottomBar, hiddenFraction, floating && effects.glass, feedback.takeUnless { modalIsolated || immersive }) {
                 Box(Modifier.fillMaxSize()

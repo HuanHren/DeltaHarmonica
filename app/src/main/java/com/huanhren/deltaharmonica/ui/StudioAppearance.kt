@@ -33,6 +33,7 @@ data class StudioAppearance(
     val blur: Boolean = true,
     val glass: Boolean = true,
     val reducedEffects: Boolean = false,
+    val haptics: Boolean = true,
     val scale: Float = 1f,
     val predictiveBack: Boolean = true,
     val language: StudioLanguage = StudioLanguage.SYSTEM,

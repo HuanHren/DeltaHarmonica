@@ -6,6 +6,19 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class StudioAppearanceTest {
+    @Test fun hapticsDefaultOnAndPersistIndependentlyOfAnimation() {
+        val storage = MapSharedPreferences()
+        val prefs = PlayerPreferences(storage)
+        assertTrue(prefs.appearance.value.haptics)
+        prefs.updateAppearance { copy(haptics = false, reducedEffects = true) }
+        val reopened = PlayerPreferences(storage)
+        assertFalse(reopened.appearance.value.haptics)
+        reopened.updateAppearance { copy(haptics = true) }
+        val restored = PlayerPreferences(storage).appearance.value
+        assertTrue(restored.haptics)
+        assertTrue(restored.reducedEffects)
+    }
+
     @Test fun pitchOptionsDefaultOnAndRememberIndependentChoices() {
         val storage = MapSharedPreferences()
         val prefs = PlayerPreferences(storage)

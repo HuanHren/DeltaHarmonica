@@ -5,6 +5,14 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class SettingsSearchTest {
+    @Test fun hapticsSearchOpensAppearance() {
+        val hit = searchSettings("振动", SettingsEntry.entries) {
+            if (it == R.string.haptics_aliases) "振动 震动" else ""
+        }.single()
+        assertEquals(SettingsPage.APPEARANCE, hit.page)
+        assertEquals("studio/haptics", hit.anchor)
+    }
+
     @Test fun equivalentOctaveIsDiscoverableInPlaybackSettings() {
         val hits = searchSettings("八度", SettingsEntry.entries) {
             if (it == R.string.preview_octave) "等价八度" else ""
