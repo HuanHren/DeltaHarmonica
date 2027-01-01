@@ -19,6 +19,24 @@ class PlaybackSessionManagerTest {
         manager.close()
     }
 
+    @Test fun repeatedHardwarePauseRetainsProgressAndOnlyPlayResumes() {
+        val manager = PlaybackSessionManager()
+        val owner = requireNotNull(manager.beginSession("synthetic") {})
+        val runner = PlaybackRunner()
+        assertTrue(manager.attachRunner(owner, runner))
+        manager.progress.value = PlaybackProgress(total = 3, completed = 1, phase = PlaybackStatus.PLAYING)
+        repeat(2) { assertTrue(manager.pausePlayback(owner)) }
+        assertTrue(runner.pauseRequested)
+        assertFalse(runner.stopRequested)
+        assertEquals(1, manager.progress.value.completed)
+        manager.progress.value = manager.progress.value.copy(phase = PlaybackStatus.PAUSED)
+        assertTrue(manager.pausePlayback(owner))
+        assertTrue(runner.pauseRequested)
+        assertTrue(manager.togglePause())
+        assertFalse(runner.pauseRequested)
+        assertEquals(1, manager.progress.value.completed)
+    }
+
     @Test fun independentOwnersCannotStopEachOtherAndCloseIsIdempotent() {
         val a = PlaybackSessionManager()
         val b = PlaybackSessionManager()

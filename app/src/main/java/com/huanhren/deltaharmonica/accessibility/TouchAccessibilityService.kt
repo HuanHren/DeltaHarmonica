@@ -66,7 +66,8 @@ class TouchAccessibilityService : AccessibilityService() {
             KeyEvent.ACTION_DOWN -> key.down(event.deviceId, event.downTime, repeated = event.repeatCount > 0) {
                 val owner = application as DeltaHarmonicaApp
                 val preferences = owner.preferences
-                if (key === stopKey) preferences.volumeStop.value && owner.playback.stopPlayback(PlaybackStopOrigin.VOLUME_KEY)
+                if (owner.playback.activeInput == PlaybackInput.ROOT) owner.playback.pausePlayback()
+                else if (key === stopKey) preferences.volumeStop.value && owner.playback.stopPlayback(PlaybackStopOrigin.VOLUME_KEY)
                 else preferences.volumePause.value &&
                     owner.playback.activeInput == PlaybackInput.ACCESSIBILITY &&
                     focusedPackage() == FocusedWindow.GAME_PACKAGE &&

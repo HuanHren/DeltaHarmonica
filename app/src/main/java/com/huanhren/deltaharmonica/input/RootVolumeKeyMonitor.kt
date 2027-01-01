@@ -3,7 +3,7 @@ package com.huanhren.deltaharmonica.input
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
 
-/** Observes volume-down presses from built-in key drivers while a Root playback session is open. */
+/** Observes physical volume-up, volume-down and power presses from built-in key drivers while a Root playback session is open. */
 internal class RootVolumeKeyMonitor private constructor(private val readers: List<Reader>) {
     private data class Reader(val process: Process, val thread: Thread)
 
@@ -23,7 +23,9 @@ internal class RootVolumeKeyMonitor private constructor(private val readers: Lis
 
     companion object {
         private val deviceLine = Regex("""add device \d+: (/dev/input/event\d+)""")
-        private val volumeDown = Regex("""\bEV_KEY\s+KEY_VOLUMEDOWN\s+DOWN\b""")
+        private val pauseKeyPress = Regex("""\bEV_KEY\s+KEY_(?:VOLUMEDOWN|VOLUMEUP|POWER)\s+DOWN\b""")
+        private val pauseKeyCapability = Regex("""\bKEY_(?:VOLUMEDOWN|VOLUMEUP|POWER)\b""")
+        internal fun isPausePress(line: String): Boolean = pauseKeyPress.containsMatchIn(line)
         private val builtInDrivers = setOf("pmic_resin", "gpio-keys", "mtk-kpd", "qpnp_pon")
 
         fun start(onPress: () -> Unit): RootVolumeKeyMonitor? {
@@ -37,7 +39,7 @@ internal class RootVolumeKeyMonitor private constructor(private val readers: Lis
                     val reader = Thread({
                         val _ = runCatching {
                             process.inputStream.bufferedReader().useLines { lines ->
-                                lines.forEach { if (volumeDown.containsMatchIn(it)) onPress() }
+                                lines.forEach { if (isPausePress(it)) onPress() }
                             }
                         }
                     }, "DeltaRootVolume").apply { isDaemon = true; start() }
@@ -68,7 +70,7 @@ internal class RootVolumeKeyMonitor private constructor(private val readers: Lis
             val section = listing.substring(device.range.last + 1, end)
             val name = section.lineSequence().firstOrNull { it.trimStart().startsWith("name:") }
                 ?.substringAfter('"')?.substringBefore('"')
-            device.groupValues[1].takeIf { name in builtInDrivers && "KEY_VOLUMEDOWN" in section }
+            device.groupValues[1].takeIf { name in builtInDrivers && pauseKeyCapability.containsMatchIn(section) }
         }.toList()
     }
 }

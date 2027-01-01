@@ -68,6 +68,24 @@ class RootSessionRecoveryTest {
         println(f.backend.diagnosticReport())
     }
 
+    @Test fun aSecondUserPlayRechecksTransientActiveTouchesWithoutVisitingSettings() = runBlocking {
+        val f = Fixture()
+        assertTrue(f.backend.checkAccess().available)
+        val a = requireNotNull(f.backend.openTouch(1000))
+        f.latest.crashOnPlay = true
+        assertTrue(a.play(gesture) is TapResult.Unavailable)
+        assertFalse(f.backend.closeTouch(a).confirmed)
+        assertFalse(f.backend.checkAccessForUse().available)
+        assertEquals(RootRecoveryResult.DISPATCHER_UNCONFIRMED, f.backend.sessionState.value.recoveryResult)
+        // Android has released the old touch; new Play must recheck, not reuse the failure.
+        f.touchActive = false
+        assertTrue(f.backend.checkAccessForUse().available)
+        val b = requireNotNull(f.backend.openTouch(1000))
+        assertEquals(TapResult.Completed, b.play(gesture))
+        assertEquals(RootCleanup.ACKNOWLEDGED, f.backend.closeTouch(b))
+        f.assertIdle()
+    }
+
     @Test fun concurrentCleanupWaitsForSameOwnerAndCannotUnlockNewSession() = runBlocking {
         val f = Fixture()
         f.backend.checkAccess()

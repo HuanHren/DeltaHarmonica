@@ -68,6 +68,7 @@ internal class RootGestureConnection(
     @Volatile private var usable = true
     @Volatile private var volumeStopped = false
     private val volumeStopNotified = AtomicBoolean()
+    private val hardwarePausePending = AtomicBoolean()
     @Volatile var helperIdentity: RootHelperIdentity? = null
         private set
     @Volatile var uncertainPointerIds: Set<Int>? = null
@@ -163,6 +164,13 @@ internal class RootGestureConnection(
                 } else abortPipe(RootDispatcherFault.PROTOCOL_ERROR)
                 return false
             }
+            reply.startsWith("PAUSE_KEY ") -> {
+                val timestamp = reply.substringAfter(' ').takeIf { it.toLongOrNull()?.let { time -> time >= 0 } == true }
+                if (timestamp != null) {
+                    hardwarePausePending.set(true)
+                    postVolumeStop(timestamp, ::notifyHardwarePause)
+                }
+            }
             reply.startsWith("VOLUME ") -> {
                 val timestamp = reply.substringAfter(' ').takeIf { it.toLongOrNull()?.let { time -> time >= 0 } == true }
                 if (timestamp != null) {
@@ -237,6 +245,10 @@ internal class RootGestureConnection(
         val dispatcher = dispatcherId ?: return CommandWrite.FAILED
         return commands.send(RootSequenceProtocol.encodeFrame(sessionId, dispatcher, operation, payload), priority, unlessStopped)
             .also { if (it == CommandWrite.FAILED && !shutdown.isCompleted) abortPipe(RootDispatcherFault.PIPE_FAILED) }
+    }
+
+    private fun notifyHardwarePause() {
+        if (hardwarePausePending.getAndSet(false)) onVolumeDown?.invoke()
     }
 
     private fun notifyVolumeStop() {
@@ -589,6 +601,7 @@ internal class RootGestureConnection(
                 when (parts[0]) {
                     "PAUSED" -> {
                         if (parts.size != 1 || origin == null || !helperPaused.compareAndSet(false, true)) break
+                        notifyHardwarePause()
                         onPaused()
                     }
                     "RESUMED" -> {

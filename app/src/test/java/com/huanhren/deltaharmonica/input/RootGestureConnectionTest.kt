@@ -203,6 +203,39 @@ class RootGestureConnectionTest {
         )
     }
 
+    @Test fun hardwarePauseKeepsTheSameSequenceAndResumesOnlyAfterAnExplicitResumeRequest() {
+        val pause = AtomicBoolean()
+        val pauses = AtomicInteger()
+        fixture(
+            onVolumeDown = { pause.set(true) },
+            postVolumeStop = { _, callback -> callback() },
+            peer = {
+                acceptSingleNote()
+                expect("SEQ 1 RUN 0")
+                reply("SEQ 1 START 1000")
+                reply("PAUSE_KEY 1020")
+                expect("SEQ 1 PAUSE")
+                reply("SEQ 1 PAUSED")
+                expect("SEQ 1 RESUME")
+                reply("SEQ 1 RESUMED")
+                reply("SEQ 1 EVENT 0 OK 1100 1100 1145")
+                reply("SEQ 1 END OK 1")
+                acknowledgeEof()
+            },
+            client = {
+                val result = playSequence(listOf(note), { false }, pause::get, { _, _, _ -> }, {
+                    assertTrue(pause.get())
+                    pauses.incrementAndGet()
+                    pause.set(false) // Explicit user resume.
+                }, {})
+                assertEquals(1, pauses.get())
+                assertEquals(TapResult.Completed, result.result)
+                assertEquals(1, result.completed)
+                assertEquals(RootCleanup.ACKNOWLEDGED, close())
+            },
+        )
+    }
+
     @Test fun aBlockedCommandWriterTriggersOneProcessTeardownWithoutFakingTheReceipt() = runBlocking {
         val ready = "DELTA $SESSION_ID $DISPATCHER_ID 0 READY ${RootSequenceProtocol.VERSION} 73 190892\n"
         val writing = CountDownLatch(1)

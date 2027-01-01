@@ -95,8 +95,8 @@
     <string name="root_checking">正在检查 Root…</string>
     <string name="refresh_state">刷新状态</string>
     <string name="default_speed">默认速度</string>
-    <string name="volume_stop">音量减停止</string>
-    <string name="volume_stop_summary">演奏中按音量减可停止后续触摸。</string>
+    <string name="volume_stop">无障碍：音量减停止</string>
+    <string name="volume_stop_summary">仅无障碍演奏。Root 演奏时音量加、音量减及电源键均暂停。</string>
     <string name="permissions">权限管理</string>
     <string name="overlay_granted">悬浮窗已授权。</string>
     <string name="overlay_missing">悬浮窗未授权。请允许 DeltaHarmonica 显示在其他应用上层。</string>
@@ -115,6 +115,6 @@
     <string name="engine_checking">未连接或尚未检查</string>
     <string name="engine_root_enabled">可用 · 已获得 Root 授权</string>
     <string name="engine_accessibility_ready">可用 · 无障碍服务已连接</string>
-    <string name="volume_pause">音量加暂停或继续</string>
+    <string name="volume_pause">无障碍：音量加暂停或继续</string>
     <string name="volume_pause_summary">使用无障碍输入时，在游戏内按音量加可在当前音符结束后暂停，或继续演奏。</string>
 </resources>

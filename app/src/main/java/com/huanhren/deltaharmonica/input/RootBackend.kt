@@ -101,7 +101,7 @@ class RootBackend internal constructor(
             session.phase == RootSessionPhase.RECOVERING ->
                 BackendStatus(BackendAvailability.NOT_CONNECTED, "正在恢复 Root 输入状态…", MessageCode.ROOT_RECOVERING)
             session.recoveryRequired ->
-                BackendStatus(BackendAvailability.NOT_CONNECTED, "Root 触控释放待确认，可在设置中恢复 Root 输入状态", MessageCode.MUSIC_BACKEND_ROOT_RELEASE)
+                BackendStatus(BackendAvailability.NOT_CONNECTED, "上次 Root 触控释放未确认，请松开屏幕再点播放重试", MessageCode.MUSIC_BACKEND_ROOT_RELEASE)
             state.checking -> BackendStatus(BackendAvailability.NOT_CONNECTED, "正在检查 Root 授权…", MessageCode.MUSIC_BACKEND_ROOT_CHECK)
             state.verified -> BackendStatus(BackendAvailability.AVAILABLE, "可用 · 已获得 Root 授权", MessageCode.MUSIC_BACKEND_ROOT_AVAILABLE)
             else -> BackendStatus(BackendAvailability.NOT_ENABLED, state.failure ?: when (state.authorization) {
@@ -351,6 +351,10 @@ class RootBackend internal constructor(
         } finally {
             try {
                 if (recoveryRecord != null) {
+                    // A transient busy input dispatcher is not a permanent verdict. The next explicit
+                    // Play/test action may recheck it without forcing a Settings visit or reboot.
+                    // Unknown helper identity, authorization loss and real command timeouts stay fail-closed.
+                    if (outcome == RootRecoveryResult.DISPATCHER_UNCONFIRMED) automaticRetryRecord = null
                     val detail = if (outcome == RootRecoveryResult.RETRY_LIMIT) "${outcome.name} / ${lastProbe?.name}" else outcome.name
                     publish(RootSessionPhase.RECOVERY_REQUIRED, record.sessionId, detail, record.helper, attempts,
                         recoveryResult = outcome)

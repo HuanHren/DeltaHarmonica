@@ -95,8 +95,8 @@
     <string name="root_checking">Checking Root access…</string>
     <string name="refresh_state">Refresh status</string>
     <string name="default_speed">Default speed</string>
-    <string name="volume_stop">Stop with volume down</string>
-    <string name="volume_stop_summary">Press volume down during playback to stop further input.</string>
+    <string name="volume_stop">Accessibility: stop with volume down</string>
+    <string name="volume_stop_summary">Accessibility playback only. Root playback pauses with volume up, volume down or the power key.</string>
     <string name="permissions">Permissions</string>
     <string name="overlay_granted">Overlay permission granted.</string>
     <string name="overlay_missing">Allow DeltaHarmonica to display over other apps.</string>
@@ -115,6 +115,6 @@
     <string name="engine_checking">Disconnected or unchecked</string>
     <string name="engine_root_enabled">Ready · Root authorized</string>
     <string name="engine_accessibility_ready">Ready · Accessibility connected</string>
-    <string name="volume_pause">Pause or resume with volume up</string>
+    <string name="volume_pause">Accessibility: pause or resume with volume up</string>
     <string name="volume_pause_summary">With Accessibility input, use volume up in the game to pause after the current note or resume.</string>
 </resources>

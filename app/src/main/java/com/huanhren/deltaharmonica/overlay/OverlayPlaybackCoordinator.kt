@@ -135,7 +135,7 @@ internal class OverlayPlaybackCoordinator(private val host: CalibrationOverlaySe
             val prepared = sessions.pending ?: return reject("请重新选择曲目并开始")
             val draft = layout ?: return reject("布局不可用，请重新打开校准")
             val before = snapshot ?: return reject("屏幕信息不可用，请返回游戏后重试")
-            val gameWindow = focus.observation.window
+            var gameWindow = focus.observation.window
             val app = application as DeltaHarmonicaApp
             val backend = app.accessibilityBackend
             val root = app.rootBackend
@@ -214,7 +214,6 @@ internal class OverlayPlaybackCoordinator(private val host: CalibrationOverlaySe
                 var accessibilityGestureActive = false
                 var resumingControls = false
                 var pausedState: InstrumentRuntimeState? = null
-                var resumeConfirmedUntil = -1L
                 var queuedTrack: String? = null
                 var touch: RootGestureConnection? = null
                 var rootSessionId: String? = null
@@ -357,9 +356,9 @@ internal class OverlayPlaybackCoordinator(private val host: CalibrationOverlaySe
                     runner.requestStop(PlaybackStopOrigin.ENVIRONMENT_CHANGED)
                     Log.w("DeltaPlayback", "session=$sessionId environmentAbort=$reason")
                 }
-                fun environmentValid(): Boolean {
+                fun environmentReason(): PlaybackEnvironmentAbort? {
                     val focus = focus.observation
-                    val reason = when {
+                    return when {
                         destroyed -> PlaybackEnvironmentAbort.OVERLAY_CLOSED
                         playbackDisplayInvalidated || displaySnapshot(host) != before -> PlaybackEnvironmentAbort.DISPLAY_CHANGED
                         !(if (touch != null) root.status().available else backend.status().available) -> PlaybackEnvironmentAbort.BACKEND_UNAVAILABLE
@@ -371,8 +370,27 @@ internal class OverlayPlaybackCoordinator(private val host: CalibrationOverlaySe
                         input == PlaybackInput.ROOT && focus.window != gameWindow -> PlaybackEnvironmentAbort.GAME_WINDOW_CHANGED
                         else -> null
                     }
-                    reason?.let(::recordEnvironmentAbort)
-                    return reason == null
+                }
+                fun requestPauseOnly() {
+                    if (sessions.pausePlayback(owner)) updateSessionBar()
+                }
+                fun environmentValid(): Boolean {
+                    val reason = environmentReason() ?: return true
+                    // A locked/noninteractive screen requests a pause, not an automatic resume.
+                    // While the Root sequence is paused, temporary loss of game focus is expected.
+                    // Never relax display calibration, backend, or overlay-permission checks.
+                    if (touch != null && fresh.rootTiming != null) {
+                        if (reason == PlaybackEnvironmentAbort.SCREEN_OFF || reason == PlaybackEnvironmentAbort.SCREEN_LOCKED) {
+                            requestPauseOnly()
+                            return true
+                        }
+                        if (runner.pauseRequested && reason in setOf(
+                                PlaybackEnvironmentAbort.GAME_FOCUS_LOST, PlaybackEnvironmentAbort.GAME_FOCUS_STALE,
+                                PlaybackEnvironmentAbort.GAME_WINDOW_CHANGED,
+                            )) return true
+                    }
+                    recordEnvironmentAbort(reason)
+                    return false
                 }
                 suspend fun prepareResume() {
                     resumingControls = true
@@ -425,10 +443,7 @@ internal class OverlayPlaybackCoordinator(private val host: CalibrationOverlaySe
                     if (stopBeforeDispatch()) return@launch
                     if (input == PlaybackInput.ROOT) {
                         touch = gameUid()?.let { uid ->
-                            val volumeStop: (() -> Unit)? = if (app.preferences.volumeStop.value) ({
-                                sessions.stopPlayback(owner, PlaybackStopOrigin.VOLUME_KEY)
-                            }) else null
-                            root.openTouch(uid, volumeStop)
+                            root.openTouch(uid, ::requestPauseOnly)
                         }
                         rootSessionId = root.sessionState.value.id.takeIf { touch != null }
                         rootSessionId?.let { sessionId = it }
@@ -563,30 +578,15 @@ internal class OverlayPlaybackCoordinator(private val host: CalibrationOverlaySe
                             val current = sessions.progress.value
                             if (phase == PlaybackPhase.PAUSED && continuousSequence != null) {
                                 pausedState = runtimeState
-                                resumeConfirmedUntil = -1L
                                 sessions.confirmResume = {
-                                    val expected = pausedState
-                                    val validEnvironment = environmentValid()
-                                    val controlsMatch = expected != null && expected == runtimeState && expected.semitoneEnabled != null
-                                    if (!validEnvironment || !controlsMatch) {
-                                        if (!controlsMatch) recordEnvironmentAbort(PlaybackEnvironmentAbort.RESUME_STATE_CHANGED)
-                                        runtimeState = runtimeState.reset()
-                                        sessions.stopPlayback(owner, PlaybackStopOrigin.ENVIRONMENT_CHANGED)
-                                        false
-                                    } else {
-                                        val now = android.os.SystemClock.uptimeMillis()
-                                        if (now <= resumeConfirmedUntil) {
-                                            resumeConfirmedUntil = -1L
-                                            true
-                                        } else {
-                                            resumeConfirmedUntil = now + 15_000L
-                                            val message = withStudioLocale().getString(R.string.session_root_confirm_resume,
-                                                expected.pitchRegion?.name ?: "—",
-                                                overlayText(if (expected.semitoneEnabled) R.string.session_semitone_on else R.string.session_semitone_off))
-                                            Toast.makeText(host, message, Toast.LENGTH_LONG).show()
-                                            false
-                                        }
+                                    // Explicit Play may adopt a recreated window of the same game after unlock.
+                                    if (environmentReason() == PlaybackEnvironmentAbort.GAME_WINDOW_CHANGED) {
+                                        gameWindow = focus.observation.window
                                     }
+                                    val ready = environmentReason() == null &&
+                                        pausedState == runtimeState && runtimeState.semitoneEnabled != null
+                                    if (!ready) Toast.makeText(host, "请返回演奏界面后继续", Toast.LENGTH_SHORT).show()
+                                    ready
                                 }
                             }
                             if (phase == PlaybackPhase.RESUMED) sessions.confirmResume = null
@@ -686,14 +686,16 @@ internal class OverlayPlaybackCoordinator(private val host: CalibrationOverlaySe
                                         rootSequenceStarted = it
                                         val progress = sessions.progress.value
                                         if (sessions.owns(owner) && !runner.stopRequested) {
-                                            sessions.progress.value = progress.copy(phase = PlaybackStatus.PLAYING, state = "正在演奏")
+                                            sessions.progress.value = if (runner.pauseRequested) {
+                                                progress.copy(phase = PlaybackStatus.PAUSING, state = "等待当前音符释放")
+                                            } else progress.copy(phase = PlaybackStatus.PLAYING, state = "正在演奏")
                                             updateSessionBar()
                                         }
                                     },
                                     beforeResume = {
                                         withTimeoutOrNull(2_000L) {
                                             prepareResume()
-                                            val validEnvironment = environmentValid()
+                                            val validEnvironment = environmentReason() == null
                                             val controlsMatch = pausedState == runtimeState && runtimeState.semitoneEnabled != null
                                             if (!controlsMatch) recordEnvironmentAbort(PlaybackEnvironmentAbort.RESUME_STATE_CHANGED)
                                             validEnvironment && controlsMatch
@@ -748,7 +750,7 @@ internal class OverlayPlaybackCoordinator(private val host: CalibrationOverlaySe
                     val finalOutcome = outcome
                     val failure = when {
                         root.releaseUncertain -> root.status().message
-                        cleanup?.confirmed == false -> "Root 清理未确认，请在设置中恢复 Root 输入状态"
+                        cleanup?.confirmed == false -> "Root 清理未确认，请松开屏幕再点播放重试"
                         cleanup == RootCleanup.OBSERVED_IDLE -> "游戏触摸中断，Android 输入队列已清理"
                         finalOutcome?.failure != null -> abort?.message ?: finalOutcome.failure
                         else -> executionFailure

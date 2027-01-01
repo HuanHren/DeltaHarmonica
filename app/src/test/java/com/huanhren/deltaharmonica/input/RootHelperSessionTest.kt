@@ -64,6 +64,59 @@ class RootHelperSessionTest {
         }
     }
 
+    @Test fun hardwarePauseReleasesTheCurrentNoteAndResumesTheNextOne() {
+        val actions = LinkedBlockingQueue<RootTouchKind>()
+        Helper(inject = actions::offer).use { helper ->
+            val steps = listOf(
+                RootSequenceStep(0, listOf(RootStroke(10f, 20f, 0, 45, RootInputTarget.NOTE_1)), sourceIndex = 0),
+                RootSequenceStep(100, listOf(RootStroke(30f, 20f, 0, 45, RootInputTarget.NOTE_2)), sourceIndex = 1),
+            )
+            helper.send(1, "SEQ 1 QUEUE 2")
+            assertEquals("SEQ 1 ACK 0", helper.receive().payload)
+            helper.send(1, "SEQ 1 BLOCK 0 "+steps.joinToString("~", transform = RootSequenceProtocol::encode))
+            assertEquals("SEQ 1 ACK 2", helper.receive().payload)
+            helper.send(1, "SEQ 1 RUN 0")
+            assertEquals("SEQ 1 START 0", helper.receive().payload)
+            assertEquals(RootTouchKind.DOWN, actions.poll(2, TimeUnit.SECONDS))
+            helper.hardwarePause()
+            assertEquals("PAUSE_KEY 0", helper.receive().payload)
+            helper.hardwarePause()
+            fun advanceToRelease() {
+                repeat(3) {
+                    helper.time.addAndGet(45)
+                    val action = actions.poll(250, TimeUnit.MILLISECONDS)
+                    if (action != null) {
+                        assertEquals(RootTouchKind.UP, action)
+                        return
+                    }
+                }
+                error("Expected note release")
+            }
+            advanceToRelease()
+            assertTrue(helper.receive().payload.startsWith("SEQ 1 EVENT 0 OK "))
+            assertEquals("SEQ 1 PAUSED", helper.receive().payload)
+            helper.time.addAndGet(100)
+            assertTrue(actions.isEmpty())
+            helper.send(1, "SEQ 1 RESUME")
+            assertEquals("SEQ 1 RESUMED", helper.receive().payload)
+            fun advanceToNextDown() {
+                repeat(20) {
+                    helper.time.addAndGet(10)
+                    val action = actions.poll(100, TimeUnit.MILLISECONDS)
+                    if (action != null) {
+                        assertEquals(RootTouchKind.DOWN, action)
+                        return
+                    }
+                }
+                error("Expected next note after explicit resume")
+            }
+            advanceToNextDown()
+            advanceToRelease()
+            assertTrue(helper.receive().payload.startsWith("SEQ 1 EVENT 1 OK "))
+            assertEquals("SEQ 1 END OK 2", helper.receive().payload)
+        }
+    }
+
     private class Helper(
         leaseMs: Long = 4_000,
         shutdownMs: Long = 1_000,
@@ -112,6 +165,8 @@ class RootHelperSessionTest {
         fun receive(): RootProtocolFrame = checkNotNull(RootSequenceProtocol.decodeFrame(
             checkNotNull(replies.poll(3, TimeUnit.SECONDS)) { "No helper reply" }, SESSION,
         ))
+
+        fun hardwarePause() = helper.pauseFromHardware()
 
         fun endCommands() = peer.close()
 

@@ -60,7 +60,6 @@ internal class RootHelperSession(
     private val busy = AtomicBoolean()
     private val safe = AtomicBoolean(true)
     private val uncertainPointerIds = AtomicReference<Set<Int>?>()
-    private val volumeStopped = AtomicBoolean()
     private val paused = AtomicBoolean()
     private val currentSequence = AtomicLong()
     private val currentOperation = AtomicLong()
@@ -163,7 +162,7 @@ internal class RootHelperSession(
 
     private fun startVolumeMonitor() {
         val starter = Thread({
-            val monitor = RootVolumeKeyMonitor.start(::volumeStop)
+            val monitor = RootVolumeKeyMonitor.start(::pauseFromHardware)
             val installed = synchronized(this) {
                 if (transportInterrupted.get()) false
                 else {
@@ -185,12 +184,12 @@ internal class RootHelperSession(
     }
 
     @Synchronized
-    private fun volumeStop() {
-        if (volumeStopped.get() || transportInterrupted.get()) return
-        // The worker must be unable to report the stop before the cause is queued.
-        if (output.offer(0, "VOLUME ${now()}")) {
-            volumeStopped.set(true)
-            requestStop()
+    internal fun pauseFromHardware() {
+        if (transportInterrupted.get() || paused.get()) return
+        // Queue the cause before the worker can publish PAUSED. Repeated keys never resume.
+        if (output.offer(0, "PAUSE_KEY ${now()}")) {
+            paused.set(true)
+            LockSupport.unpark(worker)
         }
     }
 
@@ -269,7 +268,6 @@ internal class RootHelperSession(
         lastOperation = id
         val size = fields.getOrNull(3)?.toIntOrNull()
         when {
-            volumeStopped.get() -> reply(id, "END STOPPED 0")
             fields.size != 4 || size == null || size !in 1..RootSequenceProtocol.MAX_NOTES ->
                 reply(id, "END FAILED 0")
             else -> {
@@ -284,10 +282,6 @@ internal class RootHelperSession(
         val first = fields.getOrNull(3)?.toIntOrNull()
         val payload = fields.getOrNull(4)
         when {
-            volumeStopped.get() -> {
-                upload = null
-                reply(id, "END STOPPED 0")
-            }
             first == null || payload == null || !pending.append(first, payload) -> {
                 upload = null
                 reply(id, "END FAILED 0")
@@ -301,7 +295,6 @@ internal class RootHelperSession(
         upload = null
         val pauseInitially = fields.getOrNull(3)
         when {
-            volumeStopped.get() -> reply(id, "END STOPPED 0")
             steps == null || fields.size != 4 || (pauseInitially != "0" && pauseInitially != "1") ->
                 reply(id, "END FAILED 0")
             else -> startSequence(id, steps, pauseInitially == "1")
@@ -309,7 +302,6 @@ internal class RootHelperSession(
     }
 
     private fun checkActive() {
-        if (volumeStopped.get()) throw InterruptedException()
         watchdog.stopReason()?.let { throw it }
         if (transportInterrupted.get()) throw RootTransportInterrupted()
     }
@@ -404,7 +396,6 @@ internal class RootHelperSession(
         lastOperation = id
         val strokes = RootSequenceProtocol.decodeStrokes(payload)?.takeIf { it.size == 1 }
         when {
-            volumeStopped.get() -> output.offer(id, "DONE STOPPED -1 -1")
             !safe.get() -> output.offer(id, "DONE UNCONFIRMED -1 -1")
             strokes == null -> output.offer(id, "DONE FAILED -1 -1")
             else -> startWorker(id, pauseInitially = false) {
@@ -421,7 +412,7 @@ internal class RootHelperSession(
         if (!watchdog.start(id)) return
         if (sequence) currentSequence.set(id)
         uncertainPointerIds.set(null)
-        paused.set(pauseInitially)
+        if (!sequence) paused.set(false) else if (pauseInitially) paused.set(true)
         busy.set(true)
         currentOperation.set(id)
         if (transportInterrupted.get()) endTransport()

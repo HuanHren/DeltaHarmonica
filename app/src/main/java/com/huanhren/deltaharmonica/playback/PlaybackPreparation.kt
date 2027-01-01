@@ -90,14 +90,30 @@ class PlaybackSessionManager : AutoCloseable {
     internal fun stopPlayback(owner: Session, origin: PlaybackStopOrigin = PlaybackStopOrigin.USER_STOP): Boolean =
         owns(owner) && stopPlayback(origin)
 
+    /** Physical keys request pause only; pressing again never resumes the session. */
+    internal fun pausePlayback(owner: Session? = session): Boolean {
+        if (owner == null || !owns(owner)) return false
+        val runner = owner.runner ?: return false
+        if (runner.stopRequested) return false
+        val current = progress.value
+        return when (current.phase) {
+            PlaybackStatus.PLAYING, PlaybackStatus.CHECKING -> {
+                runner.requestPause()
+                if (current.phase == PlaybackStatus.PLAYING) {
+                    progress.value = current.copy(state = "等待当前音符释放", phase = PlaybackStatus.PAUSING)
+                }
+                true
+            }
+            PlaybackStatus.PAUSING, PlaybackStatus.PAUSED -> true
+            else -> false
+        }
+    }
+
     fun togglePause(): Boolean {
         val runner = activeRunner ?: return false
         val current = progress.value
         when (current.phase) {
-            PlaybackStatus.PLAYING -> {
-                runner.requestPause()
-                progress.value = current.copy(state = "等待当前音符释放", phase = PlaybackStatus.PAUSING)
-            }
+            PlaybackStatus.PLAYING -> return pausePlayback()
             PlaybackStatus.PAUSED -> {
                 if (!runner.pauseRequested) return false
                 if (confirmResume?.invoke() == false) return false

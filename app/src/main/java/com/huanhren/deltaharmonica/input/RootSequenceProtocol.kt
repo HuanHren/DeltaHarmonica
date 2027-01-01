@@ -13,7 +13,7 @@ internal enum class RootDispatcherFault {
 
 /** Private, versioned text framing shared by the app and the helper from the same APK. */
 internal object RootSequenceProtocol {
-    const val VERSION = 7
+    const val VERSION = 8
     const val MAX_NOTES = 100_000
     const val CHUNK_SIZE = 32
     const val BUFFER_SIZE = 256

@@ -15,14 +15,14 @@ class RootSequenceProtocolTest {
         assertTrue(RootSequenceProtocol.validSessionId(sessionId))
         assertFalse(RootSequenceProtocol.validSessionId("1-1-1-1-1"))
         val dispatcherId = "72024017-6f2f-4cc5-b52e-44d78d12a3f7"
-        val reply = RootSequenceProtocol.decodeFrame("DELTA $sessionId $dispatcherId 0 READY 7 73 190892", sessionId)
+        val reply = RootSequenceProtocol.decodeFrame("DELTA $sessionId $dispatcherId 0 READY ${RootSequenceProtocol.VERSION} 73 190892", sessionId)
         assertEquals(0L, reply?.operation)
         assertEquals(dispatcherId, reply?.dispatcherId)
         assertEquals(RootHelperIdentity(73, 190_892), reply?.payload?.let(RootSequenceProtocol::decodeReady))
-        assertNull(RootSequenceProtocol.decodeReady("READY 6 73 190892"))
-        assertNull(RootSequenceProtocol.decodeFrame("DELTA wrong-token $dispatcherId 0 READY 7 73 190892", sessionId))
-        assertNull(RootSequenceProtocol.decodeReady("READY 7 1 190892"))
-        assertNull(RootSequenceProtocol.decodeReady("READY 7 73 0"))
+        assertNull(RootSequenceProtocol.decodeReady("READY 7 73 190892"))
+        assertNull(RootSequenceProtocol.decodeFrame("DELTA wrong-token $dispatcherId 0 READY ${RootSequenceProtocol.VERSION} 73 190892", sessionId))
+        assertNull(RootSequenceProtocol.decodeReady("READY ${RootSequenceProtocol.VERSION} 1 190892"))
+        assertNull(RootSequenceProtocol.decodeReady("READY ${RootSequenceProtocol.VERSION} 73 0"))
     }
 
     @Test fun recoveryRequestsAreRestrictedToBoundedPartsOfSustains() {
