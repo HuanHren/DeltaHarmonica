@@ -75,7 +75,11 @@ class GameMusicCenterRankingsDeviceTest {
                 prefs.selectSource(OnlineSource.AZURE)
             }
             val deadline = android.os.SystemClock.elapsedRealtime() + 3_000
-            while (withContext(Dispatchers.Main) { buttons().none { it.text.toString() == view.context.getString(R.string.azure_latest) } }) {
+            while (withContext(Dispatchers.Main) {
+                val visible = buttons().map { it.text.toString() }
+                view.context.getString(R.string.azure_latest) !in visible ||
+                    visible.any { it in expected.drop(1) }
+            }) {
                 check(android.os.SystemClock.elapsedRealtime() < deadline) { "Azure selector did not update" }
                 delay(25)
             }

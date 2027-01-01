@@ -80,6 +80,7 @@ internal class GameMusicCenter(
     private var choosingFeed = false
     private val tabs = row()
     private val tools = row()
+    private val feedTabs = row().apply { visibility = View.GONE }
     private val status = style.text("").apply { setPadding(style.dp(4), style.dp(3), style.dp(4), style.dp(3)) }
     private val search = object : EditText(context) {
         override fun onKeyPreIme(keyCode: Int, event: KeyEvent): Boolean {
@@ -130,17 +131,7 @@ internal class GameMusicCenter(
         setOnItemClickListener { _, _, index, _ ->
             val item = this@GameMusicCenter.adapter.getItem(index)
             if (item.more) pager.more(retry = true)
-            item.feed?.let { selected ->
-                choosingFeed = false
-                if (selected != feed) {
-                    feed = selected
-                    query = ""
-                    search.setText("")
-                    reload(false)
-                }
-                setSelection(0)
-                render()
-            }
+            item.feed?.let(::selectFeed)
             item.source?.let { selected ->
                 choosingSource = false
                 if (selected == source) render() else prefs.selectSource(selected)
@@ -160,6 +151,7 @@ internal class GameMusicCenter(
         addView(tabs)
         addView(search, -1, -2)
         addView(tools)
+        addView(feedTabs)
         addView(status, -1, -2)
         addView(list, LinearLayout.LayoutParams(-1, 0, 1f))
         addView(detailScroll, LinearLayout.LayoutParams(-1, 0, 1f))
@@ -519,6 +511,21 @@ internal class GameMusicCenter(
         }
     }
 
+    private fun selectFeed(selected: HydraFeed) {
+        releaseKeyboard()
+        choosingFeed = false
+        choosingSource = false
+        history = false
+        if (selected != feed) {
+            feed = selected
+            query = ""
+            search.setText("")
+            reload(false)
+        }
+        list.setSelection(0)
+        render()
+    }
+
     private fun render() {
         if (!shown) return
         val entry = currentEntry
@@ -526,6 +533,7 @@ internal class GameMusicCenter(
         val detailOpen = entry != null || local != null
         tabs.visibility = if (detailOpen) View.GONE else View.VISIBLE
         tools.visibility = if (detailOpen) View.GONE else View.VISIBLE
+        if (detailOpen) feedTabs.visibility = View.GONE
         search.visibility = if (!detailOpen && tab == Tab.ONLINE && !activeSession) View.VISIBLE else View.GONE
         list.visibility = if (detailOpen) View.GONE else View.VISIBLE
         detailScroll.visibility = if (detailOpen) View.VISIBLE else View.GONE
@@ -547,6 +555,12 @@ internal class GameMusicCenter(
             }
         }
         tools.removeAllViews()
+        feedTabs.removeAllViews()
+        val directFeeds = tab == Tab.ONLINE && source == OnlineSource.ORIGINAL && !choosingSource
+        feedTabs.visibility = if (directFeeds) View.VISIBLE else View.GONE
+        if (directFeeds) HydraFeed.options(source).forEach { next ->
+            feedTabs.action(feedTitle(next), selected = feed == next) { selectFeed(next) }
+        }
         val hydra = source.hasCharts && tab == Tab.ONLINE
         val paged = source != OnlineSource.PRECISION && tab == Tab.ONLINE
         val paging = pager.state.value
@@ -565,7 +579,7 @@ internal class GameMusicCenter(
                     list.setSelection(0)
                     render()
                 }
-                if (hydra) tools.action(feedTitle(feed), selected = choosingFeed) {
+                if (hydra && source != OnlineSource.ORIGINAL) tools.action(feedTitle(feed), selected = choosingFeed) {
                     releaseKeyboard()
                     choosingSource = false
                     choosingFeed = !choosingFeed
