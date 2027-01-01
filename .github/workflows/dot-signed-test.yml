@@ -1,0 +1,61 @@
+name: Signed APK test package
+on:
+  push:
+    branches: ['dot/signed-test-2.9.1']
+permissions:
+  contents: read
+jobs:
+  preview:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd
+        with:
+          log-accepted-android-sdk-licenses: false
+      - name: Install SDK
+        run: sdkmanager 'platforms;android-37.2' 'build-tools;37.0.0'
+      - name: Generate a one-time test key and build
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          keyfile="$RUNNER_TEMP/dh-preview.p12"
+          trap 'rm -f "$keyfile"' EXIT
+          pw="$(openssl rand -hex 24)"
+          echo "::add-mask::$pw"
+          export DH_PREVIEW_PASSWORD="$pw"
+          keytool -genkeypair -keystore "$keyfile" -storetype PKCS12 -alias dh-preview \
+            -storepass:env DH_PREVIEW_PASSWORD -keypass:env DH_PREVIEW_PASSWORD \
+            -dname 'CN=DeltaHarmonica Test, O=Development' -keyalg RSA -keysize 3072 -validity 3650 -noprompt
+          export ORG_GRADLE_PROJECT_DH_RELEASE_STORE_FILE="$keyfile"
+          export ORG_GRADLE_PROJECT_DH_RELEASE_STORE_PASSWORD="$pw"
+          export ORG_GRADLE_PROJECT_DH_RELEASE_KEY_ALIAS=dh-preview
+          export ORG_GRADLE_PROJECT_DH_RELEASE_KEY_PASSWORD="$pw"
+          bash gradlew --no-daemon --max-workers=3 assembleRelease
+      - name: Verify package, signatures and archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          src=app/build/outputs/apk/release/app-release.apk
+          mkdir -p delivery
+          dest=delivery/DeltaHarmonica-2.9.1-root-rankings-test-new-signature.apk
+          cp "$src" "$dest"
+          sdk="$ANDROID_HOME/build-tools/37.0.0"
+          "$sdk/aapt" dump badging "$dest" | grep '^package:' | tee delivery/package.txt
+          grep -F "name='com.huanhren.deltaharmonica'" delivery/package.txt
+          "$sdk/apksigner" verify --verbose --print-certs "$dest" | tee delivery/signature.txt
+          "$sdk/zipalign" -c -P 16 4 "$dest"
+          (cd delivery && sha256sum *.apk > SHA256SUMS.txt)
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: signed-test-apk
+          path: delivery/
+          if-no-files-found: error
+          retention-days: 7
